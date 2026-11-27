@@ -53,6 +53,13 @@ namespace fury
 		// 0 = pass, 77 = required indirect features unavailable, 1 = failure.
 		FURY_API int ProbeIndexedIndirectSmoke();
 
+		// 0 = pass, 77 = required backend/features unavailable, 1 = failure.
+		FURY_API int ProbeVisibilitySmoke();
+
+		FURY_API void RequestVisibilityProbe();
+		FURY_API void RunRequestedVisibilityProbe();
+		FURY_API bool VisibilityProbeFailed();
+
 		// Creates the device, runs the init probe, and sets GRHIDevice on
 		// success. Returns nullptr (device unusable / not compiled / probe
 		// failed) without touching GRHIDevice on failure.

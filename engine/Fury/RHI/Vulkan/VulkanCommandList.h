@@ -123,6 +123,8 @@ namespace fury
 		void BeginRenderTargets(const RHIRenderTargetSetRef &targets, ClearMode clear, const Color &clearColor) override;
 		void BeginBackbuffer(int width, int height, ClearMode clear, const Color &clearColor) override;
 		void EndRenderTargets() override;
+
+		bool HasDepthAttachment() const override { return m_DepthFormat != VK_FORMAT_UNDEFINED; }
 		void SetViewport(int x, int y, int width, int height) override;
 		void SetScissor(bool enabled, int x, int y, int width, int height) override;
 		void Clear(ClearMode mode, const Color &color) override;
@@ -147,7 +149,7 @@ namespace fury
 		void SetInstanceMatrixStream(const RHIBufferRef &buffer, const char *const attrNames[4]) override;
 		void SetStorageBuffer(unsigned int binding, const RHIBufferRef &buffer) override;
 		void SetStorageBufferNamed(const char *name, unsigned int binding, const RHIBufferRef &buffer) override;
-		void ClearStorageBuffer(const RHIBufferRef &buffer) override;
+		void ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value = 0) override;
 		RHIUniformHandle ResolveUniform(const std::string &name) override;
 		void SetUniformFloat(const std::string &name, float v0) override;
 		void SetUniformFloat(const std::string &name, float v0, float v1) override;

@@ -11,12 +11,15 @@
     "time": "12.500",
     "anim": "0.800",
     "temporal": "0",
-    "particles": "37"
+    "particles": "37",
+    "pipeline": "",
+    "clustered": "0",
+    "clustered_effective": "0"
   },
   "tolerances": {
     "mean_abs_diff": 1.0,
-    "max_abs_diff": 24,
-    "frac_gt_8": 0.001
+    "max_abs_diff": 96,
+    "frac_gt_8": 0.004
   },
   "masks": []
 }

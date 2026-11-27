@@ -238,6 +238,8 @@ namespace fury
 
 		void EndRenderTargets() override;
 
+		bool HasDepthAttachment() const override { return m_DepthFormat != MTL::PixelFormatInvalid; }
+
 		void SetViewport(int x, int y, int width, int height) override;
 
 		void SetScissor(bool enabled, int x, int y, int width, int height) override;
@@ -286,7 +288,7 @@ namespace fury
 
 		void SetStorageBufferNamed(const char *name, unsigned int binding, const RHIBufferRef &buffer) override;
 
-		void ClearStorageBuffer(const RHIBufferRef &buffer) override;
+		void ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value = 0) override;
 
 		RHIUniformHandle ResolveUniform(const std::string &name) override;
 

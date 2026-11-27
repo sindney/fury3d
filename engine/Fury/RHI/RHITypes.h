@@ -104,7 +104,8 @@ namespace fury
 	enum RHIBufferUsageFlagBits : std::uint32_t
 	{
 		RHI_BUFFER_TRANSFER_SRC = 1u << 0,
-		RHI_BUFFER_INDIRECT = 1u << 1
+		RHI_BUFFER_INDIRECT = 1u << 1,
+		RHI_BUFFER_STORAGE = 1u << 2
 	};
 
 	struct RHIIndirectDrawArgs
@@ -244,6 +245,8 @@ namespace fury
 
 		bool DepthWrite = true;
 
+		bool ColorWrite = true;
+
 		CullMode Cull = CullMode::BACK;
 
 		RHIPrimitiveMode Primitive = RHIPrimitiveMode::TRIANGLES;
@@ -327,6 +330,16 @@ namespace fury
 
 		bool SupportsCompute = false;
 
+		bool SupportsBufferAtomicMinMax64Compute = false;
+
+		bool SupportsBufferAtomicMinMax64Fragment = false;
+
+		bool SupportsVisibilityCompatibility32 = false;
+
+		bool SupportsFragmentPrimitiveID = false;
+
+		bool SupportsVisibilityPacked64 = false;
+
 		bool SupportsClusteredLighting = false;
 
 		bool SupportsTexture3D = false;
@@ -350,6 +363,8 @@ namespace fury
 		std::uint32_t IndirectCountOffsetAlignment = 0;
 
 		std::uint32_t MaxStorageBufferRange = 0;
+
+		std::uint64_t MaxVisibilityPixels = 0;
 
 		std::uint32_t MaxPerStageDescriptorStorageBuffers = 0;
 

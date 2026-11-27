@@ -176,6 +176,11 @@ layout(std430, binding = 9) buffer IndirectCounts { uint counts[]; };
 layout(std430, binding = 10) buffer ClusterStats { uint stats[16]; };
 layout(std430, binding = 11) buffer InstanceMaterials { uint instanceMaterials[]; };
 layout(std430, binding = 12) buffer ClusterLimits { uint maxDrawIndirectCount; };
+layout(std430, binding = 13) buffer VisibilityBatches { uint visibilityBatches[]; };
+layout(std430, binding = 14) buffer VisibilityRouteCounts { uint routeCounts[][4]; };
+layout(std430, binding = 15) buffer VisibilityRoutes { uint routes[]; };
+uniform float visibility_threshold = 64.0;
+uniform int visibility_software_only = 0;
 bool OutsideFrustum(vec3 center, float radius)
 {
 	for (int i = 0; i < 6; ++i)
@@ -218,15 +223,23 @@ void main()
 				if (dot(center - instance.camera.xyz, axis) >= cluster.coneCutoff * length(center - instance.camera.xyz) + radius)
 					continue;
 			}
-			const uint slot = atomicAdd(counts[countOffset], 1u);
+			const uint slot = atomicAdd(routeCounts[gl_WorkGroupID.x][0], 1u);
 			if (slot < capacity)
 			{
+				const float distance = max(length(center - instance.camera.xyz) - radius, 0.001);
+				const float projectedDiameter = 2.0 * radius * instance.camera.w / distance;
+				const bool software = visibilityBatches[gl_WorkGroupID.x] != 0u
+					&& (visibility_software_only != 0 || projectedDiameter <= visibility_threshold);
 				visibleRecords[visibleOffset + slot] = VisibleRecord(instanceID, pair.y, clusterOffset, gl_WorkGroupID.x);
+				routes[visibleOffset + slot] = software ? 1u : 0u;
+				if (software)
+					atomicAdd(routeCounts[gl_WorkGroupID.x][2], 1u);
 				atomicAdd(stats[2], 1u);
 				atomicAdd(stats[6], cluster.indexCount / 3u);
 			}
 			else
 			{
+				atomicAdd(routeCounts[gl_WorkGroupID.x][3], 1u);
 				atomicAdd(stats[5], 1u);
 			}
 		}
@@ -234,23 +247,28 @@ void main()
 	barrier();
 	if (gl_LocalInvocationID.x == 0)
 	{
-		const uint visibleCount = min(counts[countOffset], capacity);
+		const uint visibleCount = min(routeCounts[gl_WorkGroupID.x][0], capacity);
+		uint hardwareCount = 0u;
+		for (uint command = 0; command < visibleCount; ++command)
+		{
+			if (routes[visibleOffset + command] != 0u)
+				continue;
+			const VisibleRecord record = visibleRecords[visibleOffset + command];
+			const Cluster cluster = clusters[record.clusterID];
+			arguments[argumentOffset + hardwareCount] = IndirectArgs(cluster.indexCount, 1u,
+				cluster.firstIndex, 0, visibleOffset + command);
+			++hardwareCount;
+		}
+		routeCounts[gl_WorkGroupID.x][1] = hardwareCount;
 		for (uint chunk = 0; chunk * maxDrawIndirectCount < capacity; ++chunk)
 		{
 			const uint start = chunk * maxDrawIndirectCount;
-			counts[countOffset + chunk] = visibleCount > start
-				? min(visibleCount - start, maxDrawIndirectCount) : 0u;
+			counts[countOffset + chunk] = hardwareCount > start
+				? min(hardwareCount - start, maxDrawIndirectCount) : 0u;
 		}
-		for (uint command = 0; command < visibleCount; ++command)
-		{
-			const VisibleRecord record = visibleRecords[visibleOffset + command];
-			const Cluster cluster = clusters[record.clusterID];
-			arguments[argumentOffset + command] = IndirectArgs(cluster.indexCount, 1u,
-				cluster.firstIndex, 0, visibleOffset + command);
-		}
-		for (uint command = visibleCount; command < capacity; ++command)
+		for (uint command = hardwareCount; command < capacity; ++command)
 			arguments[argumentOffset + command] = IndirectArgs(0u, 0u, 0u, 0, 0u);
-		atomicAdd(stats[3], visibleCount);
+		atomicAdd(stats[3], hardwareCount);
 	}
 }
 )GLSL";

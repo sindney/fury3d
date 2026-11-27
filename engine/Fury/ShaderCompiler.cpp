@@ -147,7 +147,10 @@ namespace fury
 					value.values.push_back(v);
 				}
 				if (value.values.size() == 1 && value.components > 1)
-					value.values.assign(value.components, value.values.front());
+				{
+					const float scalar = value.values.front();
+					value.values.assign(value.components, scalar);
+				}
 				if (value.values.size() != static_cast<size_t>(value.components))
 				{
 					error = "wrong component count in default initializer for " + name;
@@ -315,15 +318,18 @@ namespace fury
 						compiler.rename_entry_point(ep.name, entryName, ep.execution_model);
 				}
 
-				spirv_cross::CompilerMSL::Options options;
-				options.set_msl_version(2, 3, 0);
-				if (std::strcmp(stageName, "fragment") == 0 && clusterBaseInstance)
+				if (in.emitMsl)
 				{
-					options.argument_buffers = true;
-					compiler.add_discrete_descriptor_set(0);
+					spirv_cross::CompilerMSL::Options options;
+					options.set_msl_version(2, 3, 0);
+					if (std::strcmp(stageName, "fragment") == 0 && clusterBaseInstance)
+					{
+						options.argument_buffers = true;
+						compiler.add_discrete_descriptor_set(0);
+					}
+					compiler.set_msl_options(options);
+					out.msl = compiler.compile();
 				}
-				compiler.set_msl_options(options);
-				out.msl = compiler.compile();
 
 				auto resources = compiler.get_shader_resources();
 				if (resources.uniform_buffers.size() > 1)

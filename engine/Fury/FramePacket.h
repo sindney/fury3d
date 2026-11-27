@@ -387,6 +387,10 @@ namespace fury
 
 		float clusterLodError = 1.0f;
 
+		bool visibilityRequested = false;
+
+		float visibilitySoftwareThreshold = 64.0f;
+
 		std::vector<PacketLight> lights;
 
 		std::vector<unsigned int> localLightIndices;

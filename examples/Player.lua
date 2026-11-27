@@ -40,6 +40,50 @@ local function on_init()
 
     local scene = Scene.GetActive()
 
+    local dense_count = tonumber(os.getenv("FURY_CLUSTER_DENSE") or "0")
+    if dense_count and dense_count > 0 then
+        local source = scene:GetRootNode():FindChildRecursively("TankGroup")
+        source = source and source:GetChildAt(0)
+        local render = source and source:GetMeshRender()
+        if render then
+            local mesh = render:GetMesh()
+            local origin = source:GetWorldPosition()
+            local base_scale = source:GetLocalScale()
+            local root = scene:GetRootNode()
+            local side = math.ceil(math.sqrt(dense_count))
+            for index = 1, math.floor(dense_count) do
+                local node = SceneNode.Create(string.format("DenseTank_%d", index))
+                local clone = MeshRender.Create(render:GetMaterial(0), mesh)
+                for material = 1, render:GetMaterialCount() - 1 do
+                    clone:SetMaterial(render:GetMaterial(material), material)
+                end
+                node:AddComponent(clone)
+                local x = (index - 1) % side
+                local z = math.floor((index - 1) / side)
+                node:SetLocalPosition(origin + Vector4(x * 2.0, 0.0, z * 2.0, 0.0))
+                node:SetLocalScale(base_scale * 0.15)
+                root:AddChild(node)
+                octree:AddSceneNodeRecursively(node)
+                node:Recompose(false)
+            end
+            print(string.format("FURY_CLUSTER_DENSE: added %d instances", math.floor(dense_count)))
+        end
+    end
+
+    if os.getenv("FURY_VISIBILITY_MASKED_TEST") == "1" then
+        local tank = scene:GetRootNode():FindChildRecursively("TankGroup")
+        tank = tank and tank:GetChildAt(0)
+        local render = tank and tank:GetMeshRender()
+        local masked = render and render:GetMaterial(0)
+        if masked then
+            masked:SetAlphaMode(1)
+            render:SetMaterial(masked, 0)
+            print("FURY_VISIBILITY_MASKED_TEST: applied " .. masked:GetName())
+        else
+            print("FURY_VISIBILITY_MASKED_TEST: no masked material available")
+        end
+    end
+
     local transform_test = os.getenv("FURY_CLUSTER_LOD_TEST_TRANSFORM")
     if transform_test == "nonuniform" or transform_test == "offscreen" then
         local tanks = scene:GetRootNode():FindChildRecursively("TankGroup")

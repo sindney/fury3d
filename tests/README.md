@@ -118,6 +118,35 @@ Cloud, PreZ, and OpenGL/Metal parity checks are named cases in
 the same aggregate runner. Select them with filters such as `render_cloud`,
 `render_prez`, or `render_backend_parity`.
 
+## Visibility atomic smoke
+
+Run `examples/fury metal-visibility-smoke` from the repository root. The probe
+uses native MSL 3.1 for concurrent 64-bit compute and fragment atomic min/max
+updates, then checks exact packed-word readback. Two indexed indirect draws use
+visible-record IDs 3 and 7 with two covering triangles each, verifying fragment
+primitive IDs, linear-depth varyings, and deterministic winners. Color and
+depth attachments must retain their clear values with writes disabled. A
+separate cross-compiled GLSL resolve reads the packed bytes as 32-bit word
+pairs and is rejected if its MSL contains an atomic operation. Exit 77 means
+native Metal is unavailable; a Metal feature, compile, execution, or readback
+failure exits 1. `metal_visibility_smoke` is registered with CTest alongside
+the CPU-only `rhi_visibility_api` encoding/layout test. The second indexed draw
+uses `firstIndex=6` and must still report primitive IDs 0 and 1. The smoke also
+compares complete 8x8 software and hardware visibility buffers, including packed
+identity and depth. See `docs/VISIBILITY_BUFFER.md` for the full architecture,
+compatibility path, packaged runs, soak, and dense benchmark.
+
+Run `examples/fury vulkan-visibility-smoke` for the Vulkan feature query and
+execution probe. Native devices with the required 64-bit, fragment, primitive
+ID, and indirect features run the packed smoke. Other devices run separate
+32-bit depth and identity buffers through two compute dispatches with a barrier
+that freezes depth before identity selection. The MoltenVK lane on Apple M4 Pro
+reported `bufferAtomic64=0 primitiveID=0 indirectCount=0 compatibilityLayer=1`
+and passed `mode=compat32-two-pass identity=0,129,258,387`. Set
+`FURY_VISIBILITY_SMOKE_COMPAT32=1` to force the compatibility reference on a
+packed-capable host. Exit 77 records an unavailable common compute path; the
+existing indirect smoke still skips independently on MoltenVK.
+
 ## Indexed indirect smoke
 
 Run `examples/fury vulkan-indirect-smoke` from the repository root. The command

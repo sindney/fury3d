@@ -19,6 +19,9 @@ namespace
 	static_assert(offsetof(RHIIndirectDrawArgs, vertexOffset) == 12);
 	static_assert(offsetof(RHIIndirectDrawArgs, firstInstance) == 16);
 	static_assert(RHI_BUFFER_TRANSFER_SRC != RHI_BUFFER_INDIRECT);
+	static_assert(RHI_BUFFER_STORAGE == 4);
+	static_assert(RHIHazard::CLEAR_TO_STORAGE_WRITE != RHIHazard::STORAGE_WRITE_TO_STORAGE_WRITE);
+	static_assert(RHIHazard::STORAGE_WRITE_TO_STORAGE_READ != RHIHazard::STORAGE_WRITE_TO_READBACK);
 
 	int failures = 0;
 
@@ -54,6 +57,11 @@ int main()
 
 	RHICapabilities capabilities;
 	CHECK(!capabilities.SupportsIndirectCount);
+	CHECK(!capabilities.SupportsBufferAtomicMinMax64Compute);
+	CHECK(!capabilities.SupportsBufferAtomicMinMax64Fragment);
+	CHECK(!capabilities.SupportsVisibilityCompatibility32);
+	CHECK(!capabilities.SupportsFragmentPrimitiveID);
+	CHECK(!capabilities.SupportsVisibilityPacked64);
 	CHECK(!capabilities.SupportsMultiDrawIndirect);
 	CHECK(!capabilities.SupportsIndirectFirstInstance);
 	CHECK(!capabilities.SupportsShaderDrawID);
@@ -61,6 +69,10 @@ int main()
 	CHECK(capabilities.MaxDrawIndirectCount == 0);
 	CHECK(capabilities.IndirectArgumentStride == 0);
 	CHECK(capabilities.MaxStorageBufferRange == 0);
+	CHECK(capabilities.MaxVisibilityPixels == 0);
+
+	RHIGraphicsPipelineDesc graphics;
+	CHECK(graphics.ColorWrite);
 
 	RHIBufferReadbackRequest request;
 	RHIBufferReadbackResult result;

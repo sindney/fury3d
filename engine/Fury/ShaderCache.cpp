@@ -639,7 +639,9 @@ namespace fury
 
 		if (cacheHit) *cacheHit = false;
 		++g_ShaderCompilerInvocations;
-		if (!CompileGlslToMSL(input, out))
+		ShaderCompileInput compileInput = input;
+		compileInput.emitMsl = target == ShaderTarget::Metal;
+		if (!CompileGlslToMSL(compileInput, out))
 		{
 			error = out.error;
 			return false;

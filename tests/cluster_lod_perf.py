@@ -53,9 +53,16 @@ SCENES = {
         "note": "bird's-eye over the courtyard; scene has one dim sun (intensity 0.3), "
                 "mesh Mesh_0 has 103 submeshes > MaxSubmeshes(8): full legacy fallback",
     },
+    "dense": {
+        "scene": "Projects/feature/feature.bin",
+        "cam": "15,8,17,41.43,-15.82,5000",
+        "dense": 48,
+        "note": "48 extra 0.15-scale tank instances sharing five materials; dense/subpixel multi-material benchmark",
+    },
 }
 
-MODES = {"legacy": "0", "cluster": "1"}
+MODES = {"legacy": "0", "cluster": "1", "visibility": "1"}
+VISIBILITY_THRESHOLD = 64
 
 BENCH_FRAME = 120
 DUMP_FRAME = 30
@@ -68,6 +75,13 @@ DIAG_RE = re.compile(
     r" fallbackInstances=(\d+) batches=(\d+) visibleInstances=(\d+) selected=(\d+)"
     r" visible=(\d+) commands=(\d+) drawnTriangles=(\d+)"
     r" selectionOverflow=(\d+) visibilityOverflow=(\d+)")
+
+VISIBILITY_RE = re.compile(
+    r"Visibility diagnostics frame=(\d+) requested=(\d+) active=(\d+) compatibility32=(\d+)"
+    r" softwareRecords=(\d+) hardwareRecords=(\d+) softwareTriangles=(\d+) hardwareTriangles=(\d+)"
+    r" resolveBatches=(\d+) resolvePixels=(\d+) rasterCoverage=(\d+) hardwareCoverage=(\d+)"
+    r" softwareWorkgroups=(\d+) softwareSkips=(\d+) capacityOverflow=(\d+) fallbacks=(\d+)"
+    r" rasterCpuMs=([0-9.eE+-]+) resolveCpuMs=([0-9.eE+-]+)")
 
 BACKEND_NOTES = {
     "metal": "native Metal (Apple M4 Pro)",
@@ -84,6 +98,17 @@ GPU_UNAVAILABLE = {
 
 def log(message):
     print(message, flush=True)
+
+
+def mode_env(scene_name, mode):
+    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
+           "FURY_CAM": SCENES[scene_name]["cam"]}
+    if mode == "visibility":
+        env.update({"FURY_VISIBILITY_BUFFER": "1", "FURY_VISIBILITY_THRESHOLD": str(VISIBILITY_THRESHOLD)})
+    dense = SCENES[scene_name].get("dense")
+    if dense:
+        env["FURY_CLUSTER_DENSE"] = str(dense)
+    return env
 
 
 def run_fury(args, env_extra, extra_cmd, log_path):
@@ -125,9 +150,24 @@ def parse_diagnostics(text):
     return {k: int(v) for k, v in zip(keys, m.groups())}
 
 
+def parse_visibility(text, diag=None):
+    m = VISIBILITY_RE.search(text)
+    if not m:
+        return None
+    keys = ("frame", "requested", "active", "compatibility32", "softwareRecords",
+            "hardwareRecords", "softwareTriangles", "hardwareTriangles", "resolveBatches",
+            "resolvePixels", "rasterCoverage", "hardwareCoverage", "softwareWorkgroups",
+            "softwareSkips", "capacityOverflow", "fallbacks", "rasterCpuMs", "resolveCpuMs")
+    out = {k: (float(v) if k.endswith("CpuMs") else int(v)) for k, v in zip(keys, m.groups())}
+    out["estimated_storage_bytes"] = 1280 * 720 * 8
+    if diag:
+        out["estimated_storage_bytes"] += diag["visible"] * 16 + diag["commands"] * 20
+    return out
+
+
 def bench_run(args, out_dir, scene_name, mode):
-    env = {"FURY_CLUSTER_BENCH": "1", "FURY_MAX_FPS": "0",
-           "FURY_CLUSTER_LOD": MODES[mode], "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
+    env["FURY_CLUSTER_BENCH"] = "1"
     png = out_dir / ("frame%d_%s_%s.png" % (BENCH_FRAME, scene_name, mode))
     rc, text = run_fury(args, env,
                         {"scene": SCENES[scene_name]["scene"],
@@ -148,8 +188,7 @@ def bench_run(args, out_dir, scene_name, mode):
 
 
 def dump_run(args, out_dir, scene_name, mode):
-    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
-           "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
     dump_dir = out_dir / ("dump_%s_%s" % (scene_name, mode))
     rc, text = run_fury(args, env,
                         {"scene": SCENES[scene_name]["scene"],
@@ -162,6 +201,9 @@ def dump_run(args, out_dir, scene_name, mode):
         return result
     diag = parse_diagnostics(text)
     result["cluster_diagnostics"] = diag
+    result["visibility_diagnostics"] = parse_visibility(text, diag)
+    if scene_name == "dense" and mode != "legacy" and diag and diag["candidateInstances"] <= 8:
+        result["error"] = "dense instances were not registered"
     if diag is None:
         if mode == "legacy":
             result["cluster_note"] = "cluster path inactive in legacy mode (no diagnostics expected)"
@@ -175,8 +217,7 @@ def dump_run(args, out_dir, scene_name, mode):
 
 
 def tracy_run(args, out_dir, scene_name, mode):
-    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
-           "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
     trace = out_dir / ("tracy_%s_%s.tracy" % (scene_name, mode))
     log_path = out_dir / ("tracy_%s_%s.log" % (scene_name, mode))
     env_full = dict(os.environ)
@@ -251,6 +292,8 @@ def measure_backend(args, backend):
     entry = {"backend": backend, "backend_note": BACKEND_NOTES[backend],
              "scenes": {}}
     for scene_name, scene_info in SCENES.items():
+        if args.scene != "all" and scene_name != args.scene:
+            continue
         scene_entry = {"scene": scene_info["scene"], "camera": scene_info["cam"],
                        "camera_note": scene_info["note"], "modes": {}}
         for mode in MODES:
@@ -334,7 +377,21 @@ def write_markdown(path, results, args):
                 else:
                     lines.append("| %s | none (%s) | - | - | - | - | - |" % (
                         mode, m["dump_run"].get("cluster_note", "n/a")))
-            lines += ["", "GPU time:", ""]
+            lines += ["", "Visibility route/resolve statistics and storage estimate:", "",
+                      "| mode | SW/HW records | SW/HW triangles | resolve batches/pixels | raster/resolve CPU ms | visibility+record storage MiB |",
+                      "|---|---|---|---|---|---|"]
+            for mode in MODES:
+                visibility = scene["modes"][mode]["dump_run"].get("visibility_diagnostics")
+                if visibility:
+                    lines.append("| %s | %d/%d | %d/%d | %d/%d | %.3f/%.3f | %.3f |" % (
+                        mode, visibility["softwareRecords"], visibility["hardwareRecords"],
+                        visibility["softwareTriangles"], visibility["hardwareTriangles"],
+                        visibility["resolveBatches"], visibility["resolvePixels"],
+                        visibility["rasterCpuMs"], visibility["resolveCpuMs"],
+                        visibility["estimated_storage_bytes"] / (1024.0 * 1024.0)))
+            lines += ["", "Visibility allocation estimate uses 8 bytes per pixel plus 16-byte visible records",
+                      "and 20-byte indirect arguments. CPU timings measure command recording, not GPU execution.",
+                      "", "GPU time:", ""]
             for mode in MODES:
                 m = scene["modes"][mode]
                 tracy = m.get("tracy_run") or {}
@@ -371,9 +428,13 @@ def main(argv):
     parser.add_argument("--csvexport", default=str(
         REPO / "build" / "tracy-csvexport" / "tracy-csvexport"))
     parser.add_argument("--tracy-seconds", type=int, default=15)
+    parser.add_argument("--scene", choices=list(SCENES) + ["all"], default="all")
+    parser.add_argument("--visibility-threshold", type=float, default=64)
     parser.add_argument("--skip-tracy", action="store_true")
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
+    global VISIBILITY_THRESHOLD
+    VISIBILITY_THRESHOLD = args.visibility_threshold
 
     if not Path(args.binary).is_file():
         log("missing binary: " + args.binary)

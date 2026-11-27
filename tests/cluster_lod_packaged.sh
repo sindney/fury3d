@@ -58,7 +58,7 @@ for backend in metal vulkan; do
 done
 
 python3 - "$OUT" <<'PY'
-import pathlib, re, sys
+import pathlib, re, sys, os
 out = pathlib.Path(sys.argv[1])
 for backend in ("metal", "vulkan"):
     log = (out / "logs" / (backend + "_dump.log")).read_text(errors="replace")
@@ -68,7 +68,7 @@ for backend in ("metal", "vulkan"):
     if not image.is_file() or image.stat().st_size == 0:
         raise SystemExit(backend + ": missing screenshot")
     marker = "Cluster diagnostics frame=30"
-    if backend == "vulkan" and "count=0" in log:
+    if backend == "vulkan" and "count=0" in log and os.environ.get("FURY_VISIBILITY_BUFFER") != "1":
         if marker in log:
             raise SystemExit("vulkan: cluster work ran without GPU-written indirect counts")
         print("vulkan: packaged legacy fallback PASS (indirect count unavailable)")
@@ -80,10 +80,38 @@ for backend in ("metal", "vulkan"):
         match = re.search(r"\b" + key + r"=([0-9]+)", stats)
         if not match or int(match.group(1)) != 0:
             raise SystemExit(backend + ": bad " + key)
-    for key in ("instances", "batches", "selected", "visible", "commands", "drawnTriangles"):
+    for key in ("instances", "batches", "selected", "visible", "drawnTriangles"):
         match = re.search(r"\b" + key + r"=([0-9]+)", stats)
         if not match or int(match.group(1)) == 0:
             raise SystemExit(backend + ": zero or missing " + key)
+    commands_match = re.search(r"\bcommands=([0-9]+)", stats)
+    if not commands_match:
+        raise SystemExit(backend + ": missing commands")
+    commands = int(commands_match.group(1))
+    if os.environ.get("FURY_VISIBILITY_BUFFER") == "1":
+        marker = "Visibility diagnostics frame=30"
+        if marker not in log:
+            raise SystemExit(backend + ": missing visibility diagnostics")
+        visibility = log[log.index(marker):]
+        def vnum(key):
+            match = re.search(r"\b" + key + r"=([0-9]+)", visibility)
+            if not match:
+                raise SystemExit(backend + ": missing visibility " + key)
+            return int(match.group(1))
+        if vnum("requested") != 1 or vnum("active") != 1:
+            raise SystemExit(backend + ": visibility did not activate")
+        if vnum("softwareRecords") + vnum("hardwareRecords") != int(re.search(r"\bvisible=([0-9]+)", stats).group(1)):
+            raise SystemExit(backend + ": visibility route count mismatch")
+        if vnum("softwareTriangles") + vnum("hardwareTriangles") != int(re.search(r"\bdrawnTriangles=([0-9]+)", stats).group(1)):
+            raise SystemExit(backend + ": visibility triangle count mismatch")
+        if vnum("resolveBatches") == 0:
+            raise SystemExit(backend + ": no visibility resolve batches")
+        if commands != vnum("hardwareRecords"):
+            raise SystemExit(backend + ": hardware command count mismatch")
+        if vnum("compatibility32") and (vnum("hardwareRecords") != 0 or commands != 0):
+            raise SystemExit(backend + ": compatibility mode submitted hardware draws")
+    elif commands == 0:
+        raise SystemExit(backend + ": zero commands")
     fallback = re.search(r"\bfallbackInstances=([0-9]+)", stats)
     if not fallback or int(fallback.group(1)) != 0:
         raise SystemExit(backend + ": unexpected legacy fallback")
@@ -94,6 +122,12 @@ for backend in ("metal", "vulkan"):
             raise SystemExit(backend + ": missing cooked " + shader)
     if "_cluster: " + backend_name + " shader DDC hit" not in log:
         raise SystemExit(backend + ": missing cooked cluster GBuffer permutation")
+    if os.environ.get("FURY_VISIBILITY_BUFFER") == "1":
+        for shader in ("gbuffer_shader_visibility_resolve", "gbuffer_notexture_shader_visibility_resolve"):
+            if shader + ": " + backend_name + " shader DDC hit" not in log:
+                raise SystemExit(backend + ": missing cooked " + shader)
+        if backend == "vulkan" and "VisibilitySoftware32: Vulkan compute shader DDC hit" not in log:
+            raise SystemExit("vulkan: missing cooked VisibilitySoftware32")
     print(backend + ": packaged cluster rendering PASS")
 print("packaged tank: supported backends PASS; unsupported Vulkan uses legacy fallback")
 PY

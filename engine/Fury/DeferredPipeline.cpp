@@ -205,13 +205,17 @@ namespace
 		return true;
 	}
 
-	bool ClusterLodBackendActive()
+	bool ClusterLodBackendActive(bool visibilityRequested)
 	{
 		if (GRHIDevice == nullptr)
 			return false;
 		const auto &caps = GRHIDevice->GetCapabilities();
-		return caps.SupportsCompute && caps.SupportsSSBO && caps.SupportsMultiDrawIndirect
-			&& caps.SupportsIndirectFirstInstance && caps.SupportsIndirectCount && caps.MaxDrawIndirectCount > 0;
+		if (caps.SupportsCompute && caps.SupportsSSBO && caps.SupportsMultiDrawIndirect
+			&& caps.SupportsIndirectFirstInstance && caps.SupportsIndirectCount && caps.MaxDrawIndirectCount > 0)
+			return true;
+		const auto backend = GRHIDevice->GetBackend();
+		return visibilityRequested && caps.SupportsCompute && caps.SupportsSSBO && caps.MaxVisibilityPixels > 0
+			&& (backend == RHIBackend::METAL || backend == RHIBackend::VULKAN);
 	}
 
 	const char *ClusterLodBackendUnavailableReason()
@@ -230,9 +234,9 @@ namespace
 		return nullptr;
 	}
 
-	bool GatherClusterEligible(const std::shared_ptr<SceneNode> &node, bool enabled, bool perspective)
+	bool GatherClusterEligible(const std::shared_ptr<SceneNode> &node, bool enabled, bool perspective, bool visibilityRequested)
 	{
-		if (!enabled || !perspective || !ClusterLodBackendActive())
+		if (!enabled || !perspective || !ClusterLodBackendActive(visibilityRequested))
 			return false;
 		auto render = node->GetComponent<MeshRender>();
 		auto mesh = render ? render->GetMesh() : nullptr;
@@ -648,6 +652,8 @@ namespace
 			packet.windParams = rs.GetWindParams();
 			packet.clusterLodEnabled = rs.IsClusterLodEnabled();
 			packet.clusterLodError = rs.GetClusterLodScreenError();
+			packet.visibilityRequested = rs.IsVisibilityBufferEnabled();
+			packet.visibilitySoftwareThreshold = rs.GetVisibilitySoftwareThreshold();
 			packet.csmMapSize = rs.GetCsmMapSize();
 			rs.ComputeCsmSplits(packet.camera.nearClip, packet.camera.farClip, packet.csmSplits.data());
 		}
@@ -665,6 +671,14 @@ namespace
 			const float value = std::strtof(error, nullptr);
 			if (value >= 0.0f)
 				packet.clusterLodError = value;
+		}
+		if (const char *enabled = std::getenv("FURY_VISIBILITY_BUFFER"))
+			packet.visibilityRequested = enabled[0] != '0';
+		if (const char *threshold = std::getenv("FURY_VISIBILITY_THRESHOLD"))
+		{
+			const float value = std::strtof(threshold, nullptr);
+			if (value >= 1.0f)
+				packet.visibilitySoftwareThreshold = value;
 		}
 		packet.chain = m_ActiveChain;
 		packet.chainOverrides = m_ActiveChainOverrides;
@@ -697,7 +711,7 @@ namespace
 			{
 				PacketUnit resolved = ResolveUnit(unit);
 				const bool perspective = m_CurrentCamera->GetComponent<Camera>()->IsPerspective();
-				if (GatherClusterEligible(unit.node, packet.clusterLodEnabled, perspective))
+				if (GatherClusterEligible(unit.node, packet.clusterLodEnabled, perspective, packet.visibilityRequested))
 				{
 					auto render = unit.node->GetComponent<MeshRender>();
 					const std::uint64_t key = static_cast<std::uint64_t>(reinterpret_cast<uintptr_t>(unit.node.get()));

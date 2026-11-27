@@ -282,6 +282,7 @@ namespace fury
 		features11.shaderDrawParameters = supported11.shaderDrawParameters;
 		VkPhysicalDeviceVulkan12Features features12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
 		features12.drawIndirectCount = supported12.drawIndirectCount;
+		features12.shaderBufferInt64Atomics = supported12.shaderBufferInt64Atomics;
 		VkPhysicalDeviceVulkan13Features features13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 		features13.dynamicRendering = VK_TRUE;
 		features11.pNext = &features12;
@@ -293,6 +294,9 @@ namespace fury
 		enabledFeatures.textureCompressionBC = supportedFeatures.textureCompressionBC;
 		enabledFeatures.multiDrawIndirect = supportedFeatures.multiDrawIndirect;
 		enabledFeatures.drawIndirectFirstInstance = supportedFeatures.drawIndirectFirstInstance;
+		enabledFeatures.shaderInt64 = supportedFeatures.shaderInt64;
+		enabledFeatures.fragmentStoresAndAtomics = supportedFeatures.fragmentStoresAndAtomics;
+		enabledFeatures.geometryShader = supportedFeatures.geometryShader;
 		VkDeviceCreateInfo deviceInfo = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
 		deviceInfo.pNext = &features11;
 		deviceInfo.queueCreateInfoCount = 1;
@@ -337,8 +341,11 @@ namespace fury
 		vkCreateSemaphore(m_Device, &semaphoreInfo, nullptr, &m_RenderFinished);
 		vkCreateFence(m_Device, &fenceInfo, nullptr, &m_FrameFence);
 		m_CommandList = std::make_unique<VulkanCommandList>(this);
-		VkPhysicalDeviceProperties properties;
-		vkGetPhysicalDeviceProperties(m_PhysicalDevice, &properties);
+		VkPhysicalDeviceDriverProperties driverProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+		VkPhysicalDeviceProperties2 properties2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+		properties2.pNext = &driverProperties;
+		vkGetPhysicalDeviceProperties2(m_PhysicalDevice, &properties2);
+		const VkPhysicalDeviceProperties &properties = properties2.properties;
 		m_Caps.NdcDepthZeroToOne = true;
 		m_Caps.ClipSpaceYDown = false;
 		m_Caps.BackbufferSRGB = true;
@@ -357,6 +364,12 @@ namespace fury
 		m_Caps.IndirectArgumentStride = sizeof(VkDrawIndexedIndirectCommand);
 		m_Caps.IndirectCountOffsetAlignment = 4;
 		m_Caps.MaxStorageBufferRange = properties.limits.maxStorageBufferRange;
+		m_Caps.MaxVisibilityPixels = properties.limits.maxStorageBufferRange / 8u;
+		m_VisibilityShaderInt64 = supportedFeatures.shaderInt64 == VK_TRUE;
+		m_VisibilityBufferAtomic64 = supported12.shaderBufferInt64Atomics == VK_TRUE;
+		m_VisibilityFragmentAtomics = supportedFeatures.fragmentStoresAndAtomics == VK_TRUE;
+		m_VisibilityFragmentPrimitiveID = supportedFeatures.geometryShader == VK_TRUE;
+		m_VisibilityCompatibilityLayer = driverProperties.driverID == VK_DRIVER_ID_MOLTENVK;
 		m_Caps.MaxPerStageDescriptorStorageBuffers = properties.limits.maxPerStageDescriptorStorageBuffers;
 		m_Caps.MaxDescriptorSetStorageBuffers = properties.limits.maxDescriptorSetStorageBuffers;
 		m_Caps.MaxPerStageResources = properties.limits.maxPerStageResources;
@@ -375,6 +388,11 @@ namespace fury
 			<< " perStageStorage=" << m_Caps.MaxPerStageDescriptorStorageBuffers
 			<< " descriptorStorage=" << m_Caps.MaxDescriptorSetStorageBuffers
 			<< " perStageResources=" << m_Caps.MaxPerStageResources;
+		FURYI << "Vulkan visibility features: int64=" << m_VisibilityShaderInt64
+			<< " bufferAtomic64=" << m_VisibilityBufferAtomic64
+			<< " fragmentAtomics=" << m_VisibilityFragmentAtomics
+			<< " primitiveID=" << m_VisibilityFragmentPrimitiveID
+			<< " compatibilityLayer=" << m_VisibilityCompatibilityLayer;
 	}
 
 	RHIVulkanDevice::~RHIVulkanDevice()

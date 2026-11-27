@@ -203,6 +203,8 @@ namespace fury
 			bci.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 		if ((m_Desc.UsageFlags & RHI_BUFFER_INDIRECT) != 0)
 			bci.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+		if ((m_Desc.UsageFlags & RHI_BUFFER_STORAGE) != 0)
+			bci.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 		bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
 		// Host-visible coherent storage for bring-up: uploads and updates are
