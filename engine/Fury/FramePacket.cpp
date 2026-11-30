@@ -1,5 +1,6 @@
 #include "Fury/FramePacket.h"
 
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
 #include "Fury/Mesh.h"
 #include "Fury/SceneNode.h"
@@ -11,14 +12,20 @@ namespace fury
 		if (!base)
 			return nullptr;
 		unsigned int count = base->GetLodCount();
-		if (count <= 1 || !base->IsLodBillboard(count - 1))
-			return base;
-		for (unsigned int i = count; i-- > 1;)
+		unsigned int preferred = 0;
+		if (count > 1 && base->IsLodBillboard(count - 1))
 		{
-			if (!base->IsLodBillboard(i))
-				return base->GetLodMesh(i);
+			for (unsigned int i = count; i-- > 1;)
+			{
+				if (!base->IsLodBillboard(i))
+				{
+					preferred = i;
+					break;
+				}
+			}
 		}
-		return base;
+		int selected = AssetStreamingRuntime::SelectMeshLod(base, preferred);
+		return selected < 0 ? nullptr : base->GetLodMesh(selected);
 	}
 
 	void FramePacket::Reset()
@@ -53,6 +60,9 @@ namespace fury
 		renderTarget = nullptr;
 		overlayJobs.clear();
 		guiFrame.reset();
+		uiFrame.reset();
+		streamedResources.clear();
+		streamedTextures.clear();
 		shadowResults.clear();
 		frameShadowTemps.clear();
 	}

@@ -28,15 +28,10 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_JPEG
-#define STBI_ONLY_PNG
-#define STBI_ONLY_BMP
-#define STBI_ONLY_TGA
-
 #include "Fury/EntityManager.h"
 #include "Fury/Archive.h"
 #include "Fury/AssetBackend.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/FileUtil.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Log.h"
@@ -73,61 +68,6 @@
 #undef max
 
 namespace fury {
-std::string FileUtil::m_AbsPath = "";
-
-std::string FileUtil::GetAbsPath() {
-#if defined(__APPLE__) || defined(_WIN32)
-	// CWD-based resolution. The legacy CFBundle path (kept commented
-	// out below) returns the .app's Resources directory -- convenient
-	// for app-bundle distributions, awkward for the editor workflow
-	// because it forces every asset to live inside the bundle. With
-	// CWD resolution, `cd examples && ./bin/fury` finds Resource/
-	// next to the current directory, so assets can sit alongside
-	// the launcher script rather than being copied into bin/.
-	if (m_AbsPath.size() == 0) {
-		char cwd_path[1024];
-#if defined(_WIN32)
-		if (_getcwd(cwd_path, sizeof(cwd_path)) != nullptr) {
-#else
-		if (getcwd(cwd_path, sizeof(cwd_path)) != nullptr) {
-#endif
-			m_AbsPath = std::string(cwd_path) + '/';
-		} else {
-			FURYE << "getcwd failed; absolute path resolution may misbehave";
-		}
-	}
-
-	// Legacy CFBundle resolution -- restore by uncommenting if you
-	// ever ship the engine inside a .app bundle.
-	// if (m_AbsPath.size() == 0)
-	// {
-	// 	CFBundleRef mainBundle = CFBundleGetMainBundle();
-	// 	CFURLRef resourcesURL = CFBundleCopyResourcesDirectoryURL(mainBundle);
-	// 	char path[512];
-	// 	if (!CFURLGetFileSystemRepresentation(resourcesURL, TRUE, (UInt8*)path, 512))
-	// 	{
-	// 		FURYE << "Absolute Path Not Found!";
-	// 	}
-	// 	CFRelease(resourcesURL);
-	// 	m_AbsPath = std::string(path) + '/';
-	// }
-#endif
-	return m_AbsPath;
-}
-
-std::string FileUtil::GetAbsPath(const std::string& source, bool toForwardSlash) {
-	std::string clone = source;
-	if (toForwardSlash)
-		std::replace(clone.begin(), clone.end(), '\\', '/');
-
-	// Absolute paths pass through unchanged (startup scene args, NFD
-	// dialog results); prepending CWD to those breaks the lookup.
-	if (!clone.empty() && (clone[0] == '/' || clone[0] == '~' ||
-		(clone.size() > 2 && clone[1] == ':' && (clone[2] == '/' || clone[2] == '\\'))))
-		return clone;
-
-	return GetAbsPath() + clone;
-}
 
 bool FileUtil::FileExist(const std::string& path) {
 	if (AssetBackend::AssetExists(path))
@@ -448,7 +388,9 @@ bool DecompressEnvelope(const std::vector<unsigned char>& bytes, const std::stri
 }
 
 bool LoadDocument(const Serializable::Ptr& source, const rapidjson::Document& dom) {
-	RenderThread::Get().Flush();
+	const bool immediate = !AssetStreamingRuntime::Enabled() || std::dynamic_pointer_cast<Scene>(source) == nullptr;
+	if (immediate)
+		RenderThread::Get().Flush();
 	ActiveSceneScope scene_scope(source);
 	JsonReadArchive ar(&dom);
 	SetArchiveContext(ar, source);
@@ -462,7 +404,8 @@ bool LoadDocument(const Serializable::Ptr& source, const rapidjson::Document& do
 		FURYE << "Serialization failed at " << ar.GetErrorPath() << ": " << ar.GetError();
 		return false;
 	}
-	RenderThread::Get().Flush();
+	if (immediate)
+		RenderThread::Get().Flush();
 	return true;
 }
 
@@ -692,81 +635,6 @@ bool FileUtil::DeserializeFromString(const std::shared_ptr<Serializable>& target
 		return false;
 	}
 	return true;
-}
-
-std::string FileUtil::GetExecutablePath()
-{
-#if defined(__APPLE__)
-	char buf[1024];
-	uint32_t size = sizeof(buf);
-	if (_NSGetExecutablePath(buf, &size) == 0) return std::string(buf);
-	return {};
-#elif defined(__linux__)
-	char buf[1024];
-	ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-	if (n <= 0) return {};
-	buf[n] = '\0';
-	return std::string(buf);
-#elif defined(_WIN32)
-	char buf[MAX_PATH];
-	DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-	if (n == 0) return {};
-	return std::string(buf, n);
-#else
-	return {};
-#endif
-}
-
-std::string FileUtil::NormalizePath(const std::string& path)
-{
-	std::string in = path;
-	std::replace(in.begin(), in.end(), '\\', '/');
-
-	std::vector<std::string> out;
-	bool absolute = !in.empty() && in[0] == '/';
-	size_t i = absolute ? 1 : 0;
-	while (i <= in.size())
-	{
-		size_t next = in.find('/', i);
-		if (next == std::string::npos) next = in.size();
-		std::string seg = in.substr(i, next - i);
-		if (seg.empty() || seg == ".")
-		{
-			// skip
-		}
-		else if (seg == "..")
-		{
-			// ".." above the root collapses to nothing: pak keys never
-			// escape the working root.
-			if (!out.empty()) out.pop_back();
-		}
-		else
-		{
-			out.push_back(seg);
-		}
-		i = next + 1;
-	}
-
-	std::string result = absolute ? "/" : "";
-	for (size_t k = 0; k < out.size(); k++)
-	{
-		if (k > 0) result += '/';
-		result += out[k];
-	}
-	return result;
-}
-
-std::string FileUtil::ToCanonicalAssetKey(const std::string& resolvedPath)
-{
-	if (resolvedPath.empty()) return "";
-
-	std::string abs = NormalizePath(GetAbsPath(resolvedPath, true));
-	std::string root = NormalizePath(GetAbsPath());
-	if (!root.empty() && root.back() != '/') root += '/';
-
-	if (abs.compare(0, root.size(), root) != 0)
-		return "";
-	return abs.substr(root.size());
 }
 
 } // namespace fury

@@ -28,6 +28,7 @@ namespace fury
 		virtual void DeleteBuffer() = 0;
 
 		void SetDirty();
+		void SetDirty(bool dirty) { m_Dirty = dirty; }
 
 		bool GetDirty() const;
 

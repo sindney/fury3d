@@ -1,4 +1,5 @@
 #include "Fury/EntityManager.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Archive.h"
 #include "Fury/Log.h"
 #include "Fury/Mesh.h"
@@ -8,6 +9,8 @@
 #include "Fury/SceneNode.h"
 #include "Fury/Joint.h"
 #include "Fury/Camera.h"
+#include "Fury/Engine.h"
+#include "Fury/RenderThread.h"
 
 #include <cmath>
 #include <limits>
@@ -265,6 +268,8 @@ namespace fury
 
 	std::shared_ptr<Mesh> MeshRender::GetActiveMesh() const
 	{
+		if (m_StreamBasePending)
+			return nullptr;
 		auto base = m_Mesh.lock();
 		if (!base) return nullptr;
 		const unsigned int count = base->GetLodCount();
@@ -275,29 +280,32 @@ namespace fury
 
 	void MeshRender::UpdateActiveLod(const std::shared_ptr<SceneNode> &cameraNode)
 	{
+		m_StreamBasePending = false;
 		auto base = m_Mesh.lock();
 		if (!base)
 		{
+			m_DesiredLod = 0;
 			m_ActiveLod = 0;
 			return;
 		}
 		const unsigned int count = base->GetLodCount();
-		if (count <= 1)
-		{
-			m_ActiveLod = 0;
-			return;
-		}
-
-		// Coverage is computed from the world-space AABB so that
-		// meshes translated/rotated/scaled away from the origin still
-		// yield correct screen-coverage values. A degenerate (zero
-		// radius) bounds maps to full coverage -> LOD 0.
 		auto owner = m_Owner.lock();
 		BoxBounds aabb = (owner && !owner->GetWorldAABB().GetInfinite()) ? owner->GetWorldAABB() : base->GetAABB();
 		float coverage = ComputeCoverageForBounds(aabb, cameraNode);
 		if (owner && coverage >= 0.0f)
 			coverage *= ComputeLodJitter(owner->GetWorldPosition());
-		m_ActiveLod = PickLodForCoverage(*base, coverage);
+		m_LastCoverage = coverage;
+		m_DesiredLod = count <= 1 ? 0 : PickLodForCoverage(*base, coverage);
+		AssetStreamingRuntime::RecordMeshDemand(base, m_DesiredLod, coverage, true,
+			RenderThread::Get().CurrentFrameIndex(), Engine::GetTime());
+		int selected = AssetStreamingRuntime::SelectMeshLod(base, m_DesiredLod);
+		if (selected < 0)
+		{
+			m_StreamBasePending = true;
+			m_ActiveLod = m_DesiredLod;
+		}
+		else
+			m_ActiveLod = (unsigned int)selected;
 	}
 
 	float MeshRender::ComputeCoverageForBounds(const BoxBounds &worldAabb,
@@ -348,20 +356,10 @@ namespace fury
 		if (coverage < 0.0f)
 			return count - 1;
 
-		// threshold(i) is the coverage below which tier i activates
-		// (Mesh.h contract); tier 0 owns coverage >= threshold(1). Walk
-		// deep->shallow: each tier whose threshold the coverage still
-		// meets promotes the pick one slot shallower. (The historical
-		// shallow->deep walk compared against threshold(i) directly,
-		// which shifted every boundary one tier deeper and left tier 0
-		// reachable only at the coverage=1.0 clamp.)
-		unsigned int picked = count - 1;
-		for (unsigned int i = count - 1; i >= 1; --i)
-		{
+		for (unsigned int i = 0; i < count; ++i)
 			if (coverage >= mesh.GetLodThreshold(i))
-				picked = i - 1;
-		}
-		return picked;
+				return i;
+		return count - 1;
 	}
 
 	float MeshRender::ComputeLodJitter(const Vector4 &worldPos)

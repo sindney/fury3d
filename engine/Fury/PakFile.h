@@ -1,6 +1,7 @@
 #ifndef _FURY_PAKFILE_H_
 #define _FURY_PAKFILE_H_
 
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -44,6 +45,7 @@ namespace fury
 			std::string key;
 			std::vector<unsigned char> payload;
 			std::vector<uint32_t> blockSizes;
+			std::vector<std::array<uint8_t, 20>> blockHashes;
 			uint8_t sha1[20];
 			uint64_t dataOffset = 0;
 			uint64_t uncompressedSize = 0;
@@ -70,6 +72,11 @@ namespace fury
 
 		bool ReadEntry(const std::string& key, std::vector<unsigned char>& out, std::string& err) const;
 
+		bool ReadRange(const std::string& key, uint64_t offset, size_t count,
+			std::vector<unsigned char>& out, std::string& err) const;
+
+		bool EntrySize(const std::string& key, uint64_t& size) const;
+
 		const std::string& BootEntry() const;
 
 		// Keys in index (sorted byte-order) order.
@@ -87,6 +94,7 @@ namespace fury
 			uint32_t codec = 0;
 			uint32_t blockSize = 0;
 			std::vector<uint32_t> blockSizes;
+			std::vector<std::array<uint8_t, 20>> blockHashes;
 			uint8_t sha1[20];
 		};
 
@@ -96,6 +104,7 @@ namespace fury
 		std::vector<Entry> m_Entries;
 		std::unordered_map<std::string, size_t> m_Lookup;
 		std::string m_BootKey;
+		uint32_t m_Version = 0;
 	};
 }
 

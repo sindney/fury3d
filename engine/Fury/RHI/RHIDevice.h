@@ -52,6 +52,14 @@ namespace fury
 		std::vector<unsigned char> Bytes;
 	};
 
+	struct RHITextureLevelUpload
+	{
+		const void *Data = nullptr;
+		size_t Size = 0;
+		int MipLevel = 0;
+		int Layer = -1;
+	};
+
 	class FURY_API RHIDevice
 	{
 	public:
@@ -69,6 +77,15 @@ namespace fury
 		// Full upload of one mip level (or one layer/slice when layer >= 0);
 		// compressed formats take pre-blocked data.
 		virtual void UpdateTexture(const RHITextureRef &texture, const void *data, size_t size, int mipLevel = 0, int layer = -1) = 0;
+
+		virtual bool UpdateTextureLevels(const RHITextureRef &texture, const RHITextureLevelUpload *levels, size_t count)
+		{
+			for (size_t i = 0; i < count; ++i)
+				UpdateTexture(texture, levels[i].Data, levels[i].Size, levels[i].MipLevel, levels[i].Layer);
+			return true;
+		}
+
+		virtual void RetainResourceForFrame(const std::shared_ptr<const void> &) {}
 
 		// Upload of float32 pixel components; the backend converts them to
 		// the texture's storage precision (float16 targets). UpdateTexture

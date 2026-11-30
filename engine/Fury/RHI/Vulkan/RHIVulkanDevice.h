@@ -92,6 +92,7 @@ namespace fury
 		void SetClusteredLightingSupported(bool supported) override { m_Caps.SupportsClusteredLighting = supported; }
 		RHITextureRef CreateTexture(const RHITextureDesc &desc) override;
 		void UpdateTexture(const RHITextureRef &texture, const void *data, size_t size, int mipLevel = 0, int layer = -1) override;
+		bool UpdateTextureLevels(const RHITextureRef &texture, const RHITextureLevelUpload *levels, size_t count) override;
 		void UpdateTextureFloat32(const RHITextureRef &texture, const float *data, size_t componentCount, int mipLevel = 0, int layer = -1) override;
 		void GenerateMipmaps(const RHITextureRef &texture) override;
 		void UpdateSampler(const RHITextureRef &texture, const RHISamplerDesc &sampler) override;

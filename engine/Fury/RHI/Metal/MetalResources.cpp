@@ -301,6 +301,10 @@ namespace fury
 		sd->setMinFilter(MetalEnumMap::SamplerFilter(sampler.Filter));
 		sd->setMagFilter(MetalEnumMap::SamplerFilter(sampler.Filter));
 		sd->setMipFilter(MetalEnumMap::SamplerMipFilter(sampler.Filter));
+		int allocatedMips = m_Texture != nullptr ? static_cast<int>(m_Texture->mipmapLevelCount()) : m_Desc.MipLevels;
+		int maxMip = sampler.MaxMipLevel >= 0 ? std::min(sampler.MaxMipLevel, std::max(0, allocatedMips - 1)) : std::max(0, allocatedMips - 1);
+		sd->setLodMinClamp(static_cast<float>(std::max(0, std::min(sampler.BaseMipLevel, maxMip))));
+		sd->setLodMaxClamp(static_cast<float>(maxMip));
 		sd->setSAddressMode(MetalEnumMap::SamplerWrap(sampler.Wrap));
 		sd->setTAddressMode(MetalEnumMap::SamplerWrap(sampler.Wrap));
 		sd->setRAddressMode(MetalEnumMap::SamplerWrap(sampler.Wrap));

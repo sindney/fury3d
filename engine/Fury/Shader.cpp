@@ -447,7 +447,7 @@ namespace fury
 
 	void Shader::BindTexture(const std::string &name, const std::shared_ptr<Texture> &texture)
 	{
-		if (texture->GetDirty())
+		if (texture->GetDirty() && !texture->IsStreamed())
 		{
 			FURYW << "Binding dirty texture '" << texture->GetName()
 				<< "' (path='" << texture->GetFilePath() << "', id=" << texture->GetID()

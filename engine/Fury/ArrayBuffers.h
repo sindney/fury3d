@@ -43,6 +43,7 @@ namespace fury
 		virtual void DeleteBuffer() override;
 
 		RHIBufferRef GetRHIBuffer() const;
+		void SetRHIBuffer(const RHIBufferRef& buffer) { m_RHIBuffer = buffer; }
 
 		void SetBufferUsage(RHIBufferUsage usage);
 	};

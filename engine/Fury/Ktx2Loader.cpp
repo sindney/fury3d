@@ -1,5 +1,6 @@
 #include "Ktx2Loader.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace fury
@@ -48,6 +49,11 @@ namespace fury
 	}
 
 	Ktx2Image Ktx2Loader::Parse(const unsigned char* data, size_t size)
+	{
+		return ParseHeader(data, size, size);
+	}
+
+	Ktx2Image Ktx2Loader::ParseHeader(const unsigned char* data, size_t size, uint64_t fileSize)
 	{
 		Ktx2Image image;
 		if (!Sniff(data, size))
@@ -117,7 +123,7 @@ namespace fury
 			const uint64_t length = ReadU64(entry + 8);
 			const uint64_t uncompressedLength = ReadU64(entry + 16);
 
-			if (offset > size || length > size - offset)
+			if (offset > fileSize || length > fileSize - offset)
 			{
 				image.m_Error = "level " + std::to_string(i) + " data out of bounds";
 				return image;
@@ -128,7 +134,7 @@ namespace fury
 				return image;
 			}
 
-			image.m_Levels[i] = { offset, length };
+			image.m_Levels[i] = { offset, length, std::max(1u, pixelWidth >> i), std::max(1u, pixelHeight >> i) };
 		}
 
 		image.m_Valid = true;

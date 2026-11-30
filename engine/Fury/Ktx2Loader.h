@@ -9,6 +9,8 @@
 
 namespace fury
 {
+	constexpr uint32_t Ktx2HeaderSize = 80;
+
 	// Parsed view of an unsupercompressed KTX2 file holding a BCn payload.
 	// Levels point into the caller's buffer; nothing is copied.
 	class FURY_API Ktx2Image
@@ -17,8 +19,10 @@ namespace fury
 
 		struct Level
 		{
-			uint64_t offset; // into the source buffer
-			uint64_t length;
+			uint64_t offset = 0;
+			uint64_t length = 0;
+			uint32_t width = 0;
+			uint32_t height = 0;
 		};
 
 		bool m_Valid = false;
@@ -35,6 +39,7 @@ namespace fury
 		static bool Sniff(const unsigned char* data, size_t size);
 
 		static Ktx2Image Parse(const unsigned char* data, size_t size);
+		static Ktx2Image ParseHeader(const unsigned char* data, size_t size, uint64_t fileSize);
 	};
 }
 

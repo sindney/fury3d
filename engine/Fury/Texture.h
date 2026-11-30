@@ -8,12 +8,15 @@
 #include "Fury/Buffer.h"
 #include "Fury/Color.h"
 #include "Fury/Entity.h"
+#include "Fury/AssetStreamingManager.h"
 #include "Fury/EnumUtil.h"
 #include "Fury/RHI/RHITypes.h"
 #include "Fury/Serializable.h"
 
 namespace fury
 {
+	struct TexturePayload;
+
 	// note that if you don't create texture from Texture's static creators.
 	// then the new texture is not added to BufferManager, add that texture if you need.
 	class FURY_API Texture : public Entity, public Buffer, public std::enable_shared_from_this<Texture>
@@ -62,6 +65,10 @@ namespace fury
 		int m_Depth = 0;
 
 		RHITextureRef m_RHITexture;
+		AssetStreamRegistration m_StreamRegistration;
+		uint32_t m_StreamResidentFinest = 0;
+		bool m_Streamed = false;
+		bool m_StreamBaseReady = false;
 
 		std::string m_FilePath;
 
@@ -105,6 +112,17 @@ namespace fury
 		// Texture is safe to serialize but NOT to render against until
 		// something brings the GL context up.
 		void SetFilePathAndSRGB(const std::string &filePath, bool srgb);
+
+		void InitializeStreamMetadata(const AssetStreamRegistration& registration, TextureFormat format,
+			int width, int height, const std::string& filePath, bool mipMap);
+		void UpdateStreamResidency(const RHITextureRef& texture, uint32_t finest, bool baseReady);
+		void UpdateStreamMetadata(TextureFormat format, int width, int height);
+		void ConvertStreamToPinned();
+		bool ReleaseResidency();
+		bool IsStreamed() const { return m_Streamed; }
+		bool IsResident() const { return !m_Streamed || (m_StreamBaseReady && m_RHITexture != nullptr); }
+		uint32_t GetStreamResidentLevel() const { return m_StreamResidentFinest; }
+		const AssetStreamRegistration& GetStreamRegistration() const { return m_StreamRegistration; }
 
 		// Record the original filename for save-time extraction. Used by
 		// FileUtil to derive sibling-file names when extracting embedded
@@ -188,6 +206,7 @@ namespace fury
 
 		void IncreaseMemory();
 
+		void CreateFromPayload(TexturePayload payload, bool mipMap);
 		void DecreaseMemory();
 	};
 }

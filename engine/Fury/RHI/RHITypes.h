@@ -60,6 +60,9 @@ namespace fury
 
 		// Shadow comparison sampler (sampler2DShadow / sampler2DArrayShadow / samplerCubeShadow).
 		bool ShadowCompare = false;
+
+		int BaseMipLevel = 0;
+		int MaxMipLevel = -1;
 	};
 
 	struct RHITextureDesc

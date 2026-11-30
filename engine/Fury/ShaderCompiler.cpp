@@ -147,7 +147,10 @@ namespace fury
 					value.values.push_back(v);
 				}
 				if (value.values.size() == 1 && value.components > 1)
-					value.values.assign(value.components, value.values.front());
+				{
+					const float scalar = value.values.front();
+					value.values.assign(value.components, scalar);
+				}
 				if (value.values.size() != static_cast<size_t>(value.components))
 				{
 					error = "wrong component count in default initializer for " + name;

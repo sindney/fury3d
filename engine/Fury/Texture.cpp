@@ -7,13 +7,17 @@
 #include "Fury/BufferManager.h"
 #include "Fury/Log.h"
 #include "Fury/EntityUtil.h"
+#include "Fury/EntityManager.h"
 #include "Fury/Archive.h"
 #include "Fury/AssetBackend.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/FileUtil.h"
 #include "Fury/Ktx2Loader.h"
 #include "Fury/Scene.h"
 #include "Fury/Texture.h"
+#include "Fury/TexturePayload.h"
 #include "Fury/RenderThread.h"
+#include "Fury/RenderUtil.h"
 #include "Fury/EnumUtil.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/OpenGL/GLEnumMap.h"
@@ -157,7 +161,29 @@ namespace fury
 			SetWrapMode(EnumUtil::WrapModeFromString(wrap));
 			SetBorderColor(borderColor);
 			if (!path.empty())
-				CreateFromImage(path, srgb, mipmap);
+			{
+				if (Scene::Active && Scene::Manager())
+				{
+					if (auto canonical = Scene::Manager()->Get<Texture>(path); canonical && canonical.get() != this)
+					{
+						m_Format = canonical->m_Format;
+						m_Width = canonical->m_Width;
+						m_Height = canonical->m_Height;
+						m_Depth = canonical->m_Depth;
+						m_Mipmap = canonical->m_Mipmap;
+						m_RHITexture = canonical->m_RHITexture;
+						m_Streamed = canonical->m_Streamed;
+						m_StreamRegistration = canonical->m_StreamRegistration;
+						m_StreamResidentFinest = canonical->m_StreamResidentFinest;
+						m_StreamBaseReady = canonical->m_StreamBaseReady;
+						m_Dirty = canonical->m_Dirty;
+						SetPath(path);
+						return;
+					}
+				}
+				if (!AssetStreamingRuntime::RegisterTexture(shared_from_this(), path, srgb, mipmap))
+					CreateFromImage(path, srgb, mipmap);
+			}
 			else
 				CreateEmpty(width, height, depth,
 					EnumUtil::TextureFormatFromString(format),
@@ -167,154 +193,58 @@ namespace fury
 
 	void Texture::CreateFromImage(std::string filePath, bool srgb, bool mipMap)
 	{
-		// Path resolution + decode + bookkeeping run on the CALLING thread:
-		// Scene::ResolveAsset depends on the active scene's working dir,
-		// which only the caller's context knows (mid-run scene opens must
-		// not resolve paths on the render thread). Only the GL upload is
-		// dispatched to the GL thread.
-		// Own the path: callers may pass GetFilePath(), which DeleteBuffer clears.
+		AssetStreamingRuntime::UnregisterTexture(shared_from_this());
 		DeleteBuffer();
-
-		int channels = 0;
-		std::vector<unsigned char> pixels;
-
-		// Resolve via Scene::ResolveAsset (Engine/ prefix routes to the
-		// engine resource root, anything else joins the active scene's
-		// working_dir). Absolute paths are passed through untouched so
-		// glTF-importer-extracted textures (which write to
-		// /tmp/.../outdoor_imageN.jpg etc.) resolve correctly without
-		// being double-prefixed.
 		const bool isAbsolute = !filePath.empty()
 			&& (filePath.front() == '/' || filePath.front() == '\\'
 				|| (filePath.size() >= 2 && filePath[1] == ':'));
 		const std::string resolved = isAbsolute ? filePath : Scene::ResolveAsset(filePath);
-
-		// Record the requested path up-front so the save-side
-		// relocation can find and rewrite it even when the load
-		// fails. Set once at the top, regardless of whether LoadImage
-		// succeeds below.
 		SetPath(filePath);
-
-		// Content-sniffed dispatch: the pak layer may serve cooked KTX2
-		// bytes under the original image key, so the payload decides, not
-		// the filename extension.
 		std::vector<unsigned char> bytes;
 		if (!AssetBackend::ReadAssetBytes(resolved, bytes))
 		{
 			FURYW << "Failed to load image: " << resolved;
 			return;
 		}
-		if (Ktx2Loader::Sniff(bytes.data(), bytes.size()))
+		TexturePayload payload = DecodeTexturePayload(bytes, srgb, mipMap);
+		if (!payload.Valid())
 		{
-			CreateFromKtx2(filePath, std::move(bytes), mipMap);
+			FURYW << "Failed to load image " << resolved << ": " << payload.error;
 			return;
 		}
-
-		unsigned char* decoded = stbi_load_from_memory(bytes.data(), (int)bytes.size(),
-			&m_Width, &m_Height, &channels, 0);
-		if (decoded && m_Width && m_Height) {
-			pixels.resize((size_t)m_Width * m_Height * channels);
-			memcpy(pixels.data(), decoded, pixels.size());
-			stbi_image_free(decoded);
-		} else {
-			FURYW << "Failed to load image: " << resolved;
-			return;
-		}
-
-		switch (channels)
-		{
-		case 3:
-			m_Format = srgb ? TextureFormat::SRGB8 : TextureFormat::RGB8;
-			break;
-		case 4:
-			m_Format = srgb ? TextureFormat::SRGB8_ALPHA8 : TextureFormat::RGBA8;
-			break;
-		default:
-			m_Format = TextureFormat::UNKNOW;
-			FURYW << channels << " channel image not supported!";
-			return;
-		}
-
-		m_Depth = 0;
-		m_Mipmap = mipMap;
-
-		// Headless path: the serialization shape (path, width/height,
-		// format) is set, the GPU upload is skipped.
-		if (GRHIDevice == nullptr)
-		{
-			m_Dirty = true;
-			return;
-		}
-
-		// Upload on the render thread (immediate there, queued from foreign
-		// threads; skipped if this texture dies first).
-		DispatchRHI(this, [this, pixels = std::move(pixels)]() mutable
-		{
-			FURY_RHI_THREAD_GUARD();
-
-			RHITextureDesc desc;
-			desc.Name = m_Name;
-			desc.Type = m_Type;
-			desc.Format = m_Format;
-			desc.Width = m_Width;
-			desc.Height = m_Height;
-			desc.MipLevels = m_Mipmap ? FURY_MIPMAP_LEVEL : 1;
-			desc.Sampler.Filter = m_FilterMode;
-			desc.Sampler.Wrap = m_WrapMode;
-			desc.Sampler.BorderColor = m_BorderColor;
-
-			m_RHITexture = GRHIDevice->CreateTexture(desc);
-			if (m_RHITexture == nullptr)
-				return;
-
-			GRHIDevice->UpdateTexture(m_RHITexture, pixels.data(), pixels.size());
-			if (m_Mipmap)
-				GRHIDevice->GenerateMipmaps(m_RHITexture);
-
-			m_Dirty = false;
-			IncreaseMemory();
-
-			FURYD << m_Name << " [" << m_Width << " x " << m_Height << " x " << EnumUtil::TextureTypeToString(m_Type) << "]";
-		});
+		CreateFromPayload(std::move(payload), mipMap);
 	}
 
 	void Texture::CreateFromKtx2(const std::string &nameForLog, std::vector<unsigned char> bytes, bool mipMap)
 	{
-		Ktx2Image img = Ktx2Loader::Parse(bytes.data(), bytes.size());
-		if (!img.m_Valid)
+		TexturePayload payload = DecodeTexturePayload(bytes, false, mipMap);
+		if (!payload.Valid() || !payload.cooked)
 		{
-			FURYE << "KTX2 " << nameForLog << ": " << img.m_Error;
+			FURYE << "KTX2 " << nameForLog << ": " << payload.error;
 			return;
 		}
+		CreateFromPayload(std::move(payload), mipMap);
+	}
 
-		m_Format = EnumUtil::TextureFormatFromVkFormat(img.m_VkFormat);
-		if (m_Format == TextureFormat::UNKNOW)
-		{
-			FURYE << "KTX2 " << nameForLog << ": vkFormat " << img.m_VkFormat << " has no engine mapping";
-			return;
-		}
-
-		m_Width = (int)img.m_Width;
-		m_Height = (int)img.m_Height;
+	void Texture::CreateFromPayload(TexturePayload payload, bool mipMap)
+	{
+		m_Format = payload.format;
+		m_Width = (int)payload.width;
+		m_Height = (int)payload.height;
 		m_Depth = 0;
-		m_Mipmap = mipMap && img.m_Levels.size() > 1;
-
-		// Headless path: serialization shape set, upload skipped.
+		m_Mipmap = mipMap && payload.levels.size() > 1;
 		if (GRHIDevice == nullptr)
 		{
 			m_Dirty = true;
 			return;
 		}
 
-		const int levelCount = (int)img.m_Levels.size();
-		// Only the base level when mips are off: a multi-level storage
-		// with a non-mipmap min filter is incomplete in core GL.
-		const int storedLevels = m_Mipmap ? levelCount : 1;
-
-		DispatchRHI(this, [this, bytes = std::move(bytes), levels = std::move(img.m_Levels), storedLevels, levelCount]() mutable
+		const int storedLevels = m_Mipmap
+			? (payload.cooked ? (int)payload.levels.size() : std::min<int>(FURY_MIPMAP_LEVEL, (int)payload.levels.size()))
+			: 1;
+		DispatchRHI(this, [this, payload = std::move(payload), storedLevels]() mutable
 		{
 			FURY_RHI_THREAD_GUARD();
-
 			RHITextureDesc desc;
 			desc.Name = m_Name;
 			desc.Type = m_Type;
@@ -325,19 +255,31 @@ namespace fury
 			desc.Sampler.Filter = m_FilterMode;
 			desc.Sampler.Wrap = m_WrapMode;
 			desc.Sampler.BorderColor = m_BorderColor;
-
 			m_RHITexture = GRHIDevice->CreateTexture(desc);
 			if (m_RHITexture == nullptr)
 				return;
 
-			for (int i = 0; i < storedLevels; i++)
-				GRHIDevice->UpdateTexture(m_RHITexture, bytes.data() + levels[i].offset, levels[i].length, i);
-
+			if (payload.cooked)
+			{
+				std::vector<RHITextureLevelUpload> uploads(storedLevels);
+				for (int i = 0; i < storedLevels; ++i)
+				{
+					uploads[i].Data = payload.levels[i].bytes.data();
+					uploads[i].Size = payload.levels[i].bytes.size();
+					uploads[i].MipLevel = i;
+				}
+				if (!GRHIDevice->UpdateTextureLevels(m_RHITexture, uploads.data(), uploads.size()))
+					return;
+			}
+			else
+			{
+				GRHIDevice->UpdateTexture(m_RHITexture, payload.levels[0].bytes.data(), payload.levels[0].bytes.size());
+				if (m_Mipmap)
+					GRHIDevice->GenerateMipmaps(m_RHITexture);
+			}
 			m_Dirty = false;
 			IncreaseMemory();
-
-			FURYD << m_Name << " [ktx2 " << m_Width << " x " << m_Height
-				<< " " << EnumUtil::TextureFormatToString(m_Format) << " mips " << levelCount << "]";
+			FURYD << m_Name << " [" << m_Width << " x " << m_Height << " x " << EnumUtil::TextureTypeToString(m_Type) << "]";
 		});
 	}
 
@@ -607,10 +549,56 @@ namespace fury
 	void Texture::SetFilePathAndSRGB(const std::string &filePath, bool srgb)
 	{
 		SetPath(filePath);
-		// Use the sRGB-encoding family so serialization emits "srgb": true.
-		// 3 vs 4 channels gets fixed up later by CreateFromImage on the
-		// first runtime load -- for serialization the family is what matters.
 		m_Format = srgb ? TextureFormat::SRGB8_ALPHA8 : TextureFormat::RGBA8;
+	}
+
+	void Texture::InitializeStreamMetadata(const AssetStreamRegistration& registration, TextureFormat format,
+		int width, int height, const std::string& filePath, bool mipMap)
+	{
+		m_Streamed = true;
+		m_StreamRegistration = registration;
+		m_StreamResidentFinest = 0;
+		m_StreamBaseReady = false;
+		m_Format = format;
+		m_Width = width;
+		m_Height = height;
+		m_Depth = 0;
+		m_Mipmap = mipMap;
+		m_Dirty = true;
+		SetPath(filePath);
+	}
+
+	void Texture::UpdateStreamResidency(const RHITextureRef& texture, uint32_t finest, bool baseReady)
+	{
+		m_RHITexture = texture;
+		m_StreamResidentFinest = finest;
+		m_StreamBaseReady = baseReady;
+		m_Dirty = !baseReady;
+	}
+
+	void Texture::UpdateStreamMetadata(TextureFormat format, int width, int height)
+	{
+		if (m_Width == 0 && m_Height == 0)
+		{
+			m_Format = format;
+			m_Width = width;
+			m_Height = height;
+		}
+	}
+
+	void Texture::ConvertStreamToPinned()
+	{
+		m_Streamed = false;
+		m_StreamRegistration = {};
+		m_StreamResidentFinest = 0;
+		m_StreamBaseReady = true;
+	}
+
+	bool Texture::ReleaseResidency()
+	{
+		if (!m_Streamed || !AssetStreamingRuntime::Manager())
+			return false;
+		return AssetStreamingRuntime::Manager()->ReleaseResidency(m_StreamRegistration, m_StreamResidentFinest);
 	}
 
 	void Texture::SetOriginalFilename(const std::string &filename)
@@ -748,11 +736,19 @@ namespace fury
 
 	uintptr_t Texture::GetID() const
 	{
-		return GRHIDevice != nullptr ? GRHIDevice->GetUiTextureId(m_RHITexture) : 0;
+		return GRHIDevice != nullptr ? GRHIDevice->GetUiTextureId(GetRHITexture()) : 0;
 	}
 
 	RHITextureRef Texture::GetRHITexture() const
 	{
+		if (m_Streamed)
+		{
+			RHITextureRef resolved = AssetStreamingRuntime::ResolveStreamTexture(m_StreamRegistration.key, m_RHITexture);
+			if (resolved)
+				return resolved;
+			auto dummy = GetDummyTexture2D();
+			return dummy ? dummy->GetRHITexture() : nullptr;
+		}
 		return m_RHITexture;
 	}
 

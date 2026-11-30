@@ -39,6 +39,9 @@ namespace fury
 		// GetLodMesh, etc.) -- MeshRender only stores the per-instance
 		// runtime selection.
 		unsigned int m_ActiveLod = 0;
+		unsigned int m_DesiredLod = 0;
+		bool m_StreamBasePending = false;
+		float m_LastCoverage = 0.0f;
 
 		// Posed world-space bounds of a skinned mesh. A skinned mesh
 		// renders with an identity model matrix, so its geometry follows
@@ -89,6 +92,8 @@ namespace fury
 		// by UpdateActiveLod() at the top of the per-instance draw
 		// path; defaults to 0 when the bound mesh has no LOD chain.
 		unsigned int GetActiveLod() const;
+		unsigned int GetDesiredLod() const { return m_DesiredLod; }
+		float GetLastCoverage() const { return m_LastCoverage; }
 
 		// Mesh::Ptr that should be drawn this frame. When the bound
 		// mesh has a LOD chain (LodGroup), this returns the active

@@ -1,6 +1,7 @@
 #include "Fury/MeshSimplifier.h"
 
 #include "Fury/Log.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Mesh.h"
 
 #include <algorithm>
@@ -214,6 +215,11 @@ namespace fury
 		if (!source)
 		{
 			FURYE << "MeshSimplifier: source mesh is null";
+			return result;
+		}
+		if (!AssetStreamingRuntime::MaterializeMesh(source))
+		{
+			FURYE << "MeshSimplifier: stream geometry could not be materialized for '" << source->GetName() << "'";
 			return result;
 		}
 		if (source->Positions.Data.empty())

@@ -19,6 +19,7 @@
 
 #include "Fury/BuoyancyComponent.h"
 #include "Fury/Archive.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
 #include "Fury/ClusterGrid.h"
 #include "Fury/Engine.h"
@@ -98,6 +99,66 @@ namespace
 			shader->BindFloat("u_billboard_normal_atlas", 0.0f);
 		if (!material->GetUniform("u_billboard_pivot"))
 			shader->BindFloat("u_billboard_pivot", 0.0f, 0.0f, 0.0f);
+	}
+
+	void RecordInstancedStreamingDemand(const PacketInstanced& pk, const PacketCamera& cam,
+		uint64_t frame, float time)
+	{
+		auto mesh = pk.mesh;
+		if (!mesh || !pk.caches)
+			return;
+		const unsigned int lodCount = mesh->GetLodCount();
+		float aggregateCoverage = MeshRender::ComputeCoverageForBounds(pk.aggregateAABB,
+			cam.invertWorldMatrix, cam.fov);
+		unsigned int aggregateTier = MeshRender::PickLodForCoverage(*mesh, aggregateCoverage);
+		unsigned int finest = lodCount - 1;
+		float bestCoverage = 0.0f;
+		bool visible = false;
+		const bool hasCullDist = pk.cullDistance > 0.0f;
+		const float cullDistSq = pk.cullDistance * pk.cullDistance;
+		for (size_t i = 0; i < pk.caches->worlds.size(); ++i)
+		{
+			const Matrix4& world = pk.caches->worlds[i];
+			const Vector4 worldPos(world.Raw[12], world.Raw[13], world.Raw[14]);
+			if (hasCullDist)
+			{
+				Vector4 delta = worldPos - cam.worldPos;
+				float jitter = MeshRender::ComputeLodJitter(worldPos);
+				if (delta.SquareLength() > cullDistSq * jitter * jitter)
+					continue;
+			}
+			const BoxBounds& bounds = pk.caches->aabbs[i];
+			if (!cam.frustum.IsInsideFast(bounds))
+				continue;
+			float coverage = aggregateCoverage;
+			unsigned int tier = aggregateTier;
+			if (pk.hierarchical)
+			{
+				coverage = MeshRender::ComputeCoverageForBounds(bounds, cam.invertWorldMatrix, cam.fov);
+				coverage *= MeshRender::ComputeLodJitter(worldPos);
+				tier = MeshRender::PickLodForCoverage(*mesh, coverage);
+			}
+			visible = true;
+			finest = std::min(finest, tier);
+			bestCoverage = std::max(bestCoverage, std::max(0.0f, std::min(1.0f, coverage)));
+		}
+		if (!visible)
+			return;
+		AssetStreamingRuntime::RecordMeshDemand(mesh, finest, bestCoverage, true, frame, time);
+		for (const auto& material : pk.materials)
+		{
+			if (!material)
+				continue;
+			for (const auto& [name, texture] : material->GetTextures())
+			{
+				if (!texture || !texture->IsStreamed())
+					continue;
+				AssetResidency residency = AssetStreamingRuntime::Manager()->Residency(texture->GetStreamRegistration().key);
+				uint32_t base = residency.residentLevels.empty() ? 0 : (uint32_t)residency.residentLevels.size() - 1;
+				uint32_t desired = bestCoverage >= 1.0f ? 0 : (uint32_t)std::lround((1.0f - bestCoverage) * base);
+				AssetStreamingRuntime::RecordTextureDemand(texture, desired, bestCoverage, true, frame, time);
+			}
+		}
 	}
 
 	void CacheMaterialBindings(DrawCommand& cmd, bool billboard)
@@ -410,8 +471,7 @@ namespace
 		if (render)
 		{
 			render->UpdateActiveLod(m_CurrentCamera);
-			if (auto active = render->GetActiveMesh())
-				mesh = active;
+			mesh = render->GetActiveMesh();
 			out.lodIndex = static_cast<int>(render->GetActiveLod());
 
 			// Billboard terminal tier: quad submesh 0 with the mesh's
@@ -422,6 +482,20 @@ namespace
 				out.billboard = true;
 				if (auto bbMat = baseMesh->GetBillboardMaterial())
 					material = bbMat;
+			}
+		}
+		if (render && material && AssetStreamingRuntime::Enabled())
+		{
+			float coverage = std::max(0.0f, std::min(1.0f, render->GetLastCoverage()));
+			for (const auto& [name, texture] : material->GetTextures())
+			{
+				if (!texture || !texture->IsStreamed())
+					continue;
+				AssetResidency residency = AssetStreamingRuntime::Manager()->Residency(texture->GetStreamRegistration().key);
+				uint32_t base = residency.residentLevels.empty() ? 0 : (uint32_t)residency.residentLevels.size() - 1;
+				uint32_t desired = coverage >= 1.0f ? 0 : (uint32_t)std::lround((1.0f - coverage) * base);
+				AssetStreamingRuntime::RecordTextureDemand(texture, desired, coverage, true,
+					RenderThread::Get().CurrentFrameIndex(), Engine::GetTime());
 			}
 		}
 		out.subMesh = out.billboard ? 0 : unit.subMesh;
@@ -494,6 +568,7 @@ namespace
 							pk.cullDistance = imr->GetCullDistance();
 							pk.hierarchical = imr->GetHierarchical();
 							pk.shadowLodTier = imr->GetShadowLodTier();
+							pk.residentLods = AssetStreamingRuntime::ResolveMeshLods(pk.mesh);
 							pk.aggregateAABB = caster->GetWorldAABB();
 							pk.caches = caches;
 							packet.instanced.push_back(std::move(pk));
@@ -716,11 +791,16 @@ namespace
 					}
 					continue;
 				}
-				packet.opaqueUnits.push_back(std::move(resolved));
+				if (resolved.mesh)
+					packet.opaqueUnits.push_back(std::move(resolved));
 			}
 			packet.transparentUnits.reserve(query->transparentUnits.size());
 			for (const auto &unit : query->transparentUnits)
-				packet.transparentUnits.push_back(ResolveUnit(unit));
+			{
+				PacketUnit resolved = ResolveUnit(unit);
+				if (resolved.mesh)
+					packet.transparentUnits.push_back(std::move(resolved));
+			}
 		}
 
 		// lights + shadow plans
@@ -768,11 +848,15 @@ namespace
 				if (!imr || !imr->GetRenderable())
 					continue;
 				std::uint64_t key = static_cast<std::uint64_t>(reinterpret_cast<uintptr_t>(node.get()));
-				bool exists = false;
+				PacketInstanced* existingPacket = nullptr;
 				for (auto &existing : packet.instanced)
-					if (existing.nodeKey == key) { exists = true; break; }
-				if (exists)
+					if (existing.nodeKey == key) { existingPacket = &existing; break; }
+				if (existingPacket)
+				{
+					RecordInstancedStreamingDemand(*existingPacket, packet.camera, packet.frameIndex, packet.engineTime);
+					existingPacket->residentLods = AssetStreamingRuntime::ResolveMeshLods(existingPacket->mesh);
 					continue;
+				}
 				auto caches = imr->SnapshotRenderCaches();
 				if (!caches)
 					continue;
@@ -787,6 +871,8 @@ namespace
 				pk.shadowLodTier = imr->GetShadowLodTier();
 				pk.aggregateAABB = node->GetWorldAABB();
 				pk.caches = caches;
+				RecordInstancedStreamingDemand(pk, packet.camera, packet.frameIndex, packet.engineTime);
+				pk.residentLods = AssetStreamingRuntime::ResolveMeshLods(pk.mesh);
 				packet.instanced.push_back(std::move(pk));
 			}
 		}
@@ -1084,7 +1170,7 @@ namespace
 		shader->BindMatrices("u_spot_shadow_matrix", ClusterGrid::MAX_SPOT_SHADOWS, m_ClusterSpotShadowMatrices.data());
 		auto mesh = MeshUtil::GetUnitQuad();
 		shader->BindMesh(mesh);
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 		shader->UnBind();
 		RenderUtil::Instance()->IncreaseDrawCall();
 		for (size_t i = 0; i < packet.localLightIndices.size(); ++i)
@@ -1921,15 +2007,15 @@ namespace
 			if (subMesh == nullptr)
 				return;
 			cmd.shader->BindSubMesh(mesh, drawSubMesh);
-			rhi->DrawIndexed(static_cast<unsigned int>(subMesh->Indices.Data.size()));
+			rhi->DrawIndexed(static_cast<unsigned int>(subMesh->GetIndexCount()), subMesh->GetFirstIndex());
 
-			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->Indices.Data.size()));
+			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->GetIndexCount()));
 		}
 		else
 		{
-			rhi->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+			rhi->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
-			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->Indices.Data.size()));
+			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
 		}
 
 		if (cmd.cullOff)
@@ -2161,15 +2247,15 @@ namespace
 			if (subMesh == nullptr)
 				return;
 			shader->BindSubMesh(mesh, drawSubMesh);
-			cmd->DrawIndexed(static_cast<unsigned int>(subMesh->Indices.Data.size()));
+			cmd->DrawIndexed(static_cast<unsigned int>(subMesh->GetIndexCount()), subMesh->GetFirstIndex());
 
-			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->Indices.Data.size()));
+			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->GetIndexCount()));
 		}
 		else
 		{
-			cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+			cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
-			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->Indices.Data.size()));
+			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
 		}
 
 		if (cullOff)
@@ -2226,8 +2312,8 @@ namespace
 		if (cullOff)
 			cmd->SetCullMode(CullMode::NONE);
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
-		RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
+		RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		if (cullOff && pass->GetCullMode() != CullMode::NONE)
 			cmd->SetCullMode(pass->GetCullMode());
@@ -2498,7 +2584,7 @@ namespace
 			shader->BindTexture(ptr->GetName(), ptr);
 		}
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 
 		shader->UnBind();
@@ -2592,7 +2678,7 @@ namespace
 			shader->BindTexture(ptr->GetName(), ptr);
 		}
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 
 		shader->UnBind();
@@ -2703,7 +2789,7 @@ namespace
 			shader->BindTexture(ptr->GetName(), ptr);
 		}
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 
 		shader->UnBind();
@@ -2792,12 +2878,12 @@ namespace
 				? packet.sky.owner->GetCloudTarget() : GetDummyTexture2D());
 		}
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		shader->UnBind();
 
 		RenderUtil::Instance()->IncreaseDrawCall();
-		RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
 	}
 
 	void DeferredPipeline::DrawSky(const std::shared_ptr<Pass> &pass, FramePacket &packet)
@@ -2862,7 +2948,7 @@ namespace
 		shader->BindInt("u_moon_enabled", packet.sky.params.moonEnabled && packet.sky.owner->GetMoonTexture() ? 1 : 0);
 		shader->BindInt("u_clouds_enabled", packet.sky.params.cloudsEnabled ? 1 : 0);
 
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		shader->UnBind();
 
@@ -3096,7 +3182,7 @@ namespace
 				shader->BindFloat("u_debug_color", 0.2f, 0.9f, 0.9f);
 				mesh->UpdateBuffer();
 				shader->BindMesh(mesh);
-				cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+				cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 				RenderUtil::Instance()->IncreaseDrawCall();
 			}
 			else
@@ -3117,7 +3203,7 @@ namespace
 					shader->BindFloat("u_debug_color", pc[0], pc[1], pc[2]);
 					piece.mesh->UpdateBuffer();
 					shader->BindMesh(piece.mesh);
-					cmd->DrawIndexed(static_cast<unsigned int>(piece.mesh->Indices.Data.size()));
+					cmd->DrawIndexed(static_cast<unsigned int>(piece.mesh->GetIndexCount()));
 					RenderUtil::Instance()->IncreaseDrawCall();
 					++pieceIndex;
 				}

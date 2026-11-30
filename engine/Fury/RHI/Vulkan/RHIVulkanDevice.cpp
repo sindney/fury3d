@@ -920,72 +920,114 @@ namespace fury
 
 	void RHIVulkanDevice::UpdateTexture(const RHITextureRef &ref, const void *data, size_t size, int mipLevel, int layer)
 	{
+		RHITextureLevelUpload level = { data, size, mipLevel, layer };
+		(void)UpdateTextureLevels(ref, &level, 1);
+	}
+
+	bool RHIVulkanDevice::UpdateTextureLevels(const RHITextureRef &ref, const RHITextureLevelUpload *levels, size_t count)
+	{
 		auto *texture = static_cast<VulkanTexture *>(ref.get());
-		if (texture == nullptr || data == nullptr || size == 0 || mipLevel < 0 || mipLevel >= static_cast<int>(texture->GetMipCount()))
-			return;
+		if (texture == nullptr || (count > 0 && levels == nullptr))
+			return false;
+		struct Prepared
+		{
+			int mip = 0;
+			int layer = -1;
+			unsigned int width = 1;
+			unsigned int height = 1;
+			unsigned int slices = 1;
+			size_t imageBytes = 0;
+			size_t offset = 0;
+		};
+		std::vector<Prepared> prepared;
+		std::vector<unsigned char> payload;
 		const auto &desc = texture->GetDesc();
-		const TextureFormat storageFormat = VulkanEnumMap::ExpandTo4Channels(desc.Format);
-		const unsigned int width = std::max(1, desc.Width >> mipLevel);
-		const unsigned int height = std::max(1, desc.Height >> mipLevel);
-		const unsigned int depth = std::max(1, desc.Depth >> mipLevel);
-		const unsigned int edge = VulkanEnumMap::BlockEdge(desc.Format);
-		const unsigned int sourceBytes = VulkanEnumMap::BytesPerBlock(desc.Format);
-		const unsigned int bytes = VulkanEnumMap::BytesPerBlock(storageFormat);
-		const size_t blocks = static_cast<size_t>((width + edge - 1) / edge) * ((height + edge - 1) / edge);
-		const size_t sourceImageBytes = blocks * sourceBytes;
-		const size_t imageBytes = blocks * bytes;
-		unsigned int slices = desc.Type == TextureType::TEXTURE_3D ? depth : (desc.Type == TextureType::TEXTURE_2D ? 1 : std::max(1, desc.Depth));
-		if (layer >= 0) slices = 1;
-		if (size < sourceImageBytes * slices)
+		for (size_t i = 0; i < count; ++i)
 		{
-			FURYW << "Vulkan texture upload is too small: " << desc.Name;
-			return;
-		}
-		std::vector<unsigned char> expanded;
-		if (storageFormat != desc.Format)
-		{
-			expanded.resize(imageBytes * slices);
-			const unsigned char *src = static_cast<const unsigned char *>(data);
-			unsigned char *dst = expanded.data();
-			for (size_t i = 0; i < blocks * slices; ++i, src += sourceBytes, dst += bytes)
+			const RHITextureLevelUpload &level = levels[i];
+			if (level.Data == nullptr || level.Size == 0 || level.MipLevel < 0 ||
+				level.MipLevel >= static_cast<int>(texture->GetMipCount()))
+				return false;
+			const TextureFormat storageFormat = VulkanEnumMap::ExpandTo4Channels(desc.Format);
+			const unsigned int width = std::max(1, desc.Width >> level.MipLevel);
+			const unsigned int height = std::max(1, desc.Height >> level.MipLevel);
+			const unsigned int depth = std::max(1, desc.Depth >> level.MipLevel);
+			const unsigned int edge = VulkanEnumMap::BlockEdge(desc.Format);
+			const unsigned int sourceBytes = VulkanEnumMap::BytesPerBlock(desc.Format);
+			const unsigned int bytes = VulkanEnumMap::BytesPerBlock(storageFormat);
+			const size_t blocks = static_cast<size_t>((width + edge - 1) / edge) * ((height + edge - 1) / edge);
+			const size_t sourceImageBytes = blocks * sourceBytes;
+			const size_t imageBytes = blocks * bytes;
+			unsigned int slices = desc.Type == TextureType::TEXTURE_3D ? depth : (desc.Type == TextureType::TEXTURE_2D ? 1 : std::max(1, desc.Depth));
+			if (level.Layer >= 0)
+				slices = 1;
+			if (level.Size < sourceImageBytes * slices)
 			{
-				std::memcpy(dst, src, sourceBytes);
-				if (storageFormat == TextureFormat::RGBA32F)
-				{
-					const float one = 1.0f;
-					std::memcpy(dst + sourceBytes, &one, sizeof(one));
-				}
-				else if (storageFormat == TextureFormat::RGBA16F)
-				{
-					const unsigned short one = 0x3C00;
-					std::memcpy(dst + sourceBytes, &one, sizeof(one));
-				}
-				else
-					std::memset(dst + sourceBytes, 0xFF, bytes - sourceBytes);
+				FURYW << "Vulkan texture upload is too small: " << desc.Name;
+				return false;
 			}
-			data = expanded.data();
+			Prepared item;
+			item.mip = level.MipLevel;
+			item.layer = level.Layer;
+			item.width = width;
+			item.height = height;
+			item.slices = slices;
+			item.imageBytes = imageBytes;
+			item.offset = payload.size();
+			payload.resize(item.offset + imageBytes * slices);
+			unsigned char *dst = payload.data() + item.offset;
+			if (storageFormat != desc.Format)
+			{
+				const unsigned char *src = static_cast<const unsigned char *>(level.Data);
+				for (size_t block = 0; block < blocks * slices; ++block, src += sourceBytes, dst += bytes)
+				{
+					std::memcpy(dst, src, sourceBytes);
+					if (storageFormat == TextureFormat::RGBA32F)
+					{
+						const float one = 1.0f;
+						std::memcpy(dst + sourceBytes, &one, sizeof(one));
+					}
+					else if (storageFormat == TextureFormat::RGBA16F)
+					{
+						const unsigned short one = 0x3C00;
+						std::memcpy(dst + sourceBytes, &one, sizeof(one));
+					}
+					else
+						std::memset(dst + sourceBytes, 0xFF, bytes - sourceBytes);
+				}
+			}
+			else
+				std::memcpy(dst, level.Data, imageBytes * slices);
+			prepared.push_back(item);
+		}
+		if (prepared.empty())
+			return true;
+
+		std::vector<VkBufferImageCopy> copies;
+		for (const Prepared &item : prepared)
+		{
+			for (unsigned int slice = 0; slice < item.slices; ++slice)
+			{
+				VkBufferImageCopy copy = {};
+				copy.bufferOffset = item.offset + item.imageBytes * slice;
+				copy.imageSubresource = { texture->GetAspectMask(), static_cast<unsigned int>(item.mip), 0, 1 };
+				copy.imageExtent = { item.width, item.height, 1 };
+				if (desc.Type == TextureType::TEXTURE_3D)
+					copy.imageOffset.z = item.layer >= 0 ? item.layer : static_cast<int>(slice);
+				else
+					copy.imageSubresource.baseArrayLayer = item.layer >= 0 ? item.layer : slice;
+				copies.push_back(copy);
+			}
 		}
 		VkBuffer staging = VK_NULL_HANDLE;
 		VmaAllocation allocation = VK_NULL_HANDLE;
 		void *mapped = nullptr;
-		if (!CreateHostBuffer(imageBytes * slices, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging, allocation, &mapped))
-			return;
-		std::memcpy(mapped, data, imageBytes * slices);
-		ImmediateCommands([&](VkCommandBuffer cmd) {
-			std::vector<VkBufferImageCopy> copies(slices);
-			for (unsigned int slice = 0; slice < slices; ++slice)
-			{
-				copies[slice].bufferOffset = imageBytes * slice;
-				copies[slice].imageSubresource = { texture->GetAspectMask(), static_cast<unsigned int>(mipLevel), 0, 1 };
-				copies[slice].imageExtent = { width, height, 1 };
-				if (desc.Type == TextureType::TEXTURE_3D)
-				{
-					copies[slice].imageOffset.z = layer >= 0 ? layer : static_cast<int>(slice);
-				}
-				else
-					copies[slice].imageSubresource.baseArrayLayer = layer >= 0 ? layer : slice;
-			}
-			vkCmdCopyBufferToImage(cmd, staging, texture->Get(), VK_IMAGE_LAYOUT_GENERAL, slices, copies.data());
+		if (!CreateHostBuffer(payload.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging, allocation, &mapped))
+			return false;
+		std::memcpy(mapped, payload.data(), payload.size());
+		bool ok = ImmediateCommands([&](VkCommandBuffer cmd) {
+			vkCmdCopyBufferToImage(cmd, staging, texture->Get(), VK_IMAGE_LAYOUT_GENERAL,
+				static_cast<unsigned int>(copies.size()), copies.data());
 			VkMemoryBarrier barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
 			barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
@@ -994,6 +1036,7 @@ namespace fury
 			return true;
 		});
 		DestroyHostBuffer(staging, allocation);
+		return ok;
 	}
 
 	void RHIVulkanDevice::UpdateTextureFloat32(const RHITextureRef &texture, const float *data, size_t componentCount, int mipLevel, int layer)

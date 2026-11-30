@@ -512,6 +512,9 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ArrayBuffers.cpp
 	${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
 	${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+	${PROJECT_SOURCE_DIR}/Fury/AssetStreamingConfig.cpp
+	${PROJECT_SOURCE_DIR}/Fury/AssetStreamingManager.cpp
+	${PROJECT_SOURCE_DIR}/Fury/AssetStreamingRuntime.cpp
 	${PROJECT_SOURCE_DIR}/Fury/BodySetup.cpp
 	${PROJECT_SOURCE_DIR}/Fury/BoxBounds.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Buffer.cpp
@@ -536,6 +539,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/FbxConverter.cpp
 	${PROJECT_SOURCE_DIR}/Fury/FileUtil.cpp
+	${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
 	${PROJECT_SOURCE_DIR}/Fury/HashUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
 	${PROJECT_SOURCE_DIR}/Fury/FramePacket.cpp
@@ -560,6 +564,9 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Mesh.cpp
 	${PROJECT_SOURCE_DIR}/Fury/MeshRender.cpp
 	${PROJECT_SOURCE_DIR}/Fury/MeshSimplifier.cpp
+	${PROJECT_SOURCE_DIR}/Fury/MeshStreamImport.cpp
+	${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+	${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayloadStore.cpp
 	${PROJECT_SOURCE_DIR}/Fury/MeshUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/DdcStore.cpp
 	${PROJECT_SOURCE_DIR}/Fury/OcTree.cpp
@@ -584,6 +591,8 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RenderThread.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SkyAtmosphere.cpp
+	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
+	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIUploadService.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Heightmap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/OceanComponent.cpp
 	${PROJECT_SOURCE_DIR}/Fury/OceanWaves.cpp
@@ -597,6 +606,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ShaderCache.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SphereBounds.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Texture.cpp
+	${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Transform.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Uniform.cpp
@@ -1022,6 +1032,135 @@ if(BUILD_TESTING)
 	add_executable(vegetation_math_tests ${PROJECT_SOURCE_DIR}/../tests/native/VegetationMathTests.cpp)
 	target_include_directories(vegetation_math_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME vegetation_math COMMAND vegetation_math_tests)
+
+	add_executable(asset_loader_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/AssetLoaderTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(asset_loader_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(asset_loader_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(asset_loader_tests PRIVATE tracy)
+	endif()
+	if(MSVC)
+		target_compile_definitions(asset_loader_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME asset_loader COMMAND asset_loader_tests)
+
+	add_executable(asset_backend_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/AssetBackendTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(asset_backend_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(asset_backend_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(asset_backend_tests PRIVATE tracy)
+	endif()
+	if(MSVC)
+		target_compile_definitions(asset_backend_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME asset_backend COMMAND asset_backend_tests)
+
+	add_executable(asset_streaming_config_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/AssetStreamingConfigTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetStreamingConfig.cpp)
+	target_include_directories(asset_streaming_config_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(asset_streaming_config_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME asset_streaming_config COMMAND asset_streaming_config_tests)
+
+	add_executable(asset_streaming_manager_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/AssetStreamingManagerTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetStreamingManager.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetStreamingConfig.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(asset_streaming_manager_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(asset_streaming_manager_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(asset_streaming_manager_tests PRIVATE tracy)
+	endif()
+	if(MSVC)
+		target_compile_definitions(asset_streaming_manager_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME asset_streaming_manager COMMAND asset_streaming_manager_tests)
+
+	add_executable(streamed_rhi_resource_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/StreamedRHIResourceTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp)
+	target_include_directories(streamed_rhi_resource_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(streamed_rhi_resource_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME streamed_rhi_resources COMMAND streamed_rhi_resource_tests)
+
+	add_executable(texture_payload_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/TexturePayloadTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp)
+	target_include_directories(texture_payload_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(texture_payload_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME texture_payload COMMAND texture_payload_tests)
+
+	add_executable(mesh_stream_payload_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/MeshStreamPayloadTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(mesh_stream_payload_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(mesh_stream_payload_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME mesh_stream_payload COMMAND mesh_stream_payload_tests)
+
+	add_executable(mesh_stream_store_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/MeshStreamStoreTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayloadStore.cpp
+		${PROJECT_SOURCE_DIR}/Fury/DdcStore.cpp
+		${PROJECT_SOURCE_DIR}/Fury/HashUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(mesh_stream_store_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(mesh_stream_store_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(mesh_stream_store_tests PRIVATE tracy)
+	endif()
+	if(MSVC)
+		target_compile_definitions(mesh_stream_store_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME mesh_stream_store COMMAND mesh_stream_store_tests)
 
 	add_executable(cluster_lod_asset_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/ClusterLodAssetTests.cpp

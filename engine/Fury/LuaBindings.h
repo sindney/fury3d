@@ -1,9 +1,12 @@
 #ifndef _FURY_LUA_BINDINGS_H_
 #define _FURY_LUA_BINDINGS_H_
 
+#include <set>
 #include <string>
 
 #include <sol/forward.hpp>
+
+#include "Fury/AssetStreamingConfig.h"
 
 namespace fury
 {
@@ -43,6 +46,8 @@ namespace fury
 			// --rhi=<backend> CLI override. Empty = unset (falls through to
 			// FURY_RHI env, then the script's option, then editor ini).
 			std::string rhi;
+			AssetStreamingConfig streaming;
+			std::set<std::string> streaming_overrides;
 			// --gpu-dump <dir> [--gpu-dump-frame N]: render-target readbacks +
 			// render-graph JSON for one frame, written after that frame's
 			// Present; the loop then stops (same shape as --screenshot).

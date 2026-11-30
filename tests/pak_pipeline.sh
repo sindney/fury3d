@@ -369,7 +369,7 @@ data = open(path, "rb").read()
 assert len(data) >= 52, "pak too small for a footer"
 magic, version, idx_off, idx_size, idx_sha, _ = struct.unpack_from("<8sIQQ20sI", data, len(data) - 52)
 assert magic == b"FURYPAK1", "bad magic %r" % magic
-assert version == 1, "bad version %d" % version
+assert version == 2, "bad version %d" % version
 idx = data[idx_off:idx_off + idx_size]
 assert hashlib.sha1(idx).digest() == idx_sha, "index sha1 mismatch"
 (count,) = struct.unpack_from("<I", idx, 0)
@@ -380,7 +380,7 @@ for _ in range(count):
     key = idx[pos:pos + klen].decode("utf-8"); pos += klen
     _off, _usize = struct.unpack_from("<QQ", idx, pos); pos += 16
     codec, _bsize, nblocks = struct.unpack_from("<III", idx, pos); pos += 12
-    pos += 4 * nblocks + 20
+    pos += 4 * nblocks + 20 * nblocks + 20
     entries[key] = (codec, nblocks)
 (blen,) = struct.unpack_from("<I", idx, pos); pos += 4
 boot = idx[pos:pos + blen].decode("utf-8"); pos += blen
@@ -420,7 +420,7 @@ def parse_pak(path):
     assert len(data) >= 52, path + ": too small for a footer"
     magic, version, idx_off, idx_size, idx_sha, _ = \
         struct.unpack_from("<8sIQQ20sI", data, len(data) - 52)
-    assert magic == b"FURYPAK1" and version == 1, path + ": bad footer"
+    assert magic == b"FURYPAK1" and version in (1, 2), path + ": bad footer"
     idx = data[idx_off:idx_off + idx_size]
     assert hashlib.sha1(idx).digest() == idx_sha, path + ": index sha1 mismatch"
     (count,) = struct.unpack_from("<I", idx, 0)
@@ -431,8 +431,12 @@ def parse_pak(path):
         off, usize = struct.unpack_from("<QQ", idx, pos); pos += 16
         codec, bsize, nblocks = struct.unpack_from("<III", idx, pos); pos += 12
         blocks = list(struct.unpack_from("<%dI" % nblocks, idx, pos)); pos += 4 * nblocks
+        block_hashes = []
+        if version >= 2:
+            for _ in range(nblocks):
+                block_hashes.append(idx[pos:pos + 20]); pos += 20
         sha = idx[pos:pos + 20]; pos += 20
-        entries.append((key, off, usize, codec, bsize, blocks, sha))
+        entries.append((key, off, usize, codec, bsize, blocks, block_hashes, sha))
     (blen,) = struct.unpack_from("<I", idx, pos); pos += 4
     boot = idx[pos:pos + blen].decode("utf-8"); pos += blen
     assert pos == idx_size, path + ": trailing bytes in index"
@@ -466,7 +470,7 @@ def lz4_block(src, expected, key):
     return bytes(out)
 
 def extract(data, e):
-    key, off, usize, codec, bsize, blocks, sha = e
+    key, off, usize, codec, bsize, blocks, block_hashes, sha = e
     if codec == 0:
         out = data[off:off + usize]
         assert len(out) == usize, key + ": stored entry truncated"
@@ -475,9 +479,13 @@ def extract(data, e):
         # block boundaries), so decode block by block like PakFile::ReadEntry.
         out = bytearray()
         pos = off
-        for bs in blocks:
+        for block_index, bs in enumerate(blocks):
             expected = min(bsize, usize - len(out))
-            out += lz4_block(data[pos:pos + bs], expected, key)
+            decoded = lz4_block(data[pos:pos + bs], expected, key)
+            if block_hashes:
+                assert hashlib.sha1(decoded).digest() == block_hashes[block_index], \
+                    "%s: block %d sha1 mismatch" % (key, block_index)
+            out += decoded
             pos += bs
         out = bytes(out)
         assert len(out) == usize, key + ": lz4 blocks under-produced"
