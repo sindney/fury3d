@@ -28,11 +28,17 @@ namespace fury
 			return NS::String::alloc()->init(const_cast<char *>(utf8), NS::UTF8StringEncoding);
 		}
 
-		MTL::Library *CompileSource(MTL::Device *device, const std::string &name, const std::string &source)
+		MTL::Library *CompileSource(MTL::Device *device, const std::string &name, const std::string &source, bool nativeSource = false)
 		{
 			NS::SharedPtr<NS::String> nsSource = NS::TransferPtr(ToNS(source.c_str()));
+			NS::SharedPtr<MTL::CompileOptions> options;
+			if (nativeSource && source.find("// fury:msl-version=3.1") != std::string::npos)
+			{
+				options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
+				options->setLanguageVersion(MTL::LanguageVersion3_1);
+			}
 			NS::Error *error = nullptr;
-			MTL::Library *library = device->newLibrary(nsSource.get(), nullptr, &error);
+			MTL::Library *library = device->newLibrary(nsSource.get(), options.get(), &error);
 			if (library == nullptr)
 			{
 				FURYE << name << ": MSL compile failed: "
@@ -86,6 +92,12 @@ namespace fury
 				out[0] = x;
 				out[1] = y;
 				out[2] = z;
+			}
+			else if (std::sscanf(source.c_str() + pos + key.size(), "%u", &x) == 1 && x > 0)
+			{
+				out[0] = x;
+				out[1] = 1;
+				out[2] = 1;
 			}
 		}
 
@@ -195,7 +207,7 @@ namespace fury
 		else
 		{
 			// Hand-authored MSL twin: one library from the concatenated pair.
-			out->m_Library = CompileSource(device, name, vertSource + "\n" + fragSource);
+			out->m_Library = CompileSource(device, name, vertSource + "\n" + fragSource, true);
 			if (out->m_Library == nullptr)
 				return nullptr;
 			out->m_Vertex = GetFunction(out->m_Library, "vertexMain", name, "vertex");
@@ -257,7 +269,7 @@ namespace fury
 		}
 		else
 		{
-			out->m_Library = CompileSource(device, name, source);
+			out->m_Library = CompileSource(device, name, source, true);
 			if (out->m_Library == nullptr)
 				return nullptr;
 			out->m_Compute = GetFunction(out->m_Library, "computeMain", name, "compute");

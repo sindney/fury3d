@@ -110,7 +110,7 @@ def run_fury(args, env_extra, mode, out_path, log_path):
     writes the GPU dump into out_path dir. Returns the log text."""
     env = dict(os.environ)
     env.update(env_extra)
-    cmd = [args.binary, SCRIPT, SCENE, "--rhi=" + args.backend]
+    cmd = [args.binary, SCRIPT, SCENE, "--rhi=" + args.backend, "--log-level=DBUG"]
     if args.render_thread is not None:
         cmd.append("--render-thread=%d" % args.render_thread)
     if mode == "shot":
@@ -172,6 +172,21 @@ def parse_stats(text, log_path):
     stats["levels"] = levels
     stats["batches"] = batches
     stats["drawn_triangles"] = number("drawnTriangles")
+    visibility_at = text.find("Visibility diagnostics")
+    if visibility_at >= 0:
+        visibility_text = text[visibility_at:]
+
+        def vis_number(key):
+            match = re.search(KV_RE % key, visibility_text)
+            if not match:
+                raise RuntimeError("missing '%s=' in visibility stats (see %s)" % (key, log_path))
+            return int(match.group(1))
+
+        stats["visibility"] = {key: vis_number(key) for key in (
+            "requested", "active", "compatibility32", "softwareRecords", "hardwareRecords",
+            "softwareTriangles", "hardwareTriangles", "resolveBatches", "resolvePixels",
+            "rasterCoverage", "hardwareCoverage", "softwareWorkgroups", "softwareSkips",
+            "capacityOverflow", "fallbacks")}
     return stats
 
 
@@ -179,6 +194,8 @@ def assert_zero_overflow(stats):
     for key in ("selectionOverflow", "visibilityOverflow", "selectionMismatches"):
         if stats[key] != 0:
             raise RuntimeError("%s=%d, want 0" % (key, stats[key]))
+    if stats.get("visibility", {}).get("capacityOverflow", 0) != 0:
+        raise RuntimeError("capacityOverflow=%d, want 0" % stats["visibility"]["capacityOverflow"])
 
 
 def image_pair(args, case_dir, name_a, env_a, name_b, env_b):
@@ -209,22 +226,39 @@ def case_leaf_parity(args, case_dir):
         run_fury(args, cluster_env, "dump", case_dir / "cluster_error0.dump",
                  case_dir / "cluster_error0.dump.log"),
         case_dir / "cluster_error0.dump.log")
+    visibility = stats.get("visibility", {})
+    routed_records = visibility.get("softwareRecords", 0) + visibility.get("hardwareRecords", 0)
+    expected_records = routed_records if visibility.get("active") else stats["visible"]
     if stats["selected"] != LEAF_SELECTED or stats["visible"] != LEAF_SELECTED \
-            or stats["commands"] != LEAF_SELECTED:
-        raise RuntimeError("leaf cut selected=%d visible=%d commands=%d, want %d/%d/%d" % (
-            stats["selected"], stats["visible"], stats["commands"],
+            or expected_records != LEAF_SELECTED:
+        raise RuntimeError("leaf cut selected=%d visible=%d routed=%d, want %d/%d/%d" % (
+            stats["selected"], stats["visible"], expected_records,
             LEAF_SELECTED, LEAF_SELECTED, LEAF_SELECTED))
+    if os.environ.get("FURY_VISIBILITY_BUFFER") == "1" and visibility.get("active") != 1:
+        raise RuntimeError("visibility did not activate: %s" % visibility)
+    if visibility.get("active"):
+        if routed_records != stats["visible"]:
+            raise RuntimeError("route records %d != visible %d" % (routed_records, stats["visible"]))
+        if stats["commands"] != visibility["hardwareRecords"]:
+            raise RuntimeError("hardware commands %d != hardware records %d" % (
+                stats["commands"], visibility["hardwareRecords"]))
+        if visibility["softwareTriangles"] + visibility["hardwareTriangles"] != stats["drawn_triangles"]:
+            raise RuntimeError("route triangles do not sum to the selected cut")
+        if visibility["resolveBatches"] == 0:
+            raise RuntimeError("no visibility resolve batches executed")
     level0 = stats["levels"].get(0)
     if level0 is None or level0["triangles"] != LEAF_TRIANGLES:
         raise RuntimeError("level 0 triangles %s, want %d" % (
             level0 and level0["triangles"], LEAF_TRIANGLES))
-    for material, commands in LEAF_BATCHES.items():
-        if stats["batches"].get(material) != commands:
-            raise RuntimeError("batch '%s' commands=%s, want %d" % (
-                material, stats["batches"].get(material), commands))
-    if sum(stats["batches"].values()) != LEAF_SELECTED:
-        raise RuntimeError("batch command total %d != selected %d" % (
-            sum(stats["batches"].values()), LEAF_SELECTED))
+    if not visibility.get("active"):
+        for material, commands in LEAF_BATCHES.items():
+            if stats["batches"].get(material) != commands:
+                raise RuntimeError("batch '%s' commands=%s, want %d" % (
+                    material, stats["batches"].get(material), commands))
+    expected_commands = visibility.get("hardwareRecords", LEAF_SELECTED) if visibility.get("active") else LEAF_SELECTED
+    if sum(stats["batches"].values()) != expected_commands:
+        raise RuntimeError("batch command total %d != hardware records %d" % (
+            sum(stats["batches"].values()), expected_commands))
     assert_zero_overflow(stats)
     return {"image": metrics, "stats": stats}, \
         "image mean=%.4f frac=%.6f; selected=%d level0_tri=%d batches=%s" % (
@@ -357,7 +391,7 @@ def run_case(args, name, artifacts):
 
 def probe_unsupported_backend(args, artifacts):
     """On Vulkan without GPU-written counts, verify legacy fallback and skip MDI cases."""
-    if args.backend != "vulkan":
+    if args.backend != "vulkan" or os.environ.get("FURY_VISIBILITY_BUFFER") == "1":
         return None
     case_dir = artifacts / "unsupported_backend"
     case_dir.mkdir(parents=True, exist_ok=True)

@@ -9,6 +9,14 @@
 
 namespace fury
 {
+	enum class RHIHazard : unsigned int
+	{
+		CLEAR_TO_STORAGE_WRITE = 0,
+		STORAGE_WRITE_TO_STORAGE_WRITE,
+		STORAGE_WRITE_TO_STORAGE_READ,
+		STORAGE_WRITE_TO_READBACK
+	};
+
 	// Records one frame's worth of render work. Lives entirely on the render
 	// thread; backends either execute directly (GL) or record native command
 	// buffers (Vulkan/Metal).
@@ -30,6 +38,8 @@ namespace fury
 		virtual void BeginBackbuffer(int width, int height, ClearMode clear, const Color &clearColor) = 0;
 
 		virtual void EndRenderTargets() = 0;
+
+		virtual bool HasDepthAttachment() const = 0;
 
 		virtual void SetViewport(int x, int y, int width, int height) = 0;
 
@@ -115,7 +125,7 @@ namespace fury
 			SetStorageBuffer(binding, buffer);
 		}
 
-		virtual void ClearStorageBuffer(const RHIBufferRef &buffer) = 0;
+		virtual void ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value = 0) = 0;
 
 		virtual RHIUniformHandle ResolveUniform(const std::string &name) = 0;
 
@@ -193,6 +203,8 @@ namespace fury
 
 		// glMemoryBarrier-equivalent; no-op where the backend serializes implicitly.
 		virtual void Barrier() = 0;
+
+		virtual void Barrier(RHIHazard hazard) { (void)hazard; Barrier(); }
 
 		// Copy between two textures (depth blits, resolves).
 		virtual void Blit(const RHITextureRef &src, const RHITextureRef &dst, int srcWidth, int srcHeight, int dstWidth, int dstHeight, bool linearFilter = false) = 0;

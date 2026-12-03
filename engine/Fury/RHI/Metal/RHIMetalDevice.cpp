@@ -49,11 +49,11 @@ namespace fury
 
 	bool RHIMetalDevice::PSOKey::operator<(const PSOKey &o) const
 	{
-		return std::tie(Module, Blend, ColorWrite,
+		return std::tie(VertexFunction, FragmentFunction, Blend, ColorWrite,
 			BlendEnabled[0], BlendEnabled[1], BlendEnabled[2], BlendEnabled[3],
 			ColorFormats[0], ColorFormats[1], ColorFormats[2], ColorFormats[3],
 			DepthFormat, VertexHash, Indirect)
-			< std::tie(o.Module, o.Blend, o.ColorWrite,
+			< std::tie(o.VertexFunction, o.FragmentFunction, o.Blend, o.ColorWrite,
 			o.BlendEnabled[0], o.BlendEnabled[1], o.BlendEnabled[2], o.BlendEnabled[3],
 			o.ColorFormats[0], o.ColorFormats[1], o.ColorFormats[2], o.ColorFormats[3],
 			o.DepthFormat, o.VertexHash, o.Indirect);
@@ -118,6 +118,8 @@ namespace fury
 		m_Caps.ClipSpaceYDown = false;
 		m_Caps.SupportsSSBO = true;
 		m_Caps.SupportsCompute = true;
+		m_Caps.SupportsShaderDrawID = true;
+		m_Caps.MaxVisibilityPixels = m_Device->maxBufferLength() / 8u;
 		m_Caps.SupportsTexture3D = true;
 		m_Caps.SupportsCompressedBC = true;
 		m_Caps.MaxTextureSize = 16384;
@@ -197,10 +199,17 @@ namespace fury
 		m_FrameIndirectBatches.clear();
 		if (m_IndirectEncoderPSO != nullptr) m_IndirectEncoderPSO->release();
 		for (auto &kv : m_PSOCache)
+		{
 			kv.second.PSO->release();
+			kv.second.VertexFunction->release();
+			kv.second.FragmentFunction->release();
+		}
 		m_PSOCache.clear();
 		for (auto &kv : m_ComputePSOCache)
+		{
 			kv.second.PSO->release();
+			kv.second.Function->release();
+		}
 		m_ComputePSOCache.clear();
 		for (auto &kv : m_DepthCache)
 			kv.second->release();
@@ -280,6 +289,12 @@ namespace fury
 				std::vector<RHIIndirectBatchRef> retained;
 				retained.swap(m_FrameIndirectBatches);
 				m_CommandBuffer->addCompletedHandler([retained](MTL::CommandBuffer *) mutable { retained.clear(); });
+			}
+			if (!m_FrameDynamicArguments.empty())
+			{
+				auto retained = std::move(m_FrameDynamicArguments);
+				m_CommandBuffer->addCompletedHandler([retained](MTL::CommandBuffer *) mutable {});
+				m_FrameDynamicArguments.clear();
 			}
 			m_CommandBuffer->commit();
 			if (m_LastCommandBuffer != nullptr) m_LastCommandBuffer->release();
@@ -486,6 +501,12 @@ namespace fury
 			m_FrameIndirectBatches.push_back(batch);
 	}
 
+	void RHIMetalDevice::RetainDynamicArguments(MTL::Buffer *buffer, std::vector<MetalTextureRef> textures)
+	{
+		if (buffer != nullptr)
+			m_FrameDynamicArguments.emplace_back(NS::TransferPtr(buffer), std::move(textures));
+	}
+
 	RHIShaderModuleRef RHIMetalDevice::CreateShaderModule(const std::string &name, const RHIShaderBlob &vertex, const RHIShaderBlob &fragment, const RHIShaderBlob &geometry)
 	{
 		return MetalShaderModule::Create(m_Device, name, vertex, fragment, geometry);
@@ -592,6 +613,10 @@ namespace fury
 
 		PSOEntry entry;
 		entry.PSO = pso;
+		entry.VertexFunction = const_cast<MTL::Function *>(key.VertexFunction);
+		entry.FragmentFunction = const_cast<MTL::Function *>(key.FragmentFunction);
+		entry.VertexFunction->retain();
+		entry.FragmentFunction->retain();
 		if (reflection != nullptr)
 		{
 			auto readArgs = [&](NS::Array *args, int stage) {
@@ -656,7 +681,8 @@ namespace fury
 	{
 		if (module == nullptr || module->GetCompute() == nullptr)
 			return nullptr;
-		const auto it = m_ComputePSOCache.find(module);
+		MTL::Function *function = module->GetCompute();
+		const auto it = m_ComputePSOCache.find(function);
 		if (it != m_ComputePSOCache.end())
 			return &it->second;
 
@@ -673,6 +699,8 @@ namespace fury
 
 		ComputePSOEntry entry;
 		entry.PSO = pso;
+		entry.Function = function;
+		entry.Function->retain();
 		if (reflection != nullptr && reflection->arguments() != nullptr)
 		{
 			NS::Array *args = reflection->arguments();
@@ -684,7 +712,7 @@ namespace fury
 				entry.Uniforms[arg->name()->utf8String()] = static_cast<int>(arg->index());
 			}
 		}
-		return &m_ComputePSOCache.emplace(module, entry).first->second;
+		return &m_ComputePSOCache.emplace(function, entry).first->second;
 	}
 
 	MTL::DepthStencilState *RHIMetalDevice::GetDepthState(CompareMode func, bool write)

@@ -3,39 +3,7 @@
 #include "VegetationCommon.glsl"
 #include "../GBufferCommon.glsl"
 
-#ifdef VERTEX_SHADER
-
-in vec3 vertex_position;
-in vec2 vertex_uv;
-in vec3 vertex_normal;
-in vec3 vertex_tangent;
-
-#ifdef SKINNED_MESH
-in ivec4 bone_ids;
-in vec3 bone_weights;
-uniform mat4 bone_matrices[35];
-#endif
-
-#ifdef WIND
-// Kraut wind weights (sway / flutter / phase / variation).
-in vec4 vertex_color;
-uniform float u_time = 0.0;
-uniform vec4 u_wind_params = vec4(1.0, 0.0, 1.0, 1.0);
-#endif
-
-#if defined(INSTANCED) && !defined(INSTANCE_SSBO)
-// Divisor-VBO instance stream (GL 3.3/4.1 fallback path).
-in vec4 instance_row0;
-in vec4 instance_row1;
-in vec4 instance_row2;
-in vec4 instance_row3;
-#endif
-#if defined(INSTANCED) && defined(INSTANCE_SSBO)
-// SSBO instance stream (GL 4.3+ preferred path), indexed by gl_InstanceID.
-layout(std430, binding = 2) buffer InstanceBuffer { mat4 instance_matrices[]; };
-#endif
-
-#ifdef CLUSTER_BASE_INSTANCE
+#if defined(CLUSTER_BASE_INSTANCE) && (defined(VERTEX_SHADER) || defined(VISIBILITY_RESOLVE))
 #extension GL_ARB_shader_draw_parameters : require
 struct ClusterInstance
 {
@@ -72,6 +40,38 @@ layout(std430, binding = 1) readonly buffer ClusterVisibleRecords { ClusterVisib
 layout(std430, binding = 2) readonly buffer Clusters { Cluster clusters[]; };
 #endif
 
+#ifdef VERTEX_SHADER
+
+in vec3 vertex_position;
+in vec2 vertex_uv;
+in vec3 vertex_normal;
+in vec3 vertex_tangent;
+
+#ifdef SKINNED_MESH
+in ivec4 bone_ids;
+in vec3 bone_weights;
+uniform mat4 bone_matrices[35];
+#endif
+
+#ifdef WIND
+// Kraut wind weights (sway / flutter / phase / variation).
+in vec4 vertex_color;
+uniform float u_time = 0.0;
+uniform vec4 u_wind_params = vec4(1.0, 0.0, 1.0, 1.0);
+#endif
+
+#if defined(INSTANCED) && !defined(INSTANCE_SSBO)
+// Divisor-VBO instance stream (GL 3.3/4.1 fallback path).
+in vec4 instance_row0;
+in vec4 instance_row1;
+in vec4 instance_row2;
+in vec4 instance_row3;
+#endif
+#if defined(INSTANCED) && defined(INSTANCE_SSBO)
+// SSBO instance stream (GL 4.3+ preferred path), indexed by gl_InstanceID.
+layout(std430, binding = 2) buffer InstanceBuffer { mat4 instance_matrices[]; };
+#endif
+
 #ifdef BILLBOARD
 uniform vec3 camera_pos;
 uniform vec2 u_billboard_atlas = vec2(8.0, 1.0);
@@ -79,6 +79,7 @@ uniform float u_billboard_up_bias = 0.28;
 uniform vec3 u_billboard_pivot = vec3(0.0);
 #endif
 
+#ifndef VISIBILITY_RESOLVE
 out vec3 out_normal;
 out vec3 out_tangent;
 out vec2 out_uv;
@@ -90,11 +91,13 @@ out mat3 out_billboard_normal_matrix;
 flat out uint out_cluster_id;
 flat out uint out_cluster_level;
 #endif
+#endif
 
 uniform mat4 projection_matrix;
 uniform mat4 invert_view_matrix;
 uniform mat4 world_matrix;
 
+#ifndef VISIBILITY_RESOLVE
 void main()
 {
 #ifdef SKINNED_MESH
@@ -147,11 +150,19 @@ void main()
 
 	gl_Position = projection_matrix * viewPos;
 }
+#else
+void main()
+{
+	vec2 position = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+	gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
+}
+#endif
 
 #endif
 
 #ifdef FRAGMENT_SHADER
 
+#ifndef VISIBILITY_RESOLVE
 in vec3 out_normal;
 in vec3 out_tangent;
 in vec2 out_uv;
@@ -159,6 +170,11 @@ in float out_depth;
 #ifdef CLUSTER_BASE_INSTANCE
 flat in uint out_cluster_id;
 flat in uint out_cluster_level;
+#endif
+#else
+#include "../VisibilityResolveCommon.glsl"
+#endif
+#ifdef CLUSTER_BASE_INSTANCE
 uniform int cluster_debug_view = 0;
 vec3 ClusterLodColor(uint level)
 {
@@ -223,6 +239,10 @@ layout (location = 1) out vec4 rt1;
 
 void main()
 {
+#ifdef VISIBILITY_RESOLVE
+	if (!VisibilityResolveSurface())
+		discard;
+#endif
 	vec4 texel = texture(diffuse_texture, out_uv);
 #ifdef ALPHA_TEST
 	if (texel.a * (1.0 - transparency) < u_alpha_cutoff)
@@ -278,7 +298,11 @@ void main()
 	rt1 = GBufferPackDiffuse(finalDiffuse, 1.0);
 #endif
 
+#ifdef VISIBILITY_RESOLVE
+	gl_FragDepth = visibility_resolved_depth;
+#else
 	gl_FragDepth = GBufferLinearDepth(out_depth, camera_far);
+#endif
 }
 
 #endif

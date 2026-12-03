@@ -602,6 +602,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Uniform.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Vector4.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIBackend.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIVisibilityProbe.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLEnumMap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLCommandList.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLInputAssembler.cpp
@@ -1086,12 +1087,24 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/../tests/native/RHIIndirectTests.cpp)
 	target_include_directories(rhi_indirect_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME rhi_indirect_api COMMAND rhi_indirect_tests)
+	add_executable(rhi_visibility_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/RHIVisibilityTests.cpp)
+	target_include_directories(rhi_visibility_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	add_test(NAME rhi_visibility_api COMMAND rhi_visibility_tests)
+	add_executable(visibility_raster_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/VisibilityRasterTests.cpp)
+	target_include_directories(visibility_raster_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	add_test(NAME visibility_raster_api COMMAND visibility_raster_tests)
+	add_test(NAME vulkan_visibility_smoke COMMAND fury vulkan-visibility-smoke)
+	set_tests_properties(vulkan_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME vulkan_indirect_smoke COMMAND fury vulkan-indirect-smoke)
 	set_tests_properties(vulkan_indirect_smoke PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME vulkan_indirect_split_smoke COMMAND fury vulkan-indirect-smoke)
 	set_tests_properties(vulkan_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
 		ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
 	if(OS_MACOSX AND FURY_RHI_METAL)
+		add_test(NAME metal_visibility_smoke COMMAND fury metal-visibility-smoke)
+		set_tests_properties(metal_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 		add_test(NAME metal_indirect_smoke COMMAND fury metal-indirect-smoke)
 		set_tests_properties(metal_indirect_smoke PROPERTIES SKIP_RETURN_CODE 77)
 		add_test(NAME metal_indirect_split_smoke COMMAND fury metal-indirect-smoke)

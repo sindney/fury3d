@@ -75,6 +75,12 @@ namespace fury
 		float GetClusterLodScreenError() const { return m_ClusterLodScreenError; }
 		void SetClusterLodScreenError(float value);
 
+		bool IsVisibilityBufferEnabled() const { return m_VisibilityBufferEnabled; }
+		void SetVisibilityBufferEnabled(bool value) { m_VisibilityBufferEnabled = value; }
+
+		float GetVisibilitySoftwareThreshold() const { return m_VisibilitySoftwareThreshold; }
+		void SetVisibilitySoftwareThreshold(float value);
+
 		bool IsCascadedShadowMap() const;
 		void SetCascadedShadowMap(bool value);
 
@@ -135,6 +141,8 @@ namespace fury
 		bool m_ClusteredLighting = false;
 		bool m_ClusterLodEnabled = false;
 		float m_ClusterLodScreenError = 1.0f;
+		bool m_VisibilityBufferEnabled = false;
+		float m_VisibilitySoftwareThreshold = 64.0f;
 		bool m_CascadedShadowMap = true;
 		bool m_VegetationPreZ = true;
 		int m_CsmMapSize = 2048;

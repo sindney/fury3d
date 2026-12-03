@@ -41,6 +41,7 @@
 #include "Fury/Material.h"
 #include "Fury/ClusterLodPayloadStore.h"
 #include "Fury/ClusterShaderSources.h"
+#include "Fury/ClusterVisibilityShaderSources.h"
 #include "Fury/RHI/Metal/MetalIndirectEncoder.h"
 #include "Fury/Mesh.h"
 #include "Fury/OceanWaves.h"
@@ -106,6 +107,16 @@ namespace fury
 			std::string permutation;
 			std::vector<std::string> defines;
 		};
+
+		bool CookShaderSupportsTarget(const ShaderWork &item, ShaderTarget target)
+		{
+			if (target != ShaderTarget::Metal)
+				return true;
+			if (item.shader == "Resource/Shader/VisibilityHardware.glsl")
+				return false;
+			return item.shader != "Resource/Shader/VisibilitySoftware.glsl"
+				|| std::find(item.defines.begin(), item.defines.end(), "VISIBILITY_PACKED64") == item.defines.end();
+		}
 
 		std::string ToLower(const std::string& s)
 		{
@@ -580,7 +591,10 @@ namespace fury
 					return true;
 				std::string source;
 				if (!LoadShaderSource(resolved, source, error))
+				{
+					error += " (" + label + ")";
 					return false;
+				}
 				ShaderWork item;
 				item.input = compute ? BuildComputeShaderCompileInput(label, source, defines, false, debugOverlay)
 					: BuildShaderCompileInput(label, source, defines, false, debugOverlay);
@@ -650,12 +664,19 @@ namespace fury
 			const size_t pipelineWorkCount = work.size();
 			for (size_t i = 0; i < pipelineWorkCount; ++i)
 			{
-				const auto &item = work[i];
+				const ShaderWork item = work[i];
 				if (item.shader.find("/GBuffer") == std::string::npos)
 					continue;
 				auto defines = item.defines;
 				defines.push_back("CLUSTER_BASE_INSTANCE");
 				if (!addShader(item.shader, defines, item.input.name + "_cluster"))
+					return false;
+				auto resolveDefines = defines;
+				resolveDefines.push_back("VISIBILITY_RESOLVE");
+				if (!addShader(item.shader, resolveDefines, item.input.name + "_visibility_resolve"))
+					return false;
+				resolveDefines.push_back("VISIBILITY_COMPAT32");
+				if (!addShader(item.shader, resolveDefines, item.input.name + "_visibility_resolve32"))
 					return false;
 			}
 
@@ -680,6 +701,10 @@ namespace fury
 				return false;
 			if (!addSource("ClusterSelect", ClusterSelectShaderSource, {})
 				|| !addSource("ClusterCull", ClusterCullShaderSource, {}))
+				return false;
+			if (!addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_PACKED64" }, "VisibilitySoftware64", true)
+				|| !addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_COMPAT32" }, "VisibilitySoftware32", true)
+				|| !addShader("Resource/Shader/VisibilityHardware.glsl", { "CLUSTER_BASE_INSTANCE" }, "VisibilityHardware64"))
 				return false;
 
 			const std::string postDir = ResolveCookAsset("Resource/PostProcess");
@@ -888,19 +913,30 @@ namespace fury
 		std::vector<std::string> pipelineSources;
 		if (!CollectShaderWork(scene, work, pipelineSources, result.error))
 			return result;
-		result.shadersTotal = static_cast<int>(work.size() * targets.size());
+		result.shadersTotal = 0;
+		for (const auto &item : work)
+			for (ShaderTarget target : targets)
+				result.shadersTotal += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		std::string targetNames;
 		for (ShaderTarget target : targets)
 			targetNames += (targetNames.empty() ? "" : ",") + std::string(ShaderTargetName(target));
 		for (const auto &item : work)
 		{
+			const bool metal = std::find(targets.begin(), targets.end(), ShaderTarget::Metal) != targets.end()
+				&& CookShaderSupportsTarget(item, ShaderTarget::Metal);
+			if (std::none_of(targets.begin(), targets.end(),
+				[&](ShaderTarget target) { return CookShaderSupportsTarget(item, target); }))
+				continue;
+			ShaderCompileInput compileInput = item.input;
+			compileInput.emitMsl = metal;
 			ShaderModuleCompile compiled;
-			if (!CompileGlslToMSL(item.input, compiled))
+			if (!CompileGlslToMSL(compileInput, compiled))
 			{
 				result.error = item.shader + " permutation [" + item.permutation + "] " + targetNames + ": " + compiled.error;
 				return result;
 			}
-			result.shadersCooked += static_cast<int>(targets.size());
+			for (ShaderTarget target : targets)
+				result.shadersCooked += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		}
 		return result;
 	}
@@ -1207,7 +1243,10 @@ namespace fury
 		if (!CollectShaderWork(scene, shaderWork, pipelineSources, result.error))
 			return result;
 		CollectShaderSources(shaderWork, pipelineSources, passthrough);
-		result.shadersTotal = static_cast<int>(shaderWork.size() * shaderTargets.size());
+		result.shadersTotal = 0;
+		for (const auto &item : shaderWork)
+			for (ShaderTarget target : shaderTargets)
+				result.shadersTotal += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		g_ShaderCompilerInvocations = 0;
 		for (auto &item : shaderWork)
 		{
@@ -1215,6 +1254,8 @@ namespace fury
 			bool hasCompiled = false;
 			for (ShaderTarget target : shaderTargets)
 			{
+				if (!CookShaderSupportsTarget(item, target))
+					continue;
 				const std::string key = MakeShaderDdcKey(item.input, target);
 				std::vector<ShaderArtifact> artifacts;
 				if (LoadShaderArtifacts(ddc, key, target, artifacts, !item.input.computeSource.empty()))
@@ -1226,7 +1267,10 @@ namespace fury
 					if (!hasCompiled)
 					{
 						++g_ShaderCompilerInvocations;
-						if (!CompileGlslToMSL(item.input, compiled))
+						ShaderCompileInput compileInput = item.input;
+						compileInput.emitMsl = CookShaderSupportsTarget(item, ShaderTarget::Metal)
+							&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::Metal) != shaderTargets.end();
+						if (!CompileGlslToMSL(compileInput, compiled))
 						{
 							result.error = compiled.error;
 							return result;
@@ -1268,6 +1312,35 @@ namespace fury
 			const std::string pakKey = ShaderArtifactPakKey(artifact, ddc);
 			shaders.push_back({ pakKey, pakKey.substr(4), "MetalIndirectICBEncoder",
 				"version=" + std::to_string(MetalIndirectEncoderVersion), "metal" });
+		}
+
+		for (ShaderTarget target : shaderTargets)
+		{
+			if (target != ShaderTarget::Metal)
+				continue;
+			const std::pair<const char *, const char *> resources[] = {
+				{ "software", MetalVisibilitySoftwareSource },
+				{ "hardware-vertex", MetalVisibilityHardwareVertexSource },
+				{ "hardware-fragment", MetalVisibilityHardwareFragmentSource }
+			};
+			for (const auto &resource : resources)
+			{
+				++result.shadersTotal;
+				ShaderArtifact artifact;
+				artifact.key = MetalVisibilityCacheKey(resource.first, resource.second);
+				artifact.extension = ".metal";
+				artifact.bytes.assign(resource.second, resource.second + std::strlen(resource.second));
+				if (ddc.Has(artifact.key, artifact.extension))
+					++result.shadersDdcHits;
+				else
+				{
+					if (!StoreShaderArtifacts(ddc, { artifact }, result.error))
+						return result;
+					++result.shadersCooked;
+				}
+				const std::string pakKey = ShaderArtifactPakKey(artifact, ddc);
+				shaders.push_back({ pakKey, pakKey.substr(4), resource.first, "version=1|msl=3.1", "metal" });
+			}
 		}
 
 		std::sort(shaders.begin(), shaders.end(),

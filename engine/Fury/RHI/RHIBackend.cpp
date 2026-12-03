@@ -47,6 +47,9 @@ namespace fury
 
 	namespace RHI
 	{
+		bool s_VisibilityProbeRequested = false;
+		bool s_VisibilityProbeFailed = false;
+
 		std::string BackendToString(RHIBackend backend)
 		{
 			switch (backend)
@@ -750,6 +753,8 @@ void main()
 
 		void DestroyDevice()
 		{
+			s_VisibilityProbeRequested = false;
+			s_VisibilityProbeFailed = false;
 			delete GRHIDevice;
 			GRHIDevice = nullptr;
 		}

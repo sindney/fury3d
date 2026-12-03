@@ -93,6 +93,14 @@ namespace fury
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	}
 
+	bool GLCommandList::HasDepthAttachment() const
+	{
+		GLint type = GL_NONE;
+		glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+			GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+		return type != GL_NONE;
+	}
+
 	void GLCommandList::SetViewport(int x, int y, int width, int height)
 	{
 		glViewport(x, y, width, height);
@@ -117,6 +125,7 @@ namespace fury
 
 		const auto &desc = glPipeline->GetDesc();
 		SetRasterState(desc.Blend, desc.DepthFunc, desc.DepthTest, desc.DepthWrite, desc.Cull);
+		SetColorWriteEnabled(desc.ColorWrite);
 		SetPrimitiveMode(desc.Primitive);
 		SetFillMode(desc.Fill);
 	}
@@ -431,15 +440,17 @@ namespace fury
 			buffer != nullptr ? (GLuint)buffer->GetNativeHandle() : 0);
 	}
 
-	void GLCommandList::ClearStorageBuffer(const RHIBufferRef &buffer)
+	void GLCommandList::ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value)
 	{
 		if (buffer == nullptr)
 			return;
-		std::vector<unsigned char> zeros(buffer->GetDesc().Size, 0);
+		std::vector<unsigned char> bytes(buffer->GetDesc().Size);
+		for (size_t i = 0; i < bytes.size(); ++i)
+			bytes[i] = static_cast<unsigned char>(value >> ((i & 3) * 8));
 		GLint previous = 0;
 		glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous);
 		glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(buffer->GetNativeHandle()));
-		glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(zeros.size()), zeros.data());
+		glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
 		glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous));
 	}
 

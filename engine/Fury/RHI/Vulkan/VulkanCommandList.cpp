@@ -482,6 +482,7 @@ namespace fury
 			m_DepthFunc = desc.DepthFunc;
 			m_DepthTest = desc.DepthTest;
 			m_DepthWrite = desc.DepthWrite;
+			m_ColorWrite = desc.ColorWrite;
 			m_Cull = desc.Cull;
 			m_Primitive = desc.Primitive;
 			m_Fill = desc.Fill;
@@ -808,7 +809,8 @@ namespace fury
 	{
 		if (m_NativePipeline != nullptr)
 			return true;
-		if (m_CurrentModule == nullptr || !m_CurrentModule->IsValid())
+		if (m_CurrentModule == nullptr || !m_CurrentModule->IsValid()
+			|| m_CurrentModule->GetVertexModule() == VK_NULL_HANDLE || m_CurrentModule->GetFragmentModule() == VK_NULL_HANDLE)
 			return false;
 		const auto *vertexLayout = CurrentVertexLayout();
 		PipelineKey key;
@@ -1390,7 +1392,7 @@ namespace fury
 		vkCmdDispatch(cmd, groupsX, groupsY, groupsZ);
 	}
 
-	void VulkanCommandList::ClearStorageBuffer(const RHIBufferRef &buffer)
+	void VulkanCommandList::ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value)
 	{
 		VulkanBufferRef native = std::static_pointer_cast<VulkanBuffer>(buffer);
 		if (native == nullptr || native->Get() == VK_NULL_HANDLE)
@@ -1400,7 +1402,7 @@ namespace fury
 		VkCommandBuffer cmd = m_Device->GetCommandBuffer();
 		if (cmd == VK_NULL_HANDLE)
 			return;
-		vkCmdFillBuffer(cmd, native->Get(), 0, VK_WHOLE_SIZE, 0);
+		vkCmdFillBuffer(cmd, native->Get(), 0, VK_WHOLE_SIZE, value);
 		VkMemoryBarrier barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
 		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
