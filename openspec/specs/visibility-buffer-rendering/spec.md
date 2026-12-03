@@ -1,4 +1,10 @@
-## ADDED Requirements
+# visibility-buffer-rendering Specification
+
+## Purpose
+
+Provides an opt-in visibility-buffer geometry path for GPU cluster LOD, preserving deferred shading while reducing small-triangle overdraw and supporting deterministic capability fallbacks.
+
+## Requirements
 
 ### Requirement: Visibility rendering SHALL be opt-in and capability-gated
 

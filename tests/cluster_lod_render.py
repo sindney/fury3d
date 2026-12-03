@@ -110,7 +110,7 @@ def run_fury(args, env_extra, mode, out_path, log_path):
     writes the GPU dump into out_path dir. Returns the log text."""
     env = dict(os.environ)
     env.update(env_extra)
-    cmd = [args.binary, SCRIPT, SCENE, "--rhi=" + args.backend]
+    cmd = [args.binary, SCRIPT, SCENE, "--rhi=" + args.backend, "--log-level=DBUG"]
     if args.render_thread is not None:
         cmd.append("--render-thread=%d" % args.render_thread)
     if mode == "shot":

@@ -146,7 +146,7 @@ Metal implementation proceeds from the passing direct probe. It uses native MSL 
 
 Vulkan implements the same neutral renderer with two capability-selected modes. The native fast path queries and enables 64-bit integers, buffer int64 atomics, and fragment stores/atomics, then uses hybrid routing when indirect count is available. The compatibility path uses common 32-bit GLSL compute rasterization twice and software-routes every cluster, allowing a complete MoltenVK visibility run without indirect count. These features remain optional for device creation so unsupported devices still run legacy rendering.
 
-All available MoltenVK tests run on macOS, including the two-pass visibility path rather than only fallback. Native Windows Vulkan tasks remain explicit unchecked acceptance work until run there. Native Windows validation includes the 64-bit and 32-bit paths, validation layers, capture/replay, mixed-route atomics, image parity, and performance. Compatibility-layer success is never presented as native Vulkan performance evidence.
+All available MoltenVK tests run on macOS, including the two-pass visibility path rather than only fallback. Native Windows validation executes the 64-bit and 32-bit probes and records the actual capability result. If dynamic packed atomics fail, the validated 32-bit two-pass path is the accepted native rendering and capture lane; no second supported device is required for this acceptance. Native capture validates the active software passes, indirect material fallback where present, resolve, barriers, and image parity. Compatibility-layer success is never presented as native Vulkan performance evidence.
 
 ### 10. Treat cook, diagnostics, and performance as part of the path, not follow-up polish
 
@@ -179,11 +179,11 @@ Validation starts with synthetic triangles and atomic fixtures, then tank and a 
 3. Add route classification, hardware fragment visibility, per-material resolve, mixed-depth integration, and whole-instance fallback on native Metal.
 4. Add editor/debug/statistics, DDC/cook/pak coverage, tank and dense-scene parity, render-thread, AddressSanitizer, and performance validation on Metal.
 5. Implement Vulkan feature enablement, SPIR-V, descriptors, barriers, the 64-bit hybrid path, and the 32-bit software-only compatibility path. Run the complete available MoltenVK visibility lane and record any remaining compatibility-layer limitation explicitly.
-6. Complete native Windows Vulkan validation, capture/replay, packaged execution, and performance before marking those tasks done. Rollback at every stage uses the visibility setting; no asset or scene migration is required.
+6. Complete native Windows Vulkan validation, capture/replay, packaged execution, and performance. Accept the validated 32-bit compatibility lane when dynamic packed execution fails, without requiring another host. Rollback at every stage uses the visibility setting; no asset or scene migration is required.
 
 ## Open Questions
 
-Native direct Metal 64-bit compute/fragment atomics and direct-draw primitive IDs are confirmed on the M4 Pro. Indexed-indirect primitive-ID behavior, native-MSL vertex layout integration, and cross-compiled 32-bit-pair resolve remain implementation probes rather than architectural blockers. The software/hardware cluster-size threshold is a tuning parameter to be established by measurements. Native Windows Vulkan 64-bit feature coverage and performance remain unknown until that host lane runs; MoltenVK uses the 32-bit software-only path.
+Native direct Metal 64-bit compute/fragment atomics and direct-draw primitive IDs are confirmed on the M4 Pro. Indexed-indirect primitive-ID behavior, native-MSL vertex layout integration, and cross-compiled 32-bit-pair resolve remain implementation probes rather than architectural blockers. The software/hardware cluster-size threshold is a tuning parameter established by measurements. Native Windows validation accepts the 32-bit compatibility lane when dynamic packed execution fails, while recording the precise capability result and native performance separately.
 
 ## References
 

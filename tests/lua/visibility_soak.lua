@@ -93,7 +93,7 @@ local function on_update()
     end
     pl:Execute(octree)
     if frame >= 120 then
-        print(string.format("VISIBILITY_SOAK_OK toggles=%d reloads=%d resizes=%d offscreen=%d",
+        io.stderr:write(string.format("VISIBILITY_SOAK_OK toggles=%d reloads=%d resizes=%d offscreen=%d\n",
             toggles, reloads, resizes, offscreen))
         Window.Close()
     end

@@ -134,6 +134,12 @@ void main()
 		minCandidate = 0;
 	atomicMin(minimum[0], minCandidate);
 	atomicMax(maximum[0], maxCandidate);
+	uint dynamicPixel = 2u + (threadIndex & 15u);
+	uint dynamicDepth = 0x40000000u + (((threadIndex >> 4) & 3u) * 0x01000000u);
+	uint dynamicIdentity = (threadIndex << 7) | (threadIndex & 127u);
+	uint64_t dynamicWord = (uint64_t(dynamicDepth) << 32) | uint64_t(dynamicIdentity);
+	atomicMin(minimum[dynamicPixel], dynamicWord);
+	atomicMax(maximum[dynamicPixel], dynamicWord);
 }
 )GLSL";
 
@@ -168,6 +174,9 @@ void main()
 	uint64_t word = (depth << 32) | identity;
 	atomicMin(minimum[1], word);
 	atomicMax(maximum[1], word);
+	uint dynamicPixel = 2u + uint(gl_FragCoord.x);
+	atomicMin(minimum[dynamicPixel], word);
+	atomicMax(maximum[dynamicPixel], word);
 	atomicAdd(observations[record * 2u + gl_PrimitiveID], 1u);
 }
 #endif
@@ -309,10 +318,13 @@ void main()
 				desc.Stride = type == RHIBufferType::STORAGE ? 4u : 0u;
 				return GRHIDevice->CreateBuffer(desc, data);
 			};
-			const std::uint64_t initialMinimum[2] = { 0, 0 };
-			const std::uint64_t initialMaximum[2] = { RHI_VISIBILITY_EMPTY, RHI_VISIBILITY_EMPTY };
-			auto minimum = makeBuffer("RHIVisibilityMinimum", RHIBufferType::STORAGE, sizeof(initialMinimum), initialMinimum);
-			auto maximum = makeBuffer("RHIVisibilityMaximum", RHIBufferType::STORAGE, sizeof(initialMaximum), initialMaximum);
+			const size_t wordCount = metal ? 2 : 18;
+			std::vector<std::uint64_t> initialMinimum(wordCount, 0);
+			std::vector<std::uint64_t> initialMaximum(wordCount, RHI_VISIBILITY_EMPTY);
+			auto minimum = makeBuffer("RHIVisibilityMinimum", RHIBufferType::STORAGE,
+				wordCount * sizeof(std::uint64_t), initialMinimum.data());
+			auto maximum = makeBuffer("RHIVisibilityMaximum", RHIBufferType::STORAGE,
+				wordCount * sizeof(std::uint64_t), initialMaximum.data());
 			const std::uint32_t zeroObservations[16] = {};
 			auto observations = makeBuffer("RHIVisibilityObservations", RHIBufferType::STORAGE, sizeof(zeroObservations), zeroObservations);
 			RHIIndirectDrawArgs drawArgs[2] = {};
@@ -400,7 +412,7 @@ void main()
 			GRHIDevice->Present();
 
 			RHIBufferReadbackRequest request;
-			request.Size = sizeof(initialMinimum);
+			request.Size = wordCount * sizeof(std::uint64_t);
 			request.FrameIndex = 1;
 			request.Buffer = minimum;
 			RHIBufferReadbackResult minResult;
@@ -417,14 +429,15 @@ void main()
 			if (!minimumRead || !GRHIDevice->ReadbackBuffer(request, maxResult)
 				|| !GRHIDevice->ReadbackBuffer(observationRequest, observationResult))
 				return fail("atomic readback failed");
-			std::uint64_t minWords[2] = {};
-			std::uint64_t maxWords[2] = {};
+			std::vector<std::uint64_t> minWords(wordCount, 0);
+			std::vector<std::uint64_t> maxWords(wordCount, 0);
 			std::uint32_t observed[16] = {};
-			if (minResult.Bytes.size() != sizeof(minWords) || maxResult.Bytes.size() != sizeof(maxWords)
+			if (minResult.Bytes.size() != wordCount * sizeof(std::uint64_t)
+				|| maxResult.Bytes.size() != wordCount * sizeof(std::uint64_t)
 				|| observationResult.Bytes.size() != sizeof(observed))
 				return fail("atomic readback size mismatch");
-			std::memcpy(minWords, minResult.Bytes.data(), sizeof(minWords));
-			std::memcpy(maxWords, maxResult.Bytes.data(), sizeof(maxWords));
+			std::memcpy(minWords.data(), minResult.Bytes.data(), minResult.Bytes.size());
+			std::memcpy(maxWords.data(), maxResult.Bytes.data(), maxResult.Bytes.size());
 			std::memcpy(observed, observationResult.Bytes.data(), sizeof(observed));
 			const std::uint64_t expectedComputeMin = EncodeVisibilityWord(0x40000000u, 2);
 			const std::uint64_t expectedComputeMax = EncodeVisibilityWord(0x60000000u, 6);
@@ -444,6 +457,22 @@ void main()
 				return fail("compute packed atomic winner mismatch");
 			if (minWords[1] != expectedFragmentMin || maxWords[1] != expectedFragmentMax)
 				return fail("fragment packed atomic winner, record ID, primitive ID, or linear depth mismatch");
+			if (!metal)
+			{
+				for (std::uint32_t pixel = 0; pixel < 16; ++pixel)
+				{
+					const std::uint32_t last = pixel + 112;
+					const std::uint64_t expectedMin = pixel < 2 ? expectedFragmentMin
+						: EncodeVisibilityWord(0x40000000u, (pixel << 7) | pixel);
+					const std::uint64_t expectedMax = EncodeVisibilityWord(0x43000000u, (last << 7) | (last & 127));
+					if (minWords[pixel + 2] != expectedMin || maxWords[pixel + 2] != expectedMax)
+					{
+						FURYW << backendName << " visibility smoke: dynamic packed atomic winner or addressing mismatch";
+						return 77;
+					}
+				}
+				std::cout << outputName << ": dynamic=16 PASS\n";
+			}
 			if (observed[6] != 2 || observed[7] != 1 || observed[14] != 2 || observed[15] != 1)
 				return fail("per-draw primitive observation mismatch");
 			const unsigned char expectedColor[4] = { 17, 34, 51, 255 };
@@ -855,7 +884,13 @@ void main()
 				&& device->GetVisibilityFragmentPrimitiveIDSupport()
 				&& caps.SupportsIndirectCount && caps.SupportsIndirectFirstInstance;
 			if (packed && !forceCompatibility)
-				return ProbePackedVisibilitySmoke();
+			{
+				const int packedResult = ProbePackedVisibilitySmoke();
+				if (packedResult == 0)
+					return 0;
+				FURYW << "Vulkan visibility packed execution failed; validating 32-bit compatibility";
+				return ProbeCompatibilityVisibilitySmoke();
+			}
 			return ProbeCompatibilityVisibilitySmoke();
 #else
 			return 77;

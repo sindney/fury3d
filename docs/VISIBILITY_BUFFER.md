@@ -147,4 +147,25 @@ The dense scene adds 48 small tank instances sharing the existing five materials
 
 ## Native Windows Vulkan acceptance
 
-Tasks 7.4-7.6 remain unrun on this macOS host: native Windows 64-bit and compatibility validation with validation layers, gfxrecon capture/replay of mixed routes, and native-driver performance measurements. No native Windows correctness, capture, or performance claim is made here.
+Validated on 2026-12-03 with Windows 11, an AMD Radeon(TM) 8060S Graphics device, AMD proprietary driver 26.10.1 (LLPC), and Vulkan API 1.4.359.
+
+- The focused constant-index packed compute/fragment probe passes. The added 16-word dynamic compute/fragment probe reports a winner/addressing mismatch on this driver, so packed capabilities are not published. The renderer then validates and activates the 32-bit two-pass path; no device-name special case is used.
+- All five cluster scene comparisons pass with validation enabled in both render-thread modes. The dense run resolves 12864 software records, 987310 triangles, and 545821 pixels through five batches. The masked run uses four resolve batches plus one indirect fallback batch and passes image comparison. Budget, transform, and capacity checks pass.
+- Both 120-frame soak runs complete 12 toggles, four reloads, 24 resizes, and eight off-screen transitions. The known shared descriptor and resize validation warnings remain in this stress harness. The standalone render-thread smoke passes.
+- Source-free packaged Vulkan runs pass without source shaders or a host DDC, including cooked `VisibilitySoftware32` and material-resolve permutations. Windows packaging stages the executable's required runtime DLLs.
+- Validation found and now covers three backend issues: offscreen frames no longer signal an unconsumed semaphore, supported vertex pipeline atomics are enabled for the indirect probe, and render-thread startup publishes its running state before early pipeline work can execute inline. Focused probes and the full scene suites report no atomic, synchronization, descriptor, or resolve errors after these fixes.
+
+Task 7.5 uses the validated 32-bit two-pass lane because dynamic packed atomics fail execution validation. Using `sindney/gfxrecon-gui` v0.0.3, a masked compatibility frame was captured and replayed successfully. The trace contains cluster select/cull plus eight software dispatches (two passes for each of four visibility batches), one indexed indirect-count fallback draw, four material-resolve draws, and the barriers between depth, identity, and resolve work. Offscreen replay reports zero validation errors and zero warnings. Replay versus the uncaptured reference has mean absolute difference 0.0187 and fraction above eight of 0.001374, within the established tolerance. The capture SHA-256 is `096c9791fcd60abbdfcbaac60f6c6309d5efcfec06f30fd69aa4e3814bc7c663`. This compatibility/masked capture satisfies the accepted native fallback lane; no additional supported device is required.
+
+### Native Windows performance
+
+All runs use the native driver and the compatibility visibility path. Whole-frame and GBuffer CPU columns are command-recording measurements. GPU columns are native Tracy `pass_gbuffer` timestamp means, with 30 warm-up frames dropped and more than 1700 measured frames per mode.
+
+| Scene | Mode | Frame CPU ms | GBuffer CPU ms | GPU mean ms |
+|---|---|---:|---:|---:|
+| Tank | Indirect cluster | 0.715 | 0.320 | 1.061 |
+| Tank | Visibility compatibility | 0.924 | 0.506 | 4.549 |
+| Dense/subpixel | Indirect cluster | 1.151 | 0.404 | 2.439 |
+| Dense/subpixel | Visibility compatibility | 1.405 | 0.630 | 6.090 |
+
+Tank visibility routes 1527 software records and 128880 triangles through five resolve batches covering 545822 pixels, using an estimated 7.055 MiB for visibility and record storage. Dense visibility routes 12864 software records and 987310 triangles through five batches covering 545821 pixels, using an estimated 7.228 MiB. Indirect dense rendering uses 12864 indirect commands and an estimated 7.473 MiB. Compatibility visibility is slower than indirect cluster rendering on this host; threshold 64 remains the default and no speedup is claimed.

@@ -295,6 +295,7 @@ namespace fury
 		enabledFeatures.multiDrawIndirect = supportedFeatures.multiDrawIndirect;
 		enabledFeatures.drawIndirectFirstInstance = supportedFeatures.drawIndirectFirstInstance;
 		enabledFeatures.shaderInt64 = supportedFeatures.shaderInt64;
+		enabledFeatures.vertexPipelineStoresAndAtomics = supportedFeatures.vertexPipelineStoresAndAtomics;
 		enabledFeatures.fragmentStoresAndAtomics = supportedFeatures.fragmentStoresAndAtomics;
 		enabledFeatures.geometryShader = supportedFeatures.geometryShader;
 		VkDeviceCreateInfo deviceInfo = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
@@ -761,8 +762,8 @@ namespace fury
 		submit.pWaitDstStageMask = waitForImage ? &waitStage : nullptr;
 		submit.commandBufferCount = 1;
 		submit.pCommandBuffers = &m_CommandBuffer;
-		submit.signalSemaphoreCount = 1;
-		submit.pSignalSemaphores = &m_RenderFinished;
+		submit.signalSemaphoreCount = m_BackbufferAcquired ? 1u : 0u;
+		submit.pSignalSemaphores = m_BackbufferAcquired ? &m_RenderFinished : nullptr;
 		m_FrameSubmitted = vkQueueSubmit(m_Queue, 1, &submit, m_FrameFence) == VK_SUCCESS;
 		if (m_BackbufferAcquired && m_FrameSubmitted)
 		{

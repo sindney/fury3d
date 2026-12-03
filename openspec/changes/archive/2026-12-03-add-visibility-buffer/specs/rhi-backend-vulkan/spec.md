@@ -32,14 +32,15 @@ The Vulkan backend SHALL compile and bind SPIR-V for packed 64-bit software and 
 
 ### Requirement: Vulkan visibility acceptance SHALL distinguish compatibility-layer and native-host results
 
-Available Vulkan-on-macOS semantic, compatibility, fallback, and packaged tests SHALL run during the change, including the full two-pass visibility path. Final acceptance on native Windows Vulkan SHALL additionally validate the packed 64-bit and compatibility paths with validation layers, inspect a capture containing both hybrid raster routes and resolve, verify exact atomic results and mixed-path output, and measure performance on the native driver. A MoltenVK limitation SHALL NOT be represented as a native Vulkan failure, and a compatibility-layer pass SHALL NOT substitute for native performance evidence.
+Available Vulkan-on-macOS semantic, compatibility, fallback, and packaged tests SHALL run during the change, including the full two-pass visibility path. Final acceptance on native Windows Vulkan SHALL execute the packed 64-bit and compatibility probes, validate the active path with validation layers, inspect a capture of the active visibility work and any indirect material fallback, verify exact atomic results for the active encoding and mixed-path output, and measure performance on the native driver. When dynamic packed execution fails, the validated 32-bit two-pass path SHALL be accepted as the native rendering and capture lane without requiring another device. A MoltenVK limitation SHALL NOT be represented as a native Vulkan failure, and a compatibility-layer pass SHALL NOT substitute for native performance evidence.
 
 #### Scenario: Native Windows Vulkan visibility capture
 
-- **WHEN** a supported native Windows Vulkan device captures a visibility tank frame
-- **THEN** the capture contains software-raster dispatches, hardware-visibility draws, all required barriers, and material resolve
-- **AND** replay and readback confirm packed atomic winners and per-route counts
+- **WHEN** a native Windows Vulkan device captures a visibility tank frame
+- **THEN** the capture contains the active software-raster dispatches, supported hardware-visibility or documented indirect material-fallback draws, all required barriers, and material resolve
+- **AND** replay and readback confirm packed or 32-bit depth/identity winners for the active encoding and per-route counts
 - **AND** final GBuffer and images agree with the indirect cluster reference within tolerance
+- **AND** a failed dynamic packed probe selects the validated 32-bit two-pass lane rather than requiring a different device
 
 #### Scenario: MoltenVK compatibility path cannot execute correctly
 

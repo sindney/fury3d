@@ -192,6 +192,7 @@ namespace fury
 		FURY_SET_THREAD_NAME("render");
 
 		bool acquired = window->setActive(true);
+		m_Running.store(acquired, std::memory_order_release);
 		{
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			m_StartOk = acquired;
@@ -203,8 +204,6 @@ namespace fury
 
 		// The Tracy GPU context binds to the thread that owns GL.
 		FURY_GPU_CONTEXT();
-
-		m_Running.store(true, std::memory_order_release);
 
 		for (;;)
 		{

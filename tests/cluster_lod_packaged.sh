@@ -5,8 +5,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 EXAMPLES="$REPO_ROOT/examples"
-FURY="${FURY_BIN:-$EXAMPLES/fury}"
-FURYCLI="${FURY_CLI_BIN:-$EXAMPLES/furye-cli}"
+EXE_SUFFIX=""
+DEFAULT_BACKENDS="metal vulkan"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe"; DEFAULT_BACKENDS="vulkan" ;;
+    Linux*) DEFAULT_BACKENDS="vulkan" ;;
+esac
+read -r -a BACKENDS <<< "${PACKAGED_TEST_BACKENDS:-$DEFAULT_BACKENDS}"
+RHI_LIST="${BACKENDS[*]}"
+RHI_LIST="${RHI_LIST// /,}"
+FURY="${FURY_BIN:-$EXAMPLES/fury$EXE_SUFFIX}"
+FURYCLI="${FURY_CLI_BIN:-$EXAMPLES/furye-cli$EXE_SUFFIX}"
+PYTHON="${PYTHON:-python3}"
 OUT="${OUT_DIR:-/tmp/fury-cluster-lod-packaged}"
 case "$OUT" in
     /*) ;;
@@ -29,19 +39,22 @@ if [ -e "$OUT" ] && [ "${PACKAGED_TEST_REPLACE:-0}" != "1" ]; then
 fi
 rm -rf "$OUT"
 mkdir -p "$OUT/iso" "$OUT/logs" "$OUT/ddc"
-cp "$FURY" "$OUT/iso/fury"
+cp "$FURY" "$OUT/iso/fury$EXE_SUFFIX"
+if [ -n "$EXE_SUFFIX" ]; then
+    cp "$EXAMPLES"/*.dll "$OUT/iso/"
+fi
 
 if ! (cd "$EXAMPLES" && FURY_DDC="$OUT/ddc" FURY_CLOD_ROOT="$EXAMPLES/Resource/ClusterLOD" \
-        "$FURYCLI" package Projects/feature/feature.bin --ddc "$OUT/ddc" --rhi=metal,vulkan \
+        "$FURYCLI" package Projects/feature/feature.bin --ddc "$OUT/ddc" --rhi="$RHI_LIST" \
         --output "$OUT/iso/feature.pak" > "$OUT/logs/package.log" 2>&1); then
     cat "$OUT/logs/package.log" >&2
     exit 1
 fi
 
-for backend in metal vulkan; do
+for backend in "${BACKENDS[@]}"; do
     for mode in dump shot; do
         log="$OUT/logs/${backend}_${mode}.log"
-        args=(feature.pak "--rhi=$backend" --render-thread=1)
+        args=(feature.pak "--rhi=$backend" --render-thread=1 --log-level=DBUG)
         if [ "$mode" = dump ]; then
             args+=(--gpu-dump "$OUT/${backend}-gpu-dump" --gpu-dump-frame 30)
         else
@@ -50,17 +63,17 @@ for backend in metal vulkan; do
         if ! (cd "$OUT/iso" && FURY_DDC="$OUT/empty-ddc" FURY_CLOD_ROOT="$OUT/empty-clod" \
                 FURY_CLUSTER_LOD=1 \
                 FURY_CAM=15,8,17,41.43,-15.82,5000 FURY_MAX_FPS=0 \
-                ./fury "${args[@]}" > "$log" 2>&1); then
+                ./fury$EXE_SUFFIX "${args[@]}" > "$log" 2>&1); then
             cat "$log" >&2
             exit 1
         fi
     done
 done
 
-python3 - "$OUT" <<'PY'
+"$PYTHON" -I - "$OUT" "${BACKENDS[*]}" <<'PY'
 import pathlib, re, sys, os
 out = pathlib.Path(sys.argv[1])
-for backend in ("metal", "vulkan"):
+for backend in sys.argv[2].split():
     log = (out / "logs" / (backend + "_dump.log")).read_text(errors="replace")
     if "[EROR]" in log or "GLSL cross-compile failed" in log:
         raise SystemExit(backend + ": renderer or runtime shader error")

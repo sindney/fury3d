@@ -12,7 +12,8 @@ GPU time is NOT available on the Metal backend (GpuZoneScope only wires
 Vulkan/GL Tracy contexts; Metal GPU timestamps are unavailable on this
 host). Historical Vulkan captures used MoltenVK emulation; current Vulkan
 cluster rendering requires drawIndirectCount and uses legacy fallback on
-MoltenVK. Native Vulkan MDI performance is unmeasured.
+MoltenVK. Native Vulkan runs use native Tracy timestamps and identify the
+host through FURY_PERF_HOST.
 
 Sponza asset-eligibility note: its single mesh carries 103 submeshes,
 above ClusterRenderer MaxSubmeshes (8), so every instance uses
@@ -32,6 +33,7 @@ asserted); emits <artifacts>/results.json and <artifacts>/RESULTS.md.
 import argparse
 import json
 import os
+import platform
 import re
 import statistics
 import subprocess
@@ -83,11 +85,22 @@ VISIBILITY_RE = re.compile(
     r" softwareWorkgroups=(\d+) softwareSkips=(\d+) capacityOverflow=(\d+) fallbacks=(\d+)"
     r" rasterCpuMs=([0-9.eE+-]+) resolveCpuMs=([0-9.eE+-]+)")
 
+IS_MACOS = platform.system() == "Darwin"
+HOST_DESCRIPTION = os.environ.get("FURY_PERF_HOST") or (
+    "macOS Apple M4 Pro" if IS_MACOS else platform.platform())
 BACKEND_NOTES = {
     "metal": "native Metal (Apple M4 Pro)",
     "vulkan": "MoltenVK on Apple Silicon macOS - indirect count unsupported; "
-              "GPU cluster rendering is unavailable and uses legacy fallback",
+              "GPU cluster rendering is unavailable and uses legacy fallback" if IS_MACOS else
+              "native Vulkan on " + HOST_DESCRIPTION,
 }
+GPU_TIME_LABEL = ("MoltenVK-emulated Vulkan GPU timestamp (not native GPU perf)" if IS_MACOS
+                  else "native Vulkan GPU timestamp")
+GPU_TIME_POLICY = (
+    "Metal: unmeasured (no GPU zone wiring, Metal timestamps unavailable). "
+    + ("Vulkan: Tracy pass_gbuffer, MoltenVK-emulated, not native GPU perf. " if IS_MACOS
+       else "Vulkan: Tracy pass_gbuffer native GPU timestamps where available. ")
+    + "No GPU time inferred from CPU timing.")
 
 GPU_UNAVAILABLE = {
     "metal": "Metal backend has no Tracy GPU zone wiring (GpuZoneScope covers "
@@ -114,7 +127,7 @@ def mode_env(scene_name, mode):
 def run_fury(args, env_extra, extra_cmd, log_path):
     env = dict(os.environ)
     env.update(env_extra)
-    cmd = [args.binary, "Player.lua", extra_cmd.pop("scene"), "--rhi=" + args.backend]
+    cmd = [args.binary, "Player.lua", extra_cmd.pop("scene"), "--rhi=" + args.backend, "--log-level=DBUG"]
     cmd += extra_cmd["flags"]
     with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
         log_file.write("$ " + " ".join(cmd) + "\n")
@@ -276,7 +289,7 @@ def tracy_run(args, out_dir, scene_name, mode):
         return result
     result["gpu_time_ms"] = {
         "zone": "pass_gbuffer",
-        "label": "MoltenVK-emulated Vulkan GPU timestamp (not native GPU perf)",
+        "label": GPU_TIME_LABEL,
         "frames_averaged": len(steady),
         "mean_ms": statistics.fmean(steady),
         "median_ms": statistics.median(steady),
@@ -330,22 +343,14 @@ def fmt_ms(v):
 
 def write_markdown(path, results, args):
     lines = ["# Cluster LOD perf comparison (task 5.6)", "",
-             "Host: macOS Apple M4 Pro. All runs uncapped (`FURY_MAX_FPS=0`), bench line",
+             "Host: %s. All runs uncapped (`FURY_MAX_FPS=0`), bench line" % HOST_DESCRIPTION,
              "averages frames 1..%d (`FURY_CLUSTER_BENCH=1`); screenshot at frame %d ends" % (BENCH_FRAME, BENCH_FRAME),
              "each bench run. Cluster stats from `--gpu-dump` at frame %d." % DUMP_FRAME,
              "",
-             "Cross-run CPU variance on this host is high (single 1..120 average per",
-             "launch; e.g. Vulkan Sponza legacy 5.0 ms vs cluster 2.4 ms with byte-identical",
-             "work - both modes full legacy fallback). Treat frame_cpu_ms below as",
-             "+/-50% unless replicated; the stable signals are draw_calls, cluster",
-             "diagnostics counts, and the Tracy GPU-zone means (1400+ frames each).",
-             "",
-             "**GPU time policy**: Metal backend - GPU time unmeasured (no Tracy GPU",
-             "zone wiring for Metal; Metal GPU timestamps unavailable on this host).",
-             "Vulkan/MoltenVK cluster rendering is unsupported without indirect count.",
-             "Prior Tracy zones are historical emulation only, not native Vulkan",
-             "performance or evidence of a supported cluster path.",
-             ""]
+             "Cross-run CPU variance can be high because each launch contributes one 1..120",
+             "average. Replicate performance comparisons before drawing conclusions; the stable",
+             "signals are draw_calls, cluster diagnostics counts, and available GPU-zone means.",
+             "", "**GPU time policy**: " + GPU_TIME_POLICY, ""]
     for entry in results:
         backend = entry["backend"]
         lines += ["## Backend: %s" % backend, "", entry["backend_note"], ""]
@@ -461,16 +466,19 @@ def main(argv):
                      json.loads(results_path.read_text(encoding="ascii")).get("backends", [])}
         except (ValueError, KeyError):
             prior = {}
-    prior.update({e["backend"]: e for e in results})
+    for entry in results:
+        previous = prior.get(entry["backend"])
+        if previous:
+            previous["scenes"].update(entry["scenes"])
+        else:
+            prior[entry["backend"]] = entry
     merged = [prior[b] for b in ("metal", "vulkan") if b in prior] or results
     summary = {
         "task": "add-gpu-cluster-lod 5.6",
-        "host": "macOS Apple M4 Pro (Metal native; Vulkan/MoltenVK cluster LOD unsupported)",
+        "host": HOST_DESCRIPTION,
         "bench_frame": BENCH_FRAME,
         "dump_frame": DUMP_FRAME,
-        "gpu_time_policy": "Metal: unmeasured (no GPU zone wiring, Metal timestamps "
-                           "unavailable). Vulkan: Tracy pass_gbuffer, MoltenVK-emulated, "
-                           "not native GPU perf. No GPU time inferred from CPU timing.",
+        "gpu_time_policy": GPU_TIME_POLICY,
         "backends": merged,
     }
     with open(results_path, "w", encoding="ascii") as output:

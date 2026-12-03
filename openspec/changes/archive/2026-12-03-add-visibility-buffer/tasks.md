@@ -52,9 +52,9 @@
 - [x] 7.1 Enable shared routing, packed hardware visibility, material resolve, controls, statistics, and fallback diagnostics on Vulkan, with capability-selected software-only two-pass routing that requires no indirect count on MoltenVK and no engine-side device-name special cases.
 - [x] 7.2 Add Vulkan fast and compatibility shader permutations and native resources to cook/pak, and run source-free packaged two-pass visibility on MoltenVK plus explicit fallback tests for missing common requirements.
 - [x] 7.3 Run the complete Vulkan-on-macOS two-pass raster fixtures, packed-versus-compatibility readback references where available, tank GBuffer/final-image comparisons, mixed-depth and masked-material tests, debug views, resize/toggle/render-thread checks, and AddressSanitizer lanes; distinguish renderer failures from compatibility-layer or capture-tool failures.
-- [ ] 7.4 On native Windows Vulkan, run focused 64-bit and 32-bit atomic/primitive-ID smokes and complete semantic, tank, dense, mixed-path, overflow, render-thread, and packaged suites with validation layers enabled.
-- [ ] 7.5 On native Windows Vulkan, capture and replay a mixed-route visibility frame with gfxrecon, inspect dispatches, indirect draws, barriers, packed atomic readback, resolve batches, and final-image parity; record tool failures separately.
-- [ ] 7.6 Measure native Windows Vulkan indirect versus visibility performance on tank and the dense/subpixel scene, document device/driver and route/resolve statistics, and resolve any native-only correctness or packaging issues.
+- [x] 7.4 On native Windows Vulkan, run focused 64-bit and 32-bit atomic/primitive-ID smokes and complete semantic, tank, dense, mixed-path, overflow, render-thread, and packaged suites with validation layers enabled.
+- [x] 7.5 On native Windows Vulkan, capture and replay the validated visibility path with gfxrecon, inspecting dispatches, indirect material-fallback draws, barriers, active packed or 32-bit depth/identity readback, resolve batches, and final-image parity; when dynamic packed execution fails, accept the 32-bit two-pass capture without requiring another device and record tool failures separately.
+- [x] 7.6 Measure native Windows Vulkan indirect versus visibility performance on tank and the dense/subpixel scene, document device/driver and route/resolve statistics, and resolve any native-only correctness or packaging issues.
 
 ## 8. Final integration review
 

@@ -9,7 +9,7 @@ GPU cluster LOD can select dense geometry at cluster granularity, but it still s
 - Preserve the current indirect cluster GBuffer renderer and whole-mesh renderer as explicit fallbacks for unsupported content, disabled visibility mode, insufficient device capabilities, and resource-budget exhaustion.
 - Add the backend-neutral RHI operations, shader support, synchronization, and capability reporting required for software rasterization and visibility resolve.
 - Implement and validate native Metal first using native MSL 64-bit atomic raster writers; a direct Apple M4 Pro compute/fragment probe passes. Implement Vulkan with a packed 64-bit native path and a 32-bit two-pass software-only compatibility path for MoltenVK.
-- Run the Vulkan-on-macOS compatibility path and all available validation, while requiring native Windows Vulkan validation for 64-bit features, hybrid routing, capture/replay, and performance that the compatibility layer cannot establish.
+- Run the Vulkan-on-macOS compatibility path and all available validation, with native Windows Vulkan validation for 64-bit feature probes, the validated 32-bit compatibility fallback, capture/replay, and performance that the compatibility layer cannot establish.
 - Extend cluster debug views, statistics, automation, cook/pak shader coverage, and performance comparisons for visibility mode without changing the cluster asset format or adding runtime asset generation.
 
 ## Capabilities

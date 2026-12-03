@@ -144,8 +144,11 @@ that freezes depth before identity selection. The MoltenVK lane on Apple M4 Pro
 reported `bufferAtomic64=0 primitiveID=0 indirectCount=0 compatibilityLayer=1`
 and passed `mode=compat32-two-pass identity=0,129,258,387`. Set
 `FURY_VISIBILITY_SMOKE_COMPAT32=1` to force the compatibility reference on a
-packed-capable host. Exit 77 records an unavailable common compute path; the
-existing indirect smoke still skips independently on MoltenVK.
+packed-capable host. The Vulkan probe also checks 16 dynamically addressed
+words from compute and fragment shaders. A dynamic winner/addressing mismatch
+is a capability warning: packed mode is not published and the probe validates
+the compatibility path instead. Exit 77 records an unavailable common compute
+path; the existing indirect smoke still skips independently on MoltenVK.
 
 ## Indexed indirect smoke
 

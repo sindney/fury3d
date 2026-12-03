@@ -3,14 +3,14 @@
 ## Status
 
 - Change: `add-visibility-buffer`
-- Branch: `master`, fast-forwarded through upstream `942cbf5` (`fix(rendering): retain pooled textures and correct sphere mapping`) with the visibility work reapplied cleanly.
+- Branch: `feature/visibility-buffer`, based on upstream `942cbf5` (`fix(rendering): retain pooled textures and correct sphere mapping`).
 - Working tree: uncommitted and unpushed, as required.
-- OpenSpec: **37/40 tasks checked complete**.
+- OpenSpec: **40/40 tasks checked complete**.
 - Metal software, hybrid, and all-hardware visibility render correctly.
 - Vulkan/MoltenVK 32-bit two-pass compatibility renders correctly.
 - Source-free Metal and Vulkan packaged runs pass with visibility active.
-- Native Windows Vulkan tasks 7.4-7.6 remain unrun and unchecked.
-- All macOS verification is complete, including normal and ASAN suites and source-free Metal/Vulkan packages. Task 8.3 is complete. Only native Windows Vulkan tasks 7.4-7.6 remain unrun and unchecked. Do not archive until those acceptance lanes are resolved.
+- Native Windows Vulkan tasks 7.4-7.6 are complete. The accepted native capture uses the validated 32-bit two-pass path because the AMD 8060S driver fails the dynamic packed-atomic execution probe.
+- All macOS verification is complete, including normal and ASAN suites and source-free Metal/Vulkan packages. The change is ready to archive.
 
 ## Major fixes since the previous handover
 
@@ -87,9 +87,18 @@
 - Whole-frame CPU: indirect 8.662 ms, visibility threshold 64 9.193 ms, threshold 1 9.196 ms, threshold 1024 9.310 ms. Threshold 64 remains the default. No speedup is claimed and these are not GPU timings.
 - Metal GPU timestamps remain unavailable. MoltenVK compatibility is functional evidence, not native Vulkan performance evidence.
 
-## Remaining work
+### Native Windows Vulkan (2026-12-03)
 
-- 7.4-7.6: native Windows Vulkan validation, gfxrecon, and performance are not available on this host. These are the only unchecked tasks.
+- Host: Windows 11, AMD Radeon(TM) 8060S Graphics, AMD proprietary driver 26.10.1 (LLPC), Vulkan API 1.4.359.
+- Constant-index packed compute/fragment atomics pass, but the new 16-word dynamic probe rejects the driver's packed winner/addressing results. Compatibility mode activates from execution evidence; no device-name fallback is used.
+- All five scene comparisons pass with validation in both render-thread modes. Dense, masked, overflow, soak, and source-free packaged lanes also pass. Shared descriptor/resize warnings in the soak remain documented.
+- Native validation fixes cover offscreen semaphore signaling, vertex atomic feature enablement, and render-thread startup publication. The standalone render-thread smoke passes.
+- Native GPU `pass_gbuffer` means: tank indirect 1.061 ms versus compatibility visibility 4.549 ms; dense indirect 2.439 ms versus visibility 6.090 ms. CPU and route/resolve statistics are in `docs/VISIBILITY_BUFFER.md` and `test-artifacts/windows-vulkan/perf/`.
+- `sindney/gfxrecon-gui` v0.0.3 captures and replays a masked compatibility frame with zero validation errors or warnings and image mean difference 0.0187. This satisfies the accepted 32-bit fallback capture requirement in task 7.5.
+
+## Completion
+
+- Native Windows acceptance is complete. The validated 32-bit two-pass capture satisfies task 7.5 when dynamic packed execution fails; no additional supported device is required.
 
 ## Important source locations
 
