@@ -26,19 +26,19 @@ end
 local function report(checkpoint)
     local counters = Streaming.GetCounters()
     local pool = Streaming.GetPoolStats("mesh")
-    print(string.format("GALLERY_CHECKPOINT %s frame=%d requests=%d promotions=%d evictions=%d failures=%d resident=%d base=%d over=%s",
+    io.stderr:write(string.format("GALLERY_CHECKPOINT %s frame=%d requests=%d promotions=%d evictions=%d failures=%d resident=%d base=%d over=%s\n",
         checkpoint, frame, counters.requests, counters.promotions, counters.evictions,
         counters.failures, pool.resident_bytes, pool.base_bytes, tostring(pool.over_budget)))
     for _, texture in ipairs(streamed_textures) do
         local r = Streaming.GetTextureResidency(texture)
         if r and r.failures > 0 then
-            print(string.format("GALLERY_TEXTURE_FAILURE %s %s failures=%d error=%s",
+            io.stderr:write(string.format("GALLERY_TEXTURE_FAILURE %s %s failures=%d error=%s\n",
                 checkpoint, texture:GetFilePath(), r.failures, r.last_error))
         end
     end
     for _, mesh in ipairs(streamed_meshes) do
         local r = Streaming.GetMeshResidency(mesh)
-        print(string.format("GALLERY_ASSET %s %s desired=%d resident=%d pending=%s failures=%d",
+        io.stderr:write(string.format("GALLERY_ASSET %s %s desired=%d resident=%d pending=%s failures=%d\n",
             checkpoint, mesh:GetName(), r.desired_level, r.resident_finest,
             tostring(r.pending), r.failures))
     end
