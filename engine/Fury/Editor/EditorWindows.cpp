@@ -289,6 +289,16 @@ void RenderSettingsWindow(bool* open) {
 				settings->SetClusterLodScreenError(clusterLodError);
 				Editor::MarkSceneDirty();
 			}
+			bool visibility = settings->IsVisibilityBufferEnabled();
+			if (ImGui::Checkbox("Visibility Buffer", &visibility)) {
+				settings->SetVisibilityBufferEnabled(visibility);
+				Editor::MarkSceneDirty();
+			}
+			float visibilityThreshold = settings->GetVisibilitySoftwareThreshold();
+			if (ImGui::DragFloat("Visibility Software Pixels", &visibilityThreshold, 1.0f, 1.0f, 1024.0f, "%.0f")) {
+				settings->SetVisibilitySoftwareThreshold(visibilityThreshold);
+				Editor::MarkSceneDirty();
+			}
 			static ClusterLodStats s_ClusterLodStats;
 			static std::future<ClusterLodStats> s_ClusterLodStatsWait;
 			if (s_ClusterLodStatsWait.valid()
@@ -326,6 +336,19 @@ void RenderSettingsWindow(bool* open) {
 						s_ClusterLodStats.batches, s_ClusterLodStats.drawnTriangles);
 					ImGui::TextDisabled("Selection overflow %u, visibility overflow %u",
 						s_ClusterLodStats.selectionOverflow, s_ClusterLodStats.visibilityOverflow);
+					ImGui::TextDisabled("Visibility requested: %s; active: %s%s; material fallbacks %u",
+						s_ClusterLodStats.visibilityRequested ? "on" : "off",
+						s_ClusterLodStats.visibilityActive ? "on" : "off",
+						s_ClusterLodStats.visibilityCompatibility32 ? " (32-bit)" : "",
+						s_ClusterLodStats.visibilityFallbacks);
+					if (!s_ClusterLodStats.visibilityFallbackReason.empty())
+						ImGui::TextDisabled("Visibility: %s", s_ClusterLodStats.visibilityFallbackReason.c_str());
+					ImGui::TextDisabled("Routes SW/HW %u/%u records, %u/%u triangles; resolve %u batches, %u pixels",
+						s_ClusterLodStats.softwareRecords, s_ClusterLodStats.hardwareRecords,
+						s_ClusterLodStats.softwareTriangles, s_ClusterLodStats.hardwareTriangles,
+						s_ClusterLodStats.resolveBatches, s_ClusterLodStats.resolvePixels);
+					ImGui::TextDisabled("Visibility CPU raster %.3f ms, resolve %.3f ms",
+						s_ClusterLodStats.visibilityRasterCpuMs, s_ClusterLodStats.visibilityResolveCpuMs);
 				}
 			}
 

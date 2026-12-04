@@ -63,6 +63,11 @@ namespace fury
 		VmaAllocation m_BackbufferReadbackAllocation = VK_NULL_HANDLE;
 		size_t m_BackbufferReadbackSize = 0;
 		RHICapabilities m_Caps;
+		bool m_VisibilityShaderInt64 = false;
+		bool m_VisibilityBufferAtomic64 = false;
+		bool m_VisibilityFragmentAtomics = false;
+		bool m_VisibilityFragmentPrimitiveID = false;
+		bool m_VisibilityCompatibilityLayer = false;
 		std::unique_ptr<VulkanCommandList> m_CommandList;
 		std::vector<std::weak_ptr<VulkanBuffer>> m_Buffers;
 		std::vector<std::weak_ptr<VulkanTexture>> m_Textures;
@@ -88,8 +93,29 @@ namespace fury
 		bool IsUsable() const { return m_Device != VK_NULL_HANDLE && m_Surface != VK_NULL_HANDLE && m_CommandList != nullptr; }
 		RHIBackend GetBackend() const override { return RHIBackend::VULKAN; }
 		const RHICapabilities &GetCapabilities() const override { return m_Caps; }
+		bool GetVisibilityShaderInt64Support() const { return m_VisibilityShaderInt64; }
+		bool GetVisibilityBufferAtomic64Support() const { return m_VisibilityBufferAtomic64; }
+		bool GetVisibilityFragmentAtomicsSupport() const { return m_VisibilityFragmentAtomics; }
+		bool GetVisibilityFragmentPrimitiveIDSupport() const { return m_VisibilityFragmentPrimitiveID; }
+		bool IsVisibilityCompatibilityLayer() const { return m_VisibilityCompatibilityLayer; }
 
 		void SetClusteredLightingSupported(bool supported) override { m_Caps.SupportsClusteredLighting = supported; }
+		void SetVisibilityCapabilities(bool compute64, bool fragment64, bool primitiveID, bool compatibility32) override
+		{
+			m_Caps.SupportsBufferAtomicMinMax64Compute |= compute64;
+			m_Caps.SupportsBufferAtomicMinMax64Fragment |= fragment64;
+			m_Caps.SupportsFragmentPrimitiveID |= primitiveID;
+			m_Caps.SupportsVisibilityCompatibility32 |= compatibility32;
+			m_Caps.SupportsVisibilityPacked64 |= compute64 && fragment64;
+		}
+		void ResetVisibilityCapabilities() override
+		{
+			m_Caps.SupportsBufferAtomicMinMax64Compute = false;
+			m_Caps.SupportsBufferAtomicMinMax64Fragment = false;
+			m_Caps.SupportsFragmentPrimitiveID = false;
+			m_Caps.SupportsVisibilityCompatibility32 = false;
+			m_Caps.SupportsVisibilityPacked64 = false;
+		}
 		RHITextureRef CreateTexture(const RHITextureDesc &desc) override;
 		void UpdateTexture(const RHITextureRef &texture, const void *data, size_t size, int mipLevel = 0, int layer = -1) override;
 		bool UpdateTextureLevels(const RHITextureRef &texture, const RHITextureLevelUpload *levels, size_t count) override;

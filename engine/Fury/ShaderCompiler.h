@@ -98,6 +98,8 @@ namespace fury
 
 		// JSON permutation defines, applied to both stages.
 		std::vector<std::pair<std::string, std::string>> defines;
+
+		bool emitMsl = true;
 	};
 
 	// Pluggable GLSL cross-compiler interface. Outputs include SPIR-V, MSL,

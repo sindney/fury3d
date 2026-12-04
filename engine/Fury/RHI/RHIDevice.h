@@ -72,6 +72,13 @@ namespace fury
 
 		virtual void SetClusteredLightingSupported(bool supported) { (void)supported; }
 
+		virtual void SetVisibilityCapabilities(bool compute64, bool fragment64, bool primitiveID, bool compatibility32)
+		{
+			(void)compute64; (void)fragment64; (void)primitiveID; (void)compatibility32;
+		}
+
+		virtual void ResetVisibilityCapabilities() {}
+
 		virtual RHITextureRef CreateTexture(const RHITextureDesc &desc) = 0;
 
 		// Full upload of one mip level (or one layer/slice when layer >= 0);

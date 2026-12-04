@@ -236,8 +236,8 @@ for e in shaders:
     assert os.path.isfile(path), "missing shader artifact " + path
     if e["ddc"].endswith(".refl"):
         r = json.load(open(path))
-        if e["shader"].endswith("/ClusterAssign.glsl") or e["shader"] in ("ClusterSelect", "ClusterCull"):
-            assert r["version"] == 3 and "compute" in r
+        if "compute" in r:
+            assert r["version"] == 3
             assert "storageBuffers" in r["compute"]
             if e["shader"].endswith("/ClusterAssign.glsl"):
                 names = {b["name"] for b in r["compute"]["storageBuffers"]}

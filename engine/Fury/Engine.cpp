@@ -790,6 +790,7 @@ namespace fury
 #if defined(FURY_UI_TEST_HOST)
 				UiTestHost::PostSwap();
 #endif
+				RHI::RunRequestedVisibilityProbe();
 			}
 			else
 			{

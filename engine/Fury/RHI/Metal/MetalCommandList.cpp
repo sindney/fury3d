@@ -489,6 +489,7 @@ namespace fury
 			m_DepthFunc = desc.DepthFunc;
 			m_DepthTest = desc.DepthTest;
 			m_DepthWrite = desc.DepthWrite;
+			m_ColorWrite = desc.ColorWrite;
 			m_Cull = desc.Cull;
 			m_Fill = desc.Fill;
 			m_Primitive = desc.Primitive;
@@ -511,6 +512,7 @@ namespace fury
 		if (m_CurrentModule == module)
 			return;
 		m_CurrentModule = module;
+		m_StorageBuffers.clear();
 		m_UniformShadow.clear();
 		m_PendingTextures.clear();
 		for (int stage = 0; stage < 3; ++stage)
@@ -1103,6 +1105,51 @@ namespace fury
 			else
 				++it;
 		}
+		if (m_ArgumentBufferIndex >= 0 && m_CurrentModule->GetFragment() != nullptr)
+		{
+			MTL::ArgumentEncoder *arguments = m_CurrentModule->GetFragment()->newArgumentEncoder(
+				static_cast<NS::UInteger>(m_ArgumentBufferIndex));
+			MTL::Buffer *buffer = arguments != nullptr
+				? m_Device->GetMTLDevice()->newBuffer(arguments->encodedLength(), MTL::ResourceStorageModeShared) : nullptr;
+			bool valid = buffer != nullptr;
+			std::vector<MetalTextureRef> retained;
+			if (valid)
+			{
+				std::memset(buffer->contents(), 0, buffer->length());
+				arguments->setArgumentBuffer(buffer, 0);
+				for (const auto &kv : m_ArgumentBufferTextures)
+				{
+					const auto found = m_PendingTextures.find(kv.first);
+					MetalTextureRef texture = found != m_PendingTextures.end() ? found->second : nullptr;
+					if (texture == nullptr || texture->Get() == nullptr || texture->GetSampler() == nullptr)
+						texture = std::static_pointer_cast<MetalTexture>(m_Device->GetFallbackTexture());
+					std::string samplerName = kv.first;
+					const size_t array = samplerName.find('[');
+					if (array == std::string::npos) samplerName += "Smplr";
+					else samplerName.insert(array, "Smplr");
+					const auto sampler = m_ArgumentBufferSamplers.find(samplerName);
+					if (texture == nullptr || texture->Get() == nullptr || texture->GetSampler() == nullptr
+						|| sampler == m_ArgumentBufferSamplers.end())
+					{
+						valid = false;
+						break;
+					}
+					arguments->setTexture(texture->Get(), static_cast<NS::UInteger>(kv.second));
+					arguments->setSamplerState(texture->GetSampler(), static_cast<NS::UInteger>(sampler->second));
+					m_Encoder->useResource(texture->Get(), MTL::ResourceUsageRead, MTL::RenderStageFragment);
+					retained.push_back(texture);
+				}
+			}
+			if (valid)
+			{
+				m_Encoder->setFragmentBuffer(buffer, 0, static_cast<NS::UInteger>(m_ArgumentBufferIndex));
+				m_Device->RetainDynamicArguments(buffer, std::move(retained));
+			}
+			else if (buffer != nullptr)
+				buffer->release();
+			if (arguments != nullptr)
+				arguments->release();
+		}
 		for (const auto &kv : m_Textures)
 		{
 			const int stage = static_cast<int>(kv.first >> 32);
@@ -1296,7 +1343,6 @@ namespace fury
 		for (const auto &binding : desc.StorageBuffers)
 			useBuffer(binding.Buffer, MTL::ResourceUsageRead | MTL::ResourceUsageWrite);
 		encoder->dispatchThreadgroups(MTL::Size::Make((desc.Capacity + 63) / 64, 1, 1), MTL::Size::Make(64, 1, 1));
-		encoder->memoryBarrier(MTL::BarrierScopeBuffers);
 		Barrier();
 		m_Device->RetainIndirectBatch(ref);
 		return true;
@@ -1370,6 +1416,11 @@ namespace fury
 
 	void MetalCommandList::Dispatch(unsigned int groupsX, unsigned int groupsY, unsigned int groupsZ)
 	{
+		const bool traceVisibility = std::getenv("FURY_VISIBILITY_DEBUG") != nullptr && m_CurrentModule != nullptr
+			&& m_CurrentModule->GetName() == "ClusterVisibilitySoftware";
+		if (traceVisibility)
+			FURYI << "Metal visibility dispatch groups=" << groupsX << "," << groupsY << "," << groupsZ
+				<< " compute=" << reinterpret_cast<uintptr_t>(m_CurrentModule->GetCompute());
 		if (m_CurrentModule == nullptr || m_CurrentModule->GetCompute() == nullptr
 			|| groupsX == 0 || groupsY == 0 || groupsZ == 0)
 		{
@@ -1392,6 +1443,10 @@ namespace fury
 		m_Device->EndBlitEncoder();
 
 		const auto *entry = m_Device->GetOrCreateComputePSO(m_CurrentModule.get());
+		if (traceVisibility)
+			FURYI << "Metal visibility PSO=" << reinterpret_cast<uintptr_t>(entry != nullptr ? entry->PSO : nullptr)
+				<< " function=" << reinterpret_cast<uintptr_t>(entry != nullptr ? entry->Function : nullptr)
+				<< " expected=" << reinterpret_cast<uintptr_t>(m_CurrentModule->GetCompute());
 		if (entry == nullptr || entry->PSO == nullptr)
 			return;
 		MTL::ComputeCommandEncoder *enc = EnsureComputeEncoder();
@@ -1438,28 +1493,30 @@ namespace fury
 			MTL::Size::Make(threadsX, threadsY, threadsZ));
 	}
 
-	void MetalCommandList::ClearStorageBuffer(const RHIBufferRef &buffer)
+	void MetalCommandList::ClearStorageBuffer(const RHIBufferRef &buffer, std::uint32_t value)
 	{
 		MetalBuffer *buf = static_cast<MetalBuffer *>(buffer.get());
 		if (buf == nullptr || buf->Get() == nullptr)
 			return;
+		const unsigned char byte = static_cast<unsigned char>(value & 0xff);
+		if (value != std::uint32_t(byte) * 0x01010101u)
+		{
+			FURYW << "Metal storage clear requires a repeated-byte value";
+			return;
+		}
 		EndEncoder();
 		MTL::BlitCommandEncoder *blit = m_Device->GetBlitEncoder();
 		if (blit == nullptr)
 			return;
-		blit->fillBuffer(buf->Get(), NS::Range::Make(0, buf->Get()->length()), 0);
+		blit->fillBuffer(buf->Get(), NS::Range::Make(0, buf->Get()->length()), byte);
 		m_Device->EndBlitEncoder();
 	}
 
 	void MetalCommandList::Barrier()
 	{
-		// One command buffer serializes encoder work; still close any open
-		// compute encoder so later graphics encoders are ordered after it.
 		if (m_ComputeEncoder != nullptr)
-		{
-			m_ComputeEncoder->endEncoding();
-			m_ComputeEncoder = nullptr;
-		}
+			m_ComputeEncoder->memoryBarrier(MTL::BarrierScopeBuffers);
+		EndEncoder();
 	}
 
 	void MetalCommandList::Blit(const RHITextureRef &src, const RHITextureRef &dst, int srcWidth, int srcHeight, int dstWidth, int dstHeight, bool linearFilter)
@@ -1552,6 +1609,8 @@ namespace fury
 
 		RHIMetalDevice::PSOKey key;
 		key.Module = m_CurrentModule.get();
+		key.VertexFunction = m_CurrentModule->GetVertex();
+		key.FragmentFunction = m_CurrentModule->GetFragment();
 		key.Blend = m_Blend;
 		key.ColorWrite = m_ColorWrite;
 		for (int i = 0; i < 4; ++i)

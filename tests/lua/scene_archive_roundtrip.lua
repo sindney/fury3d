@@ -213,6 +213,8 @@ if legacy:GetRenderSettings():IsHDR() then fail("legacy optional render settings
 if legacy:GetRenderSettings():IsClusteredLighting() then fail("missing clustered_lighting did not default to false") end
 if legacy:GetRenderSettings():IsClusterLodEnabled() then fail("missing cluster_lod did not default to false") end
 if legacy:GetRenderSettings():GetClusterLodScreenError() ~= 1.0 then fail("missing cluster_lod_error did not default to 1") end
+if legacy:GetRenderSettings():IsVisibilityBufferEnabled() then fail("missing visibility_buffer did not default to false") end
+if legacy:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 64.0 then fail("missing visibility threshold did not default to 64") end
 if #legacy:GetRenderSettings():GetChain() ~= 0 then fail("legacy optional chain is not empty") end
 
 local clustered_enabled = load_case("clustered_enabled.json", document({
@@ -249,6 +251,18 @@ if not cluster_lod_bin:GetRenderSettings():IsClusterLodEnabled() then fail("clus
 if cluster_lod_bin:GetRenderSettings():GetClusterLodScreenError() ~= 2.5 then fail("cluster_lod_error did not round trip") end
 compare_files(compat_dir .. "/cluster_lod_roundtrip.bin",
     compat_dir .. "/cluster_lod_roundtrip.json", "cluster LOD JSON/BIN")
+
+local visibility_enabled = load_case("visibility_enabled.json", document({
+    render = ',"renderSettings": {"visibility_buffer": true, "visibility_software_threshold": 32.5}',
+}), true)
+if not visibility_enabled:GetRenderSettings():IsVisibilityBufferEnabled() then fail("visibility_buffer=true was not loaded") end
+if visibility_enabled:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 32.5 then fail("visibility threshold was not loaded") end
+local visibility_json = save_and_load(visibility_enabled, compat_dir .. "/visibility_roundtrip.json")
+local visibility_bin = save_and_load(visibility_json, compat_dir .. "/visibility_roundtrip.bin")
+if not visibility_bin:GetRenderSettings():IsVisibilityBufferEnabled() then fail("visibility_buffer did not round trip") end
+if visibility_bin:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 32.5 then fail("visibility threshold did not round trip") end
+compare_files(compat_dir .. "/visibility_roundtrip.bin",
+    compat_dir .. "/visibility_roundtrip.json", "visibility JSON/BIN")
 
 load_case("invalid_required.json", document({ name = "42" }), false)
 load_case("future_version.json", document({ version = '"version": 999,' }), false)

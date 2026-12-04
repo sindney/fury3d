@@ -12,7 +12,8 @@ GPU time is NOT available on the Metal backend (GpuZoneScope only wires
 Vulkan/GL Tracy contexts; Metal GPU timestamps are unavailable on this
 host). Historical Vulkan captures used MoltenVK emulation; current Vulkan
 cluster rendering requires drawIndirectCount and uses legacy fallback on
-MoltenVK. Native Vulkan MDI performance is unmeasured.
+MoltenVK. Native Vulkan runs use native Tracy timestamps and identify the
+host through FURY_PERF_HOST.
 
 Sponza asset-eligibility note: its single mesh carries 103 submeshes,
 above ClusterRenderer MaxSubmeshes (8), so every instance uses
@@ -32,6 +33,7 @@ asserted); emits <artifacts>/results.json and <artifacts>/RESULTS.md.
 import argparse
 import json
 import os
+import platform
 import re
 import statistics
 import subprocess
@@ -53,9 +55,16 @@ SCENES = {
         "note": "bird's-eye over the courtyard; scene has one dim sun (intensity 0.3), "
                 "mesh Mesh_0 has 103 submeshes > MaxSubmeshes(8): full legacy fallback",
     },
+    "dense": {
+        "scene": "Projects/feature/feature.bin",
+        "cam": "15,8,17,41.43,-15.82,5000",
+        "dense": 48,
+        "note": "48 extra 0.15-scale tank instances sharing five materials; dense/subpixel multi-material benchmark",
+    },
 }
 
-MODES = {"legacy": "0", "cluster": "1"}
+MODES = {"legacy": "0", "cluster": "1", "visibility": "1"}
+VISIBILITY_THRESHOLD = 64
 
 BENCH_FRAME = 120
 DUMP_FRAME = 30
@@ -69,11 +78,29 @@ DIAG_RE = re.compile(
     r" visible=(\d+) commands=(\d+) drawnTriangles=(\d+)"
     r" selectionOverflow=(\d+) visibilityOverflow=(\d+)")
 
+VISIBILITY_RE = re.compile(
+    r"Visibility diagnostics frame=(\d+) requested=(\d+) active=(\d+) compatibility32=(\d+)"
+    r" softwareRecords=(\d+) hardwareRecords=(\d+) softwareTriangles=(\d+) hardwareTriangles=(\d+)"
+    r" resolveBatches=(\d+) resolvePixels=(\d+) rasterCoverage=(\d+) hardwareCoverage=(\d+)"
+    r" softwareWorkgroups=(\d+) softwareSkips=(\d+) capacityOverflow=(\d+) fallbacks=(\d+)"
+    r" rasterCpuMs=([0-9.eE+-]+) resolveCpuMs=([0-9.eE+-]+)")
+
+IS_MACOS = platform.system() == "Darwin"
+HOST_DESCRIPTION = os.environ.get("FURY_PERF_HOST") or (
+    "macOS Apple M4 Pro" if IS_MACOS else platform.platform())
 BACKEND_NOTES = {
     "metal": "native Metal (Apple M4 Pro)",
     "vulkan": "MoltenVK on Apple Silicon macOS - indirect count unsupported; "
-              "GPU cluster rendering is unavailable and uses legacy fallback",
+              "GPU cluster rendering is unavailable and uses legacy fallback" if IS_MACOS else
+              "native Vulkan on " + HOST_DESCRIPTION,
 }
+GPU_TIME_LABEL = ("MoltenVK-emulated Vulkan GPU timestamp (not native GPU perf)" if IS_MACOS
+                  else "native Vulkan GPU timestamp")
+GPU_TIME_POLICY = (
+    "Metal: unmeasured (no GPU zone wiring, Metal timestamps unavailable). "
+    + ("Vulkan: Tracy pass_gbuffer, MoltenVK-emulated, not native GPU perf. " if IS_MACOS
+       else "Vulkan: Tracy pass_gbuffer native GPU timestamps where available. ")
+    + "No GPU time inferred from CPU timing.")
 
 GPU_UNAVAILABLE = {
     "metal": "Metal backend has no Tracy GPU zone wiring (GpuZoneScope covers "
@@ -86,10 +113,21 @@ def log(message):
     print(message, flush=True)
 
 
+def mode_env(scene_name, mode):
+    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
+           "FURY_CAM": SCENES[scene_name]["cam"]}
+    if mode == "visibility":
+        env.update({"FURY_VISIBILITY_BUFFER": "1", "FURY_VISIBILITY_THRESHOLD": str(VISIBILITY_THRESHOLD)})
+    dense = SCENES[scene_name].get("dense")
+    if dense:
+        env["FURY_CLUSTER_DENSE"] = str(dense)
+    return env
+
+
 def run_fury(args, env_extra, extra_cmd, log_path):
     env = dict(os.environ)
     env.update(env_extra)
-    cmd = [args.binary, "Player.lua", extra_cmd.pop("scene"), "--rhi=" + args.backend]
+    cmd = [args.binary, "Player.lua", extra_cmd.pop("scene"), "--rhi=" + args.backend, "--log-level=DBUG"]
     cmd += extra_cmd["flags"]
     with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
         log_file.write("$ " + " ".join(cmd) + "\n")
@@ -125,9 +163,24 @@ def parse_diagnostics(text):
     return {k: int(v) for k, v in zip(keys, m.groups())}
 
 
+def parse_visibility(text, diag=None):
+    m = VISIBILITY_RE.search(text)
+    if not m:
+        return None
+    keys = ("frame", "requested", "active", "compatibility32", "softwareRecords",
+            "hardwareRecords", "softwareTriangles", "hardwareTriangles", "resolveBatches",
+            "resolvePixels", "rasterCoverage", "hardwareCoverage", "softwareWorkgroups",
+            "softwareSkips", "capacityOverflow", "fallbacks", "rasterCpuMs", "resolveCpuMs")
+    out = {k: (float(v) if k.endswith("CpuMs") else int(v)) for k, v in zip(keys, m.groups())}
+    out["estimated_storage_bytes"] = 1280 * 720 * 8
+    if diag:
+        out["estimated_storage_bytes"] += diag["visible"] * 16 + diag["commands"] * 20
+    return out
+
+
 def bench_run(args, out_dir, scene_name, mode):
-    env = {"FURY_CLUSTER_BENCH": "1", "FURY_MAX_FPS": "0",
-           "FURY_CLUSTER_LOD": MODES[mode], "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
+    env["FURY_CLUSTER_BENCH"] = "1"
     png = out_dir / ("frame%d_%s_%s.png" % (BENCH_FRAME, scene_name, mode))
     rc, text = run_fury(args, env,
                         {"scene": SCENES[scene_name]["scene"],
@@ -148,8 +201,7 @@ def bench_run(args, out_dir, scene_name, mode):
 
 
 def dump_run(args, out_dir, scene_name, mode):
-    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
-           "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
     dump_dir = out_dir / ("dump_%s_%s" % (scene_name, mode))
     rc, text = run_fury(args, env,
                         {"scene": SCENES[scene_name]["scene"],
@@ -162,6 +214,9 @@ def dump_run(args, out_dir, scene_name, mode):
         return result
     diag = parse_diagnostics(text)
     result["cluster_diagnostics"] = diag
+    result["visibility_diagnostics"] = parse_visibility(text, diag)
+    if scene_name == "dense" and mode != "legacy" and diag and diag["candidateInstances"] <= 8:
+        result["error"] = "dense instances were not registered"
     if diag is None:
         if mode == "legacy":
             result["cluster_note"] = "cluster path inactive in legacy mode (no diagnostics expected)"
@@ -175,8 +230,7 @@ def dump_run(args, out_dir, scene_name, mode):
 
 
 def tracy_run(args, out_dir, scene_name, mode):
-    env = {"FURY_MAX_FPS": "0", "FURY_CLUSTER_LOD": MODES[mode],
-           "FURY_CAM": SCENES[scene_name]["cam"]}
+    env = mode_env(scene_name, mode)
     trace = out_dir / ("tracy_%s_%s.tracy" % (scene_name, mode))
     log_path = out_dir / ("tracy_%s_%s.log" % (scene_name, mode))
     env_full = dict(os.environ)
@@ -235,7 +289,7 @@ def tracy_run(args, out_dir, scene_name, mode):
         return result
     result["gpu_time_ms"] = {
         "zone": "pass_gbuffer",
-        "label": "MoltenVK-emulated Vulkan GPU timestamp (not native GPU perf)",
+        "label": GPU_TIME_LABEL,
         "frames_averaged": len(steady),
         "mean_ms": statistics.fmean(steady),
         "median_ms": statistics.median(steady),
@@ -251,6 +305,8 @@ def measure_backend(args, backend):
     entry = {"backend": backend, "backend_note": BACKEND_NOTES[backend],
              "scenes": {}}
     for scene_name, scene_info in SCENES.items():
+        if args.scene != "all" and scene_name != args.scene:
+            continue
         scene_entry = {"scene": scene_info["scene"], "camera": scene_info["cam"],
                        "camera_note": scene_info["note"], "modes": {}}
         for mode in MODES:
@@ -287,22 +343,14 @@ def fmt_ms(v):
 
 def write_markdown(path, results, args):
     lines = ["# Cluster LOD perf comparison (task 5.6)", "",
-             "Host: macOS Apple M4 Pro. All runs uncapped (`FURY_MAX_FPS=0`), bench line",
+             "Host: %s. All runs uncapped (`FURY_MAX_FPS=0`), bench line" % HOST_DESCRIPTION,
              "averages frames 1..%d (`FURY_CLUSTER_BENCH=1`); screenshot at frame %d ends" % (BENCH_FRAME, BENCH_FRAME),
              "each bench run. Cluster stats from `--gpu-dump` at frame %d." % DUMP_FRAME,
              "",
-             "Cross-run CPU variance on this host is high (single 1..120 average per",
-             "launch; e.g. Vulkan Sponza legacy 5.0 ms vs cluster 2.4 ms with byte-identical",
-             "work - both modes full legacy fallback). Treat frame_cpu_ms below as",
-             "+/-50% unless replicated; the stable signals are draw_calls, cluster",
-             "diagnostics counts, and the Tracy GPU-zone means (1400+ frames each).",
-             "",
-             "**GPU time policy**: Metal backend - GPU time unmeasured (no Tracy GPU",
-             "zone wiring for Metal; Metal GPU timestamps unavailable on this host).",
-             "Vulkan/MoltenVK cluster rendering is unsupported without indirect count.",
-             "Prior Tracy zones are historical emulation only, not native Vulkan",
-             "performance or evidence of a supported cluster path.",
-             ""]
+             "Cross-run CPU variance can be high because each launch contributes one 1..120",
+             "average. Replicate performance comparisons before drawing conclusions; the stable",
+             "signals are draw_calls, cluster diagnostics counts, and available GPU-zone means.",
+             "", "**GPU time policy**: " + GPU_TIME_POLICY, ""]
     for entry in results:
         backend = entry["backend"]
         lines += ["## Backend: %s" % backend, "", entry["backend_note"], ""]
@@ -334,7 +382,21 @@ def write_markdown(path, results, args):
                 else:
                     lines.append("| %s | none (%s) | - | - | - | - | - |" % (
                         mode, m["dump_run"].get("cluster_note", "n/a")))
-            lines += ["", "GPU time:", ""]
+            lines += ["", "Visibility route/resolve statistics and storage estimate:", "",
+                      "| mode | SW/HW records | SW/HW triangles | resolve batches/pixels | raster/resolve CPU ms | visibility+record storage MiB |",
+                      "|---|---|---|---|---|---|"]
+            for mode in MODES:
+                visibility = scene["modes"][mode]["dump_run"].get("visibility_diagnostics")
+                if visibility:
+                    lines.append("| %s | %d/%d | %d/%d | %d/%d | %.3f/%.3f | %.3f |" % (
+                        mode, visibility["softwareRecords"], visibility["hardwareRecords"],
+                        visibility["softwareTriangles"], visibility["hardwareTriangles"],
+                        visibility["resolveBatches"], visibility["resolvePixels"],
+                        visibility["rasterCpuMs"], visibility["resolveCpuMs"],
+                        visibility["estimated_storage_bytes"] / (1024.0 * 1024.0)))
+            lines += ["", "Visibility allocation estimate uses 8 bytes per pixel plus 16-byte visible records",
+                      "and 20-byte indirect arguments. CPU timings measure command recording, not GPU execution.",
+                      "", "GPU time:", ""]
             for mode in MODES:
                 m = scene["modes"][mode]
                 tracy = m.get("tracy_run") or {}
@@ -371,9 +433,13 @@ def main(argv):
     parser.add_argument("--csvexport", default=str(
         REPO / "build" / "tracy-csvexport" / "tracy-csvexport"))
     parser.add_argument("--tracy-seconds", type=int, default=15)
+    parser.add_argument("--scene", choices=list(SCENES) + ["all"], default="all")
+    parser.add_argument("--visibility-threshold", type=float, default=64)
     parser.add_argument("--skip-tracy", action="store_true")
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
+    global VISIBILITY_THRESHOLD
+    VISIBILITY_THRESHOLD = args.visibility_threshold
 
     if not Path(args.binary).is_file():
         log("missing binary: " + args.binary)
@@ -400,16 +466,19 @@ def main(argv):
                      json.loads(results_path.read_text(encoding="ascii")).get("backends", [])}
         except (ValueError, KeyError):
             prior = {}
-    prior.update({e["backend"]: e for e in results})
+    for entry in results:
+        previous = prior.get(entry["backend"])
+        if previous:
+            previous["scenes"].update(entry["scenes"])
+        else:
+            prior[entry["backend"]] = entry
     merged = [prior[b] for b in ("metal", "vulkan") if b in prior] or results
     summary = {
         "task": "add-gpu-cluster-lod 5.6",
-        "host": "macOS Apple M4 Pro (Metal native; Vulkan/MoltenVK cluster LOD unsupported)",
+        "host": HOST_DESCRIPTION,
         "bench_frame": BENCH_FRAME,
         "dump_frame": DUMP_FRAME,
-        "gpu_time_policy": "Metal: unmeasured (no GPU zone wiring, Metal timestamps "
-                           "unavailable). Vulkan: Tracy pass_gbuffer, MoltenVK-emulated, "
-                           "not native GPU perf. No GPU time inferred from CPU timing.",
+        "gpu_time_policy": GPU_TIME_POLICY,
         "backends": merged,
     }
     with open(results_path, "w", encoding="ascii") as output:

@@ -23,6 +23,8 @@ namespace fury
 		struct PSOKey
 		{
 			const MetalShaderModule *Module = nullptr;
+			const MTL::Function *VertexFunction = nullptr;
+			const MTL::Function *FragmentFunction = nullptr;
 			BlendMode Blend = BlendMode::REPLACE;
 			bool ColorWrite = true;
 			bool BlendEnabled[4] = { true, true, true, true };
@@ -38,6 +40,8 @@ namespace fury
 		struct PSOEntry
 		{
 			MTL::RenderPipelineState *PSO = nullptr;
+			MTL::Function *VertexFunction = nullptr;
+			MTL::Function *FragmentFunction = nullptr;
 			MetalBindingMaps Maps;
 		};
 
@@ -46,6 +50,7 @@ namespace fury
 		struct ComputePSOEntry
 		{
 			MTL::ComputePipelineState *PSO = nullptr;
+			MTL::Function *Function = nullptr;
 
 			std::unordered_map<std::string, int> Uniforms;
 		};
@@ -93,7 +98,7 @@ namespace fury
 
 		std::map<PSOKey, PSOEntry> m_PSOCache;
 
-		std::map<const MetalShaderModule *, ComputePSOEntry> m_ComputePSOCache;
+		std::map<const MTL::Function *, ComputePSOEntry> m_ComputePSOCache;
 
 		std::map<uint32_t, MTL::DepthStencilState *> m_DepthCache;
 
@@ -102,6 +107,9 @@ namespace fury
 		std::vector<RHIIndirectBatchRef> m_FrameIndirectBatches;
 
 		std::vector<std::shared_ptr<const void>> m_FrameRetainedResources;
+
+		using DynamicArgumentEntry = std::pair<NS::SharedPtr<MTL::Buffer>, std::vector<MetalTextureRef>>;
+		std::vector<DynamicArgumentEntry> m_FrameDynamicArguments;
 
 	public:
 
@@ -124,6 +132,26 @@ namespace fury
 		const RHITextureRef &GetFallbackTexture();
 
 		void SetClusteredLightingSupported(bool supported) override { m_Caps.SupportsClusteredLighting = supported; }
+
+		void SetVisibilityCapabilities(bool compute64, bool fragment64, bool primitiveID, bool compatibility32) override
+		{
+			m_Caps.SupportsBufferAtomicMinMax64Compute |= compute64;
+			m_Caps.SupportsBufferAtomicMinMax64Fragment |= fragment64;
+			m_Caps.SupportsFragmentPrimitiveID |= primitiveID;
+			m_Caps.SupportsVisibilityCompatibility32 |= compatibility32;
+			m_Caps.SupportsVisibilityPacked64 |= compute64 && fragment64;
+			if (compute64 || compatibility32)
+				m_Caps.MaxVisibilityPixels = m_Device->maxBufferLength() / 8u;
+		}
+
+		void ResetVisibilityCapabilities() override
+		{
+			m_Caps.SupportsBufferAtomicMinMax64Compute = false;
+			m_Caps.SupportsBufferAtomicMinMax64Fragment = false;
+			m_Caps.SupportsFragmentPrimitiveID = false;
+			m_Caps.SupportsVisibilityCompatibility32 = false;
+			m_Caps.SupportsVisibilityPacked64 = false;
+		}
 
 		RHITextureRef CreateTexture(const RHITextureDesc &desc) override;
 
@@ -207,6 +235,8 @@ namespace fury
 		MTL::ComputePipelineState *GetIndirectEncoderPSO() const { return m_IndirectEncoderPSO; }
 
 		void RetainIndirectBatch(const RHIIndirectBatchRef &batch);
+
+		void RetainDynamicArguments(MTL::Buffer *buffer, std::vector<MetalTextureRef> textures);
 
 		void EndEncoders();
 

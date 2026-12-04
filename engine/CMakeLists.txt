@@ -612,6 +612,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Uniform.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Vector4.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIBackend.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIVisibilityProbe.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLEnumMap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLCommandList.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLInputAssembler.cpp
@@ -1043,6 +1044,7 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
 		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
 		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
 		${LZ4_SRC} ${SHA1_SRC})
 	target_include_directories(asset_loader_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	target_link_libraries(asset_loader_tests PRIVATE Threads::Threads)
@@ -1064,6 +1066,7 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
 		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
 		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
 		${LZ4_SRC} ${SHA1_SRC})
 	target_include_directories(asset_backend_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	target_link_libraries(asset_backend_tests PRIVATE Threads::Threads)
@@ -1096,6 +1099,7 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
 		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
 		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
 		${LZ4_SRC} ${SHA1_SRC})
 	target_include_directories(asset_streaming_manager_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	target_link_libraries(asset_streaming_manager_tests PRIVATE Threads::Threads)
@@ -1110,8 +1114,23 @@ if(BUILD_TESTING)
 	add_executable(streamed_rhi_resource_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/StreamedRHIResourceTests.cpp
 		${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
-		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp)
+		${PROJECT_SOURCE_DIR}/Fury/AssetStreamingManager.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetStreamingConfig.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
 	target_include_directories(streamed_rhi_resource_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(streamed_rhi_resource_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(streamed_rhi_resource_tests PRIVATE tracy)
+	endif()
 	if(MSVC)
 		target_compile_definitions(streamed_rhi_resource_tests PRIVATE FURY_API_EXPORT)
 	endif()
@@ -1137,30 +1156,6 @@ if(BUILD_TESTING)
 		target_compile_definitions(mesh_stream_payload_tests PRIVATE FURY_API_EXPORT)
 	endif()
 	add_test(NAME mesh_stream_payload COMMAND mesh_stream_payload_tests)
-
-	add_executable(mesh_stream_store_tests
-		${PROJECT_SOURCE_DIR}/../tests/native/MeshStreamStoreTests.cpp
-		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
-		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayloadStore.cpp
-		${PROJECT_SOURCE_DIR}/Fury/DdcStore.cpp
-		${PROJECT_SOURCE_DIR}/Fury/HashUtil.cpp
-		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
-		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
-		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
-		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
-		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
-		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
-		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
-		${LZ4_SRC} ${SHA1_SRC})
-	target_include_directories(mesh_stream_store_tests PRIVATE ${PROJECT_SOURCE_DIR})
-	target_link_libraries(mesh_stream_store_tests PRIVATE Threads::Threads)
-	if(FURY_WITH_TRACY)
-		target_link_libraries(mesh_stream_store_tests PRIVATE tracy)
-	endif()
-	if(MSVC)
-		target_compile_definitions(mesh_stream_store_tests PRIVATE FURY_API_EXPORT)
-	endif()
-	add_test(NAME mesh_stream_store COMMAND mesh_stream_store_tests)
 
 	add_executable(cluster_lod_asset_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/ClusterLodAssetTests.cpp
@@ -1225,12 +1220,24 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/../tests/native/RHIIndirectTests.cpp)
 	target_include_directories(rhi_indirect_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME rhi_indirect_api COMMAND rhi_indirect_tests)
+	add_executable(rhi_visibility_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/RHIVisibilityTests.cpp)
+	target_include_directories(rhi_visibility_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	add_test(NAME rhi_visibility_api COMMAND rhi_visibility_tests)
+	add_executable(visibility_raster_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/VisibilityRasterTests.cpp)
+	target_include_directories(visibility_raster_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	add_test(NAME visibility_raster_api COMMAND visibility_raster_tests)
+	add_test(NAME vulkan_visibility_smoke COMMAND fury vulkan-visibility-smoke)
+	set_tests_properties(vulkan_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME vulkan_indirect_smoke COMMAND fury vulkan-indirect-smoke)
 	set_tests_properties(vulkan_indirect_smoke PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME vulkan_indirect_split_smoke COMMAND fury vulkan-indirect-smoke)
 	set_tests_properties(vulkan_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
 		ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
 	if(OS_MACOSX AND FURY_RHI_METAL)
+		add_test(NAME metal_visibility_smoke COMMAND fury metal-visibility-smoke)
+		set_tests_properties(metal_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 		add_test(NAME metal_indirect_smoke COMMAND fury metal-indirect-smoke)
 		set_tests_properties(metal_indirect_smoke PROPERTIES SKIP_RETURN_CODE 77)
 		add_test(NAME metal_indirect_split_smoke COMMAND fury metal-indirect-smoke)

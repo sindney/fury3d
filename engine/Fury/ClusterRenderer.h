@@ -26,6 +26,24 @@ namespace fury
 		std::uint32_t drawnTriangles = 0;
 		std::uint32_t selectionOverflow = 0;
 		std::uint32_t visibilityOverflow = 0;
+		bool visibilityRequested = false;
+		bool visibilityActive = false;
+		bool visibilityCompatibility32 = false;
+		std::uint32_t softwareTriangles = 0;
+		std::uint32_t hardwareTriangles = 0;
+		std::uint32_t softwareRecords = 0;
+		std::uint32_t hardwareRecords = 0;
+		std::uint32_t resolveBatches = 0;
+		std::uint32_t resolvePixels = 0;
+		std::uint32_t rasterCoverage = 0;
+		std::uint32_t hardwareCoverage = 0;
+		std::uint32_t softwareWorkgroups = 0;
+		std::uint32_t softwareSkips = 0;
+		std::uint32_t visibilityCapacityOverflow = 0;
+		std::uint32_t visibilityFallbacks = 0;
+		float visibilityRasterCpuMs = 0.0f;
+		float visibilityResolveCpuMs = 0.0f;
+		std::string visibilityFallbackReason;
 		std::string unavailableReason;
 	};
 

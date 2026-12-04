@@ -510,6 +510,55 @@ int main(int argc, char *argv[])
 		return rc;
 	}
 
+	// `fury vulkan-visibility-smoke`: packed or 32-bit compatibility check.
+	if (argc >= 2 && std::strcmp(argv[1], "vulkan-visibility-smoke") == 0) {
+		fury::RHI::SetCommandLineBackend("vulkan");
+		sf::Window window;
+		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
+				"Fury3d-vk-visibility-smoke", sf::Style::None)) {
+			std::cerr << "fury vulkan-visibility-smoke: window creation failed\n";
+			return 1;
+		}
+		window.setVerticalSyncEnabled(false);
+		(void)window.setActive();
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info.Window = &window;
+		info.Vsync = false;
+		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::VULKAN, info);
+		const int rc = device ? fury::RHI::ProbeVisibilitySmoke() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
+
+	// `fury metal-visibility-smoke`: native 64-bit atomic and resolve check.
+	if (argc >= 2 && std::strcmp(argv[1], "metal-visibility-smoke") == 0) {
+		fury::RHI::SetCommandLineBackend("metal");
+		sf::Window window;
+		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
+				"Fury3d-metal-visibility-smoke", sf::Style::None)) {
+			std::cerr << "fury metal-visibility-smoke: window creation failed\n";
+			return 1;
+		}
+		window.setVerticalSyncEnabled(false);
+		(void)window.setActive();
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info.Window = &window;
+		info.Vsync = false;
+		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::METAL, info);
+		const int rc = device ? fury::RHI::ProbeVisibilitySmoke() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
+
 	// `fury render-thread-smoke [N]`: standalone render-thread context-handoff
 	// check. Render thread clears+swaps N frames with a center-pixel readback
 	// assert per frame; main thread pumps events. No engine init.

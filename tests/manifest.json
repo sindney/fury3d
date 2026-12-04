@@ -205,6 +205,9 @@
    "lane": "headless",
    "script": "{tests}/lua/pak_scene_load.lua",
    "scene": "Projects/ocean/ocean_island.bin",
+   "args": [
+    "11"
+   ],
    "timeout": 180,
    "tags": [
     "pak",
@@ -219,6 +222,9 @@
    "lane": "headless",
    "script": "{tests}/lua/pak_scene_load.lua",
    "scene": "Projects/ocean/ocean_island.pak",
+   "args": [
+    "10"
+   ],
    "timeout": 180,
    "tags": [
     "pak",
@@ -1742,6 +1748,48 @@
     "soak"
    ],
    "notes": "120 frames of clustered toggles, scene reloads, viewport resizes, and depth changes on Vulkan.",
+   "requires": [
+    "{examples}/fury",
+    "{examples}/Projects/feature/feature.bin"
+   ]
+  },
+  {
+   "id": "render_visibility_soak_metal",
+   "lane": "render",
+   "command": [
+    "{examples}/fury",
+    "{tests}/lua/visibility_soak.lua",
+    "--rhi=metal"
+   ],
+   "display": true,
+   "timeout": 600,
+   "tags": [
+    "render",
+    "visibility",
+    "soak"
+   ],
+   "notes": "120 frames of visibility and cluster toggles, scene reloads, viewport resizes, and off-screen instances on Metal.",
+   "requires": [
+    "{examples}/fury",
+    "{examples}/Projects/feature/feature.bin"
+   ]
+  },
+  {
+   "id": "render_visibility_soak_vulkan",
+   "lane": "render",
+   "command": [
+    "{examples}/fury",
+    "{tests}/lua/visibility_soak.lua",
+    "--rhi=vulkan"
+   ],
+   "display": true,
+   "timeout": 600,
+   "tags": [
+    "render",
+    "visibility",
+    "soak"
+   ],
+   "notes": "120 frames of visibility and cluster toggles, scene reloads, viewport resizes, and off-screen instances on Vulkan.",
    "requires": [
     "{examples}/fury",
     "{examples}/Projects/feature/feature.bin"

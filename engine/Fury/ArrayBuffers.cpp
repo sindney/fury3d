@@ -53,6 +53,7 @@ namespace fury
 			desc.Name = Name;
 			desc.Type = m_BufferType;
 			desc.Usage = m_BufferUsage;
+			desc.UsageFlags = RHI_BUFFER_STORAGE;
 			desc.Size = sizeNew * sizeof(DataType);
 			desc.Stride = sizeof(DataType);
 			desc.Index32 = sizeof(DataType) == 4;

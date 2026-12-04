@@ -36,6 +36,8 @@ namespace fury
 		ar << Optional("clustered_lighting", m_ClusteredLighting);
 		ar << Optional("cluster_lod", m_ClusterLodEnabled);
 		ar << Optional("cluster_lod_error", m_ClusterLodScreenError);
+		ar << Optional("visibility_buffer", m_VisibilityBufferEnabled);
+		ar << Optional("visibility_software_threshold", m_VisibilitySoftwareThreshold);
 		ar << Optional("cascaded_shadow_map", m_CascadedShadowMap);
 		ar << Optional("vegetation_prez", m_VegetationPreZ);
 		ar << Optional("csm_map_size", m_CsmMapSize);
@@ -170,6 +172,11 @@ namespace fury
 	void RenderSettings::SetClusterLodScreenError(float value)
 	{
 		m_ClusterLodScreenError = std::max(value, 1e-4f);
+	}
+
+	void RenderSettings::SetVisibilitySoftwareThreshold(float value)
+	{
+		m_VisibilitySoftwareThreshold = std::max(value, 1.0f);
 	}
 
 	bool RenderSettings::IsCascadedShadowMap() const

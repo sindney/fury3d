@@ -88,4 +88,10 @@ Generate the representative gallery from `examples/`:
 
 The scene contains four streamed meshes, including 103-submesh Sponza content. The deterministic tour is `tests/lua/scenes/streaming_gallery.lua`; focused texture, mesh, instanced, island, immediate, and pak lanes are registered in `tests/manifest.json`.
 
+Native unit coverage runs under `ctest` like the other native suites:
+
+```sh
+ctest --test-dir build --output-on-failure -R "asset_loader|asset_backend|asset_streaming|streamed_rhi|texture_payload|mesh_stream"
+```
+
 Current limits: one asset worker, whole-mip and whole-LOD granularity, no sparse virtual texturing, no cluster-cut/page streaming, no runtime KTX2 transcoding, and no whole-file-supercompressed KTX2 level streaming. Visual popping is mitigated by fallback residency, priorities, hysteresis, and dwell rather than eliminated. Windows OpenGL 4.6 and Vulkan loose/pak gallery validation passed on 2026-12-03; `feature/visibility-buffer` Windows validation remains separate.
