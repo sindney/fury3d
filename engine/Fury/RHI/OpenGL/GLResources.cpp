@@ -217,6 +217,11 @@ namespace fury
 		glTexParameteri(m_Target, GL_TEXTURE_WRAP_T, wrap);
 		glTexParameteri(m_Target, GL_TEXTURE_WRAP_R, wrap);
 
+		int maxMip = sampler.MaxMipLevel >= 0 ? std::min(sampler.MaxMipLevel, std::max(0, m_Desc.MipLevels - 1)) : std::max(0, m_Desc.MipLevels - 1);
+		int baseMip = std::max(0, std::min(sampler.BaseMipLevel, maxMip));
+		glTexParameteri(m_Target, GL_TEXTURE_BASE_LEVEL, baseMip);
+		glTexParameteri(m_Target, GL_TEXTURE_MAX_LEVEL, maxMip);
+
 		float color[] = { sampler.BorderColor.r, sampler.BorderColor.g, sampler.BorderColor.b, sampler.BorderColor.a };
 		glTexParameterfv(m_Target, GL_TEXTURE_BORDER_COLOR, color);
 

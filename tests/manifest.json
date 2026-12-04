@@ -1887,6 +1887,74 @@
     "cache",
     "vegetation"
    ]
+  },
+  {
+   "id": "streaming_disabled",
+   "lane": "headless",
+   "script": "{tests}/lua/streaming_disabled.lua",
+   "scene": "Projects/feature/streaming_gallery.bin",
+   "timeout": 240,
+   "tags": ["streaming", "immediate", "scene"],
+   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+  },
+  {
+   "id": "streaming_texture",
+   "lane": "render",
+   "script": "{tests}/lua/scenes/streaming_texture_check.lua",
+   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-texture.png", "--screenshot-frame", "5"],
+   "display": true,
+   "timeout": 300,
+   "tags": ["streaming", "texture", "residency"]
+  },
+  {
+   "id": "streaming_mesh",
+   "lane": "render",
+   "script": "{tests}/lua/scenes/streaming_mesh_check.lua",
+   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-mesh.png", "--screenshot-frame", "5"],
+   "env": {"FURY_DDC": "{artifacts}/ddc-mesh"},
+   "display": true,
+   "timeout": 300,
+   "tags": ["streaming", "mesh", "lod"]
+  },
+  {
+   "id": "streaming_instanced",
+   "lane": "render",
+   "script": "{tests}/lua/scenes/streaming_instanced_check.lua",
+   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-instanced.png", "--screenshot-frame", "5"],
+   "env": {"FURY_DDC": "{artifacts}/ddc-instanced"},
+   "display": true,
+   "timeout": 300,
+   "tags": ["streaming", "mesh", "instancing", "lod"]
+  },
+  {
+   "id": "streaming_gallery",
+   "lane": "render",
+   "script": "{tests}/lua/scenes/streaming_gallery.lua",
+   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-gallery.png", "--screenshot-frame", "40"],
+   "display": true,
+   "timeout": 600,
+   "tags": ["streaming", "gallery", "eviction", "reload"],
+   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+  },
+  {
+   "id": "streaming_gallery_pak",
+   "lane": "render",
+   "command": ["bash", "{tests}/streaming_pak.sh", "{examples}/fury", "{examples}/furye-cli", "{artifacts}/streaming-pak", "{rhi}"],
+   "cwd": "{repo}",
+   "display": true,
+   "timeout": 900,
+   "tags": ["streaming", "gallery", "pak", "mstr"],
+   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+  },
+  {
+   "id": "streaming_island",
+   "lane": "render",
+   "script": "{tests}/lua/scenes/streaming_island.lua",
+   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-island.png", "--screenshot-frame", "5"],
+   "display": true,
+   "timeout": 600,
+   "tags": ["streaming", "instancing", "coalescing"],
+   "requires": ["{examples}/Projects/ocean/ocean_island.bin"]
   }
  ]
 }

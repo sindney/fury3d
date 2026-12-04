@@ -53,6 +53,7 @@ namespace fury
 	class OceanWaves;
 
 	class SkyAtmosphere;
+	struct StreamedRHIResourceGeneration;
 
 	// Everything pass code reads from the camera node.
 	struct PacketCamera
@@ -166,6 +167,8 @@ namespace fury
 		bool hierarchical = true;
 
 		unsigned int shadowLodTier = 0;
+
+		std::vector<int> residentLods;
 
 		BoxBounds aggregateAABB;
 
@@ -453,6 +456,9 @@ namespace fury
 		// Replayed before guiFrame so editor chrome stays on top.
 		std::shared_ptr<void> uiFrame;
 
+		std::vector<std::shared_ptr<const void>> streamedResources;
+		std::unordered_map<std::string, std::shared_ptr<const StreamedRHIResourceGeneration>> streamedTextures;
+
 		// Render-side intra-frame state: shadow results per light index,
 		// filled by the light pass, read by transparent/ocean/particles.
 		struct ShadowResult
@@ -477,11 +483,9 @@ namespace fury
 	PacketCamera BuildPacketCamera(const std::shared_ptr<SceneNode> &camNode);
 
 	// Shadow-pass LOD policy: billboard-terminated chains (kraut trees)
-	// demote to the deepest non-billboard tier -- their LOD 0 is the
-	// expensive full-detail mesh and the deep tier shadows fine.
-	// Plain LOD chains (terrain, meshopt props) keep LOD 0: their
-	// coarse tiers deviate from the rendered surface by meters, which
-	// reads as self-shadow blotches on open slopes.
+	// prefer the deepest non-billboard tier. Plain LOD chains prefer LOD 0:
+	// coarse tiers can deviate from the rendered surface by meters. Streamed
+	// chains use the best resident fallback when the preferred tier is absent.
 	FURY_API std::shared_ptr<Mesh> PickShadowLodMesh(const std::shared_ptr<Mesh> &base);
 
 	// Per-instance frustum culling + LOD bucketing over packet data. Runs on

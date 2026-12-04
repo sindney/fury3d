@@ -2,9 +2,14 @@
 #define _FURY_ASSET_LOADER_H_
 
 #include <condition_variable>
+#include <array>
+#include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -14,75 +19,162 @@
 
 namespace fury
 {
-	// Async asset byte reads. Worker threads perform backend reads (pak or
-	// disk + LZ4 decompress); completions are delivered on the main thread
-	// via Pump(). Prefetch submissions fill a take-out cache that
-	// AssetBackend::ReadAssetBytes consults first, so a scene load can
-	// queue every texture up front, Flush, and have each subsequent sync
-	// load consume warm bytes - parallel IO without changing load
-	// semantics. Workers never touch GL.
+	class AssetBackendSession;
+	struct TexturePayload;
+	struct MeshStreamLodData;
+
+	enum class AssetPayloadKind : uint8_t
+	{
+		Bytes,
+		DecodedTexture,
+		MeshLod
+	};
+
 	class FURY_API AssetLoader final
 	{
 	public:
 
 		using DoneCallback = std::function<void(const std::string& path, bool ok)>;
+		using SessionFactory = std::function<std::unique_ptr<AssetBackendSession>()>;
+
+		static constexpr uint64_t WholeAsset = std::numeric_limits<uint64_t>::max();
+
+		struct ReadRequest
+		{
+			ReadRequest() = default;
+			ReadRequest(ReadRequest&&) = default;
+			ReadRequest& operator=(ReadRequest&&) = default;
+			ReadRequest(const ReadRequest&) = delete;
+			ReadRequest& operator=(const ReadRequest&) = delete;
+
+			std::string path;
+			uint64_t offset = 0;
+			uint64_t size = WholeAsset;
+			uint64_t key = 0;
+			uint64_t generation = 0;
+			uint64_t detail = 0;
+			uint64_t estimatedBytes = 0;
+			int priority = 0;
+			bool packed = false;
+			bool cacheResult = false;
+			bool cancelRequested = false;
+			AssetPayloadKind payloadKind = AssetPayloadKind::Bytes;
+			bool srgb = false;
+			bool generateMips = true;
+			uint64_t uncompressedSize = 0;
+			uint32_t codec = 0;
+			uint32_t vertexLayout = 0;
+			uint32_t vertexCount = 0;
+			uint32_t indexCount = 0;
+			std::array<unsigned char, 20> integrity = {};
+			uint64_t sequence = 0;
+			DoneCallback callback;
+		};
+
+		struct ReadResult
+		{
+			ReadResult() = default;
+			ReadResult(ReadResult&&) = default;
+			ReadResult& operator=(ReadResult&&) = default;
+			ReadResult(const ReadResult&) = delete;
+			ReadResult& operator=(const ReadResult&) = delete;
+
+			ReadRequest request;
+			std::vector<unsigned char> bytes;
+			std::shared_ptr<const TexturePayload> texturePayload;
+			std::shared_ptr<const MeshStreamLodData> meshPayload;
+			uint64_t stagingBytes = 0;
+			std::string error;
+			bool cancelled = false;
+
+			bool Succeeded() const { return !cancelled && error.empty(); }
+		};
+
+		struct Limits
+		{
+			size_t maxRequests = 256;
+			uint64_t maxPendingBytes = 256ull * 1024 * 1024;
+			uint64_t maxCacheBytes = 256ull * 1024 * 1024;
+		};
+
+		struct Stats
+		{
+			size_t queuedRequests = 0;
+			size_t activeRequests = 0;
+			size_t completedRequests = 0;
+			size_t pendingRequests = 0;
+			uint64_t pendingBytes = 0;
+			uint64_t cachedBytes = 0;
+			uint64_t duplicateRequests = 0;
+			uint64_t cancelledRequests = 0;
+			uint64_t rejectedRequests = 0;
+		};
+
+		AssetLoader();
+		explicit AssetLoader(SessionFactory sessionFactory);
 
 		static AssetLoader& Get();
 
-		// Defensive join at static teardown: Lua os.exit() runs static
-		// destructors without unwinding Cli::Run, so a still-joinable
-		// worker would otherwise std::terminate.
 		~AssetLoader() { Shutdown(); }
 
 		void Initialize(int workers = 1);
+		void Initialize(const Limits& limits);
 		void Shutdown();
 		bool IsUp() const;
 
-		// Async read; cb(path, ok) runs on the main thread during Pump.
-		// Bytes land in the take-cache regardless (same as Prefetch).
 		void Submit(const std::string& resolvedPath, int priority, DoneCallback cb);
-
-		// Queue a background read; bytes land in the take-cache.
 		void Prefetch(const std::string& resolvedPath, int priority = 0);
 
-		// Move out prefetched bytes; false when not (yet) completed.
+		bool SubmitRead(ReadRequest request);
+		void Cancel(uint64_t key, uint64_t generation);
+		void CancelGeneration(uint64_t generation);
+
+		size_t TakeResults(std::vector<ReadResult>& out,
+			size_t maxCount = std::numeric_limits<size_t>::max(),
+			uint64_t maxBytes = std::numeric_limits<uint64_t>::max());
+
 		bool TakePrefetched(const std::string& resolvedPath, std::vector<unsigned char>& out);
 
-		// Run due completion callbacks. Main thread, once per frame.
 		void Pump();
-
-		// Block the calling thread until queue + inflight drain, then Pump.
 		void Flush();
 
 		size_t PendingCount();
+		Stats GetStats();
 
 	private:
 
-		struct Request
+		struct CacheEntry
 		{
-			std::string path;
-			int priority = 0;
-			DoneCallback cb; // empty for pure prefetch
+			std::vector<unsigned char> bytes;
+			uint64_t sequence = 0;
 		};
 
 		void WorkerMain();
+		bool Matches(const ReadRequest& a, const ReadRequest& b) const;
+		void CancelMatching(uint64_t key, uint64_t generation, bool matchKey);
+		void StoreCached(ReadRequest& request, std::vector<unsigned char>& bytes);
 
-		std::mutex m_QueueMutex;
+		SessionFactory m_SessionFactory;
+		Limits m_Limits;
+
+		mutable std::mutex m_Mutex;
 		std::condition_variable m_QueueCv;
-		std::deque<Request> m_Queue;
-
-		std::mutex m_DoneMutex;
-		std::vector<std::pair<Request, bool>> m_Done;
+		std::condition_variable m_StateCv;
+		std::deque<ReadRequest> m_Queue;
+		std::optional<ReadRequest> m_Active;
+		std::deque<ReadResult> m_Completed;
+		uint64_t m_PendingBytes = 0;
+		uint64_t m_NextSequence = 1;
+		uint64_t m_DuplicateRequests = 0;
+		uint64_t m_CancelledRequests = 0;
+		uint64_t m_RejectedRequests = 0;
+		bool m_Stop = false;
 
 		std::mutex m_CacheMutex;
-		std::unordered_map<std::string, std::vector<unsigned char>> m_Cache;
+		std::unordered_map<std::string, CacheEntry> m_Cache;
+		uint64_t m_CacheBytes = 0;
 
-		std::mutex m_InflightMutex;
-		std::condition_variable m_InflightCv;
-		size_t m_Inflight = 0;
-
-		std::vector<std::thread> m_Workers;
-		bool m_Stop = false;
+		std::thread m_Worker;
 	};
 }
 

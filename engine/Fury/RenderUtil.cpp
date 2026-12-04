@@ -474,7 +474,7 @@ namespace fury
 		cmd->SetMeshGeometry(desc);
 		cmd->SetIndexBuffer(mesh->Indices.GetRHIBuffer());
 		cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
-		cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		m_DrawCall++;
 	}
@@ -772,7 +772,7 @@ namespace fury
 			bindMesh();
 			cmd->SetIndexBuffer(mesh->Indices.GetRHIBuffer());
 			cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
-			cmd->DrawIndexed(static_cast<unsigned int>(mesh->Indices.Data.size()));
+			cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 		}
 		else
 		{
@@ -786,7 +786,7 @@ namespace fury
 				shader->BindSubMesh(mesh, i);
 				cmd->SetIndexBuffer(sm->Indices.GetRHIBuffer());
 				cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
-				cmd->DrawIndexed(static_cast<unsigned int>(sm->Indices.Data.size()));
+				cmd->DrawIndexed(static_cast<unsigned int>(sm->GetIndexCount()), sm->GetFirstIndex());
 			}
 		}
 		return radius;

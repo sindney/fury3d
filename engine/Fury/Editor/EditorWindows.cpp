@@ -3,6 +3,7 @@
 #include <map>
 
 #include "Fury/BufferManager.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/AnimationClip.h"
 #include "Fury/Editor/EditorParticleWindow.h"
 #include "Fury/ParticleRenderer.h"
@@ -700,6 +701,59 @@ void RenderProfilerPerfTab() {
 	ImGui::Separator();
 	ImGui::Text("CPU Mem: %u mb", BufferManager::Instance()->GetMemoryInMegaByte(false));
 	ImGui::Text("GPU Mem: %u mb", BufferManager::Instance()->GetMemoryInMegaByte(true));
+	if (auto streaming = AssetStreamingRuntime::Manager())
+	{
+		ImGui::Separator();
+		ImGui::Text("Streaming");
+		bool paused = streaming->Paused();
+		if (ImGui::Checkbox("Paused", &paused))
+			paused ? streaming->Pause() : streaming->Resume();
+		ImGui::SameLine();
+		bool fullDetail = streaming->FullDetailForced();
+		if (ImGui::Checkbox("Force full detail", &fullDetail))
+			streaming->ForceFullDetail(fullDetail);
+		ImGui::SameLine();
+		if (ImGui::Button("Flush"))
+			AssetStreamingRuntime::Flush();
+		for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh })
+		{
+			const bool texture = kind == AssetStreamKind::Texture;
+			AssetStreamPoolStats stats = streaming->PoolStats(kind);
+			ImGui::Text("%s: resident %.2f MiB, base %.2f MiB, reserved %.2f MiB, peak %.2f MiB",
+				texture ? "Texture" : "Mesh", stats.residentBytes / 1048576.0, stats.baseBytes / 1048576.0,
+				stats.reservedBytes / 1048576.0, stats.peakBytes / 1048576.0);
+			ImGui::Text("Budget %.0f MiB, reads %zu, uploads %zu, retirements %zu%s",
+				stats.configuredBytes / 1048576.0, stats.queuedReads, stats.queuedUploads,
+				stats.deferredReleases, stats.overBudget ? " (over budget)" : "");
+		}
+		AssetStreamCounters counters = streaming->Counters();
+		ImGui::Text("Promotions %llu, evictions %llu, failures %llu, stale %llu",
+			(unsigned long long)counters.promotions, (unsigned long long)counters.evictions,
+			(unsigned long long)counters.failures, (unsigned long long)counters.staleResults);
+		if (ImGui::CollapsingHeader("Streaming assets") && Scene::Active)
+		{
+			auto manager = Scene::Active->GetEntityManager();
+			size_t shown = 0;
+			manager->ForEach<Texture>([&](const Texture::Ptr& texture)
+			{
+				if (!texture->IsStreamed()) return true;
+				AssetResidency residency = streaming->Residency(texture->GetStreamRegistration().key);
+				ImGui::Text("%s: desired %u, resident %u, pending %d, failures %llu, state %d",
+					texture->GetFilePath().c_str(), residency.desiredLevel, residency.residentFinest,
+					residency.pending ? 1 : 0, (unsigned long long)residency.failures, (int)residency.state);
+				return ++shown < 32;
+			});
+			manager->ForEach<Mesh>([&](const Mesh::Ptr& mesh)
+			{
+				if (!mesh->IsStreamed()) return true;
+				AssetResidency residency = streaming->Residency(mesh->GetStreamRegistration().key);
+				ImGui::Text("%s: desired %u, resident %u, pending %d, failures %llu, state %d",
+					mesh->GetName().c_str(), residency.desiredLevel, residency.residentFinest,
+					residency.pending ? 1 : 0, (unsigned long long)residency.failures, (int)residency.state);
+				return ++shown < 64;
+			});
+		}
+	}
 
 	ImGui::Separator();
 	ImGui::Text("DrawCall: %u", RenderUtil::Instance()->GetDrawCall());

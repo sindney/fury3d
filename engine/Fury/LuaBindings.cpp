@@ -9,6 +9,8 @@
 #include "Fury/AnimationState.h"
 #include "Fury/AnimationUtil.h"
 #include "Fury/Archive.h"
+#include "Fury/AssetBackend.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
 #include "Fury/Color.h"
 #include "Fury/Component.h"
@@ -97,6 +99,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <set>
+#include <sstream>
 #include <vector>
 
 namespace fury
@@ -372,6 +375,10 @@ namespace fury
 				// scene with a different working dir) before saving.
 				"GetTexture", [](Scene &s, const std::string &name) -> Texture::Ptr {
 					if (auto em = s.GetEntityManager()) return em->Get<Texture>(name);
+					return nullptr;
+				},
+				"GetMesh", [](Scene &s, const std::string &name) -> Mesh::Ptr {
+					if (auto em = s.GetEntityManager()) return em->Get<Mesh>(name);
 					return nullptr;
 				},
 				// Name lookup for OceanWaves assets - the asset-flow test
@@ -977,6 +984,10 @@ namespace fury
 				"SetMaterial",     &MeshRender::SetMaterial,
 				"GetRenderable",   &MeshRender::GetRenderable,
 				"GetActiveLod",    &MeshRender::GetActiveLod,
+				"GetDesiredLod",   &MeshRender::GetDesiredLod,
+				"GetLastCoverage", &MeshRender::GetLastCoverage,
+				"GetActiveMesh",   &MeshRender::GetActiveMesh,
+				"UpdateActiveLod", &MeshRender::UpdateActiveLod,
 				"GetCastShadows",  &MeshRender::GetCastShadows,
 				"SetCastShadows",  &MeshRender::SetCastShadows);
 
@@ -1005,6 +1016,10 @@ namespace fury
 				"ClearInstances",  &InstancedMeshRender::ClearInstances,
 				// Debug/validation readback of the per-frame HISM buckets.
 				"GetBatchCount", [](InstancedMeshRender &r) { return (unsigned int)r.GetBatches().size(); },
+				"BuildVisibleBatches", [](InstancedMeshRender &r, const std::shared_ptr<SceneNode> &cameraNode) {
+					auto camera = cameraNode ? cameraNode->GetComponent<Camera>() : nullptr;
+					if (camera) r.BuildVisibleBatches(camera->GetFrustum(), cameraNode);
+				},
 				"GetBatchInfo", [](InstancedMeshRender &r, unsigned int i) -> sol::optional<std::tuple<unsigned int, bool, unsigned int>> {
 					const auto &batches = r.GetBatches();
 					if (i >= batches.size()) return sol::nullopt;
@@ -2632,6 +2647,145 @@ namespace fury
 					t[i++] = name;
 				return t;
 			};
+
+			sol::table backend_tbl = lua.create_named_table("AssetBackend");
+			backend_tbl["MountPak"] = [](const std::string& path) {
+				std::string error;
+				bool mounted = AssetBackend::MountPak(path, error);
+				return std::make_tuple(mounted, error);
+			};
+			backend_tbl["MountedBootEntry"] = [] { return AssetBackend::MountedBootEntry(); };
+
+			sol::table streaming_tbl = lua.create_named_table("Streaming");
+			streaming_tbl["GetConfig"] = [](sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager) return sol::nil;
+				const AssetStreamingConfig& config = manager->Configuration();
+				sol::state_view lua(s);
+				sol::table out = lua.create_table();
+				out["enabled"] = AssetStreamingRuntime::Enabled();
+				out["separate_pools"] = config.separate_pools;
+				out["pool_mib"] = config.pool_mib;
+				out["texture_pool_mib"] = config.texture_pool_mib;
+				out["mesh_pool_mib"] = config.mesh_pool_mib;
+				out["base_texture_size"] = config.base_texture_size;
+				out["queue_requests"] = config.queue_requests;
+				out["queue_mib"] = config.queue_mib;
+				out["completion_requests"] = config.completion_requests;
+				out["completion_mib"] = config.completion_mib;
+				out["upload_requests"] = config.upload_requests;
+				out["upload_mib"] = config.upload_mib;
+				out["promote_threshold"] = config.promote_threshold;
+				out["evict_threshold"] = config.evict_threshold;
+				out["dwell_seconds"] = config.dwell_seconds;
+				out["hidden_grace_seconds"] = config.hidden_grace_seconds;
+				out["paused"] = manager->Paused();
+				out["force_full_detail"] = manager->FullDetailForced();
+				return out;
+			};
+			streaming_tbl["Pause"] = [] { if (auto manager = AssetStreamingRuntime::Manager()) manager->Pause(); };
+			streaming_tbl["Resume"] = [] { if (auto manager = AssetStreamingRuntime::Manager()) manager->Resume(); };
+			streaming_tbl["ForceFullDetail"] = [](bool enabled) {
+				if (auto manager = AssetStreamingRuntime::Manager()) manager->ForceFullDetail(enabled);
+			};
+			streaming_tbl["ResizePools"] = [](bool separate, uint64_t sharedMiB, uint64_t textureMiB, uint64_t meshMiB) {
+				if (auto manager = AssetStreamingRuntime::Manager())
+				{
+					manager->Pump(Engine::GetTime());
+					manager->ResizePools(separate, sharedMiB, textureMiB, meshMiB);
+				}
+			};
+			streaming_tbl["Flush"] = [](sol::optional<bool> fullDetail) { AssetStreamingRuntime::Flush(fullDetail.value_or(false)); };
+			streaming_tbl["Pump"] = [] { AssetStreamingRuntime::Pump(Engine::GetTime()); };
+			streaming_tbl["IsIdle"] = [] {
+				auto manager = AssetStreamingRuntime::Manager();
+				return manager && manager->IsIdle();
+			};
+			streaming_tbl["GetPoolStats"] = [](const std::string& kind, sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager || (kind != "texture" && kind != "mesh")) return sol::nil;
+				AssetStreamPoolStats stats = manager->PoolStats(kind == "texture" ? AssetStreamKind::Texture : AssetStreamKind::Mesh);
+				sol::state_view lua(s);
+				sol::table out = lua.create_table();
+				out["configured_bytes"] = stats.configuredBytes;
+				out["resident_bytes"] = stats.residentBytes;
+				out["resident_cpu_bytes"] = stats.residentCpuBytes;
+				out["resident_rhi_bytes"] = stats.residentRhiBytes;
+				out["base_bytes"] = stats.baseBytes;
+				out["reserved_bytes"] = stats.reservedBytes;
+				out["peak_bytes"] = stats.peakBytes;
+				out["queued_read_bytes"] = stats.queuedReadBytes;
+				out["queued_upload_bytes"] = stats.queuedUploadBytes;
+				out["queued_reads"] = stats.queuedReads;
+				out["queued_uploads"] = stats.queuedUploads;
+				out["deferred_releases"] = stats.deferredReleases;
+				out["over_budget"] = stats.overBudget;
+				return out;
+			};
+			streaming_tbl["GetCounters"] = [](sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager) return sol::nil;
+				AssetStreamCounters counters = manager->Counters();
+				sol::state_view lua(s);
+				sol::table out = lua.create_table();
+				out["requests"] = counters.requests;
+				out["completions"] = counters.completions;
+				out["promotions"] = counters.promotions;
+				out["evictions"] = counters.evictions;
+				out["cancellations"] = counters.cancellations;
+				out["failures"] = counters.failures;
+				out["upload_failures"] = counters.uploadFailures;
+				out["stale_results"] = counters.staleResults;
+				out["deferred_releases"] = counters.deferredReleases;
+				return out;
+			};
+			auto residencyTable = [](sol::this_state s, const AssetResidency& residency) {
+				sol::state_view lua(s);
+				sol::table out = lua.create_table();
+				out["state"] = static_cast<int>(residency.state);
+				out["desired_level"] = residency.desiredLevel;
+				out["resident_finest"] = residency.residentFinest;
+				out["generation"] = residency.generation;
+				out["last_visible_frame"] = residency.lastVisibleFrame;
+				out["committed_cpu_bytes"] = residency.committedCpuBytes;
+				out["committed_rhi_bytes"] = residency.committedRhiBytes;
+				out["failures"] = residency.failures;
+				out["demand"] = residency.demand;
+				out["base_ready"] = residency.baseReady;
+				out["pending"] = residency.pending;
+				out["last_error"] = residency.lastError;
+				sol::table levels = lua.create_table();
+				for (size_t i = 0; i < residency.residentLevels.size(); ++i) levels[i] = residency.residentLevels[i];
+				out["resident_levels"] = levels;
+				return out;
+			};
+			streaming_tbl["GetTextureResidency"] = [residencyTable](const Texture::Ptr& texture, sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager || !texture || !texture->IsStreamed()) return sol::nil;
+				sol::table out = residencyTable(s, manager->Residency(texture->GetStreamRegistration().key));
+				out["source_width"] = texture->GetWidth();
+				out["source_height"] = texture->GetHeight();
+				if (auto rhi = texture->GetRHITexture())
+				{
+					const RHITextureDesc& desc = rhi->GetDesc();
+					out["rhi_width"] = desc.Width;
+					out["rhi_height"] = desc.Height;
+					out["rhi_mip_levels"] = desc.MipLevels;
+					out["sampler_base_mip"] = desc.Sampler.BaseMipLevel;
+					out["sampler_max_mip"] = desc.Sampler.MaxMipLevel;
+				}
+				return sol::make_object(sol::state_view(s), out);
+			};
+			streaming_tbl["GetMeshResidency"] = [residencyTable](const Mesh::Ptr& mesh, sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager || !mesh || !mesh->IsStreamed()) return sol::nil;
+				return sol::make_object(sol::state_view(s), residencyTable(s, manager->Residency(mesh->GetStreamRegistration().key)));
+			};
+			streaming_tbl["GetResidency"] = [residencyTable](const std::string& key, sol::this_state s) -> sol::object {
+				auto manager = AssetStreamingRuntime::Manager();
+				if (!manager) return sol::nil;
+				return sol::make_object(sol::state_view(s), residencyTable(s, manager->Residency(key)));
+			};
 			engine_tbl["run"] = [lua](sol::table cb_table, sol::optional<sol::table> opt_table) {
 				sf::Window* window = lua["__window"].get<sf::Window*>();
 				if (!window)
@@ -2646,6 +2800,11 @@ namespace fury
 				cb.OnShutdown     = WrapVoid(cb_table["on_shutdown"]);
 
 				EngineOptions opts;
+				if (s_launcher_options)
+				{
+					opts.streaming = s_launcher_options->streaming;
+					opts.streaming_cli_overrides = s_launcher_options->streaming_overrides;
+				}
 				if (opt_table)
 				{
 					sol::table o = *opt_table;
@@ -2677,6 +2836,33 @@ namespace fury
 					sol::object rhi = o["rhi"];
 					if (rhi.valid() && rhi.get_type() == sol::type::string)
 						opts.rhi = rhi.as<std::string>();
+					size_t streamingOptionCount = 0;
+					const char* const* streamingOptions = AssetStreamingOptionNames(streamingOptionCount);
+					for (size_t i = 0; i < streamingOptionCount; ++i)
+					{
+						const char* name = streamingOptions[i];
+						if (opts.streaming_cli_overrides.find(name) != opts.streaming_cli_overrides.end())
+							continue;
+						sol::object value = o[name];
+						if (!value.valid())
+							continue;
+						std::string text;
+						if (value.get_type() == sol::type::boolean)
+							text = value.as<bool>() ? "1" : "0";
+						else if (value.get_type() == sol::type::number)
+						{
+							std::ostringstream stream;
+							stream << value.as<double>();
+							text = stream.str();
+						}
+						else if (value.get_type() == sol::type::string)
+							text = value.as<std::string>();
+						else
+							continue;
+						std::string error;
+						if (!SetAssetStreamingOption(opts.streaming, name, text, error))
+							FURYE << "Engine.run: " << error;
+					}
 				}
 
 				// Layer launcher-supplied options over the script's. Launcher
@@ -2953,10 +3139,21 @@ namespace fury
 				sol::no_constructor,
 				"Create", &SubMesh::Create);
 			lua["SubMesh"]["SetIndices"] = [](SubMesh &submesh, sol::table t) {
-				submesh.Indices.Data.clear();
-				submesh.Indices.Data.reserve(t.size());
+				SubMesh* target = &submesh;
+				if (auto owner = submesh.GetOwner())
+				{
+					unsigned int index = owner->GetSubMeshCount();
+					for (unsigned int i = 0; i < owner->GetSubMeshCount(); ++i)
+						if (owner->GetSubMeshAt(i).get() == &submesh)
+							index = i;
+					if (!AssetStreamingRuntime::MaterializeMesh(owner)) return;
+					if (index < owner->GetSubMeshCount())
+						target = owner->GetSubMeshAt(index).get();
+				}
+				target->Indices.Data.clear();
+				target->Indices.Data.reserve(t.size());
 				for (std::size_t i = 1; i <= t.size(); ++i)
-					submesh.Indices.Data.push_back(t.get<unsigned int>(i));
+					target->Indices.Data.push_back(t.get<unsigned int>(i));
 			};
 
 			lua.new_usertype<Mesh>("Mesh",
@@ -2968,6 +3165,10 @@ namespace fury
 				"SetName", [](Mesh &m, const std::string &name) { m.SetName(name); },
 				"GetAABB", &Mesh::GetAABB,
 				"IsSkinnedMesh", &Mesh::IsSkinnedMesh,
+				"IsStreamed", &Mesh::IsStreamed,
+				"IsStreamPinned", &Mesh::IsStreamPinned,
+				"IsStreamResident", &Mesh::IsStreamResident,
+				"GetStreamDetail", &Mesh::GetStreamDetail,
 				"GetJointCount", &Mesh::GetJointCount,
 				"GetJointAt", &Mesh::GetJointAt,
 				"CalculateAABB", sol::overload(
@@ -2990,7 +3191,8 @@ namespace fury
 			// Flat-table round-trip helpers. Done outside the usertype literal
 			// because the getters need access to the `lua` state_view to build
 			// the result table. The setters accept the same flat shape.
-			lua["Mesh"]["GetPositions"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetPositions"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.Positions.Data;
@@ -2999,6 +3201,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetPositions"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.Positions.Data.clear();
 				m.Positions.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3007,7 +3210,8 @@ namespace fury
 				m.Positions.SetDirty();
 				m.SetDirty();  // mesh-level (Buffer base): BindMesh gates UpdateBuffer on this
 			};
-			lua["Mesh"]["GetNormals"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetNormals"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.Normals.Data;
@@ -3016,6 +3220,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetNormals"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.Normals.Data.clear();
 				m.Normals.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3024,7 +3229,8 @@ namespace fury
 				m.Normals.SetDirty();
 				m.SetDirty();  // mesh-level (Buffer base): BindMesh gates UpdateBuffer on this
 			};
-			lua["Mesh"]["GetUVs"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetUVs"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.UVs.Data;
@@ -3033,6 +3239,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetUVs"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.UVs.Data.clear();
 				m.UVs.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3041,7 +3248,8 @@ namespace fury
 				m.UVs.SetDirty();
 				m.SetDirty();  // mesh-level (Buffer base): BindMesh gates UpdateBuffer on this
 			};
-			lua["Mesh"]["GetTangents"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetTangents"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.Tangents.Data;
@@ -3051,7 +3259,8 @@ namespace fury
 			};
 			// Vertex colors (wind weights on kraut trees) -- same flat
 			// vec4-float table shape as the other channels.
-			lua["Mesh"]["GetColors"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetColors"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.Colors.Data;
@@ -3059,10 +3268,12 @@ namespace fury
 					t[i + 1] = data[i];
 				return t;
 			};
-			lua["Mesh"]["GetColorCount"] = [](const Mesh &m) {
+			lua["Mesh"]["GetColorCount"] = [](Mesh &m) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return size_t(0);
 				return m.Colors.Data.size() / 4;
 			};
 			lua["Mesh"]["SetTangents"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.Tangents.Data.clear();
 				m.Tangents.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3080,6 +3291,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetBoneIds"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.IDs.Data.clear();
 				m.IDs.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3097,6 +3309,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetBoneWeights"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.Weights.Data.clear();
 				m.Weights.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3105,7 +3318,8 @@ namespace fury
 				m.Weights.SetDirty();
 				m.SetDirty();  // mesh-level (Buffer base): BindMesh gates UpdateBuffer on this
 			};
-			lua["Mesh"]["GetIndices"] = [](const Mesh &m, sol::this_state s) -> sol::table {
+			lua["Mesh"]["GetIndices"] = [](Mesh &m, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				const auto &data = m.Indices.Data;
@@ -3114,6 +3328,7 @@ namespace fury
 				return t;
 			};
 			lua["Mesh"]["SetIndices"] = [](Mesh &m, sol::table t) {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return;
 				m.Indices.Data.clear();
 				m.Indices.Data.reserve(t.size());
 				for (size_t i = 1; i <= t.size(); ++i)
@@ -3123,6 +3338,7 @@ namespace fury
 				m.SetDirty();  // mesh-level (Buffer base): BindMesh gates UpdateBuffer on this
 			};
 			lua["Mesh"]["GetSubmeshIndices"] = [](Mesh &m, unsigned int i, sol::this_state s) -> sol::table {
+				if (!AssetStreamingRuntime::MaterializeMesh(m.shared_from_this())) return sol::table();
 				sol::state_view lua(s);
 				sol::table t = lua.create_table();
 				auto sub = m.GetSubMeshAt(i);
@@ -3163,6 +3379,12 @@ namespace fury
 				sol::base_classes, sol::bases<Entity, Serializable>(),
 				"GetName", &Texture::GetName,
 				"GetFilePath", &Texture::GetFilePath,
+				"GetWidth", &Texture::GetWidth,
+				"GetHeight", &Texture::GetHeight,
+				"IsContentValid", &Texture::IsContentValid,
+				"IsStreamed", &Texture::IsStreamed,
+				"IsResident", &Texture::IsResident,
+				"GetStreamResidentLevel", &Texture::GetStreamResidentLevel,
 				"SetFilePathAndSRGB", &Texture::SetFilePathAndSRGB);
 
 			// --- Material ----------------------------------------------------

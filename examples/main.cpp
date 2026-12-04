@@ -26,6 +26,7 @@
 
 #include <SFML/Window.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cctype>
@@ -301,6 +302,27 @@ namespace
 				// load (whole-scene bounds) — keeps headless screenshots
 				// consistently framed regardless of scene scale.
 				out_options.auto_focus = true;
+				continue;
+			}
+			if (std::strncmp(a, "--streaming", 11) == 0)
+			{
+				const char* body = a + 2;
+				const char* equals = std::strchr(body, '=');
+				std::string name = equals ? std::string(body, equals - body) : std::string(body);
+				const char* value = equals ? equals + 1 : (i + 1 < argc ? argv[++i] : nullptr);
+				if (value == nullptr)
+				{
+					std::cerr << "fury: --" << name << " requires a value\n";
+					return false;
+				}
+				std::replace(name.begin(), name.end(), '-', '_');
+				std::string error;
+				if (!fury::SetAssetStreamingOption(out_options.streaming, name, value, error))
+				{
+					std::cerr << "fury: " << error << "\n";
+					return false;
+				}
+				out_options.streaming_overrides.insert(name);
 				continue;
 			}
 			if (std::strcmp(a, "--render-thread") == 0

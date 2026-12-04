@@ -48,7 +48,10 @@ namespace fury
 			sci.addressModeU = VulkanEnumMap::SamplerWrap(sampler.Wrap);
 			sci.addressModeV = VulkanEnumMap::SamplerWrap(sampler.Wrap);
 			sci.addressModeW = VulkanEnumMap::SamplerWrap(sampler.Wrap);
-			sci.maxLod = mipCount > 1 ? static_cast<float>(mipCount - 1) : 0.0f;
+			sci.maxLod = sampler.MaxMipLevel >= 0
+			? static_cast<float>(std::min(sampler.MaxMipLevel, std::max(0, (int)mipCount - 1)))
+			: (mipCount > 1 ? static_cast<float>(mipCount - 1) : 0.0f);
+		sci.minLod = static_cast<float>(std::max(0, std::min(sampler.BaseMipLevel, (int)sci.maxLod)));
 			sci.borderColor = BorderColor(sampler.BorderColor);
 			if (sampler.ShadowCompare)
 			{

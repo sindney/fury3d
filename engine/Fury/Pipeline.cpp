@@ -641,8 +641,8 @@ namespace fury
 				if (wind)
 					BindShadowWindUniforms(shader, engineTime, windParams);
 				if (cmd)
-					cmd->DrawIndexed(static_cast<unsigned int>(casterMesh->Indices.Data.size()));
-				RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(casterMesh->Indices.Data.size()));
+					cmd->DrawIndexed(casterMesh->GetIndexCount());
+				RenderUtil::Instance()->IncreaseTriangleCount(casterMesh->GetIndexCount());
 				return 1;
 			}
 
@@ -673,8 +673,8 @@ namespace fury
 				shader->BindSubMesh(casterMesh, sm);
 				auto subMesh = casterMesh->GetSubMeshAt(sm);
 				if (cmd)
-					cmd->DrawIndexed(static_cast<unsigned int>(subMesh->Indices.Data.size()));
-				RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->Indices.Data.size()));
+					cmd->DrawIndexed(subMesh->GetIndexCount(), subMesh->GetFirstIndex());
+				RenderUtil::Instance()->IncreaseTriangleCount(subMesh->GetIndexCount());
 				draws++;
 			}
 			return draws;
@@ -716,7 +716,14 @@ namespace fury
 			auto baseMesh = pk.mesh;
 			if (!baseMesh || !pk.caches)
 				return;
-			auto mesh = baseMesh->GetLodMesh(pk.shadowLodTier);
+			unsigned int tier = pk.shadowLodTier;
+			if (!pk.residentLods.empty())
+			{
+				if (tier >= pk.residentLods.size() || pk.residentLods[tier] < 0)
+					return;
+				tier = static_cast<unsigned int>(pk.residentLods[tier]);
+			}
+			auto mesh = baseMesh->GetLodMesh(tier);
 			if (!mesh || mesh->IsSkinnedMesh())
 				return;
 			const auto &matrices = pk.caches->worlds;

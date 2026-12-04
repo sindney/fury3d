@@ -44,6 +44,8 @@
 #include "Fury/ClusterVisibilityShaderSources.h"
 #include "Fury/RHI/Metal/MetalIndirectEncoder.h"
 #include "Fury/Mesh.h"
+#include "Fury/MeshStreamImport.h"
+#include "Fury/MeshStreamPayloadStore.h"
 #include "Fury/OceanWaves.h"
 #include "Fury/ParticleSystem.h"
 #include "Fury/Scene.h"
@@ -53,6 +55,7 @@
 #include "Fury/RenderSettings.h"
 #include "Fury/Terrain.h"
 #include "Fury/Texture.h"
+#include "Fury/TexturePayload.h"
 
 namespace fury
 {
@@ -68,6 +71,8 @@ namespace fury
 			std::string ddcRel;
 			std::string format;
 			unsigned int width = 0, height = 0, mips = 0;
+			unsigned int baseMip = 0;
+			std::vector<uint64_t> prefixBytes;
 			bool srgb = false;
 		};
 
@@ -88,6 +93,14 @@ namespace fury
 			std::uint32_t vertexCount = 0;
 			std::uint32_t clusterCount = 0;
 			std::uint32_t groupCount = 0;
+		};
+
+		struct StreamMeshManifestEntry
+		{
+			std::string key;
+			std::string ddcRel;
+			uint32_t schema = 0;
+			uint32_t lodCount = 0;
 		};
 
 		struct ShaderManifestEntry
@@ -503,6 +516,14 @@ namespace fury
 			entry.width = image.m_Width;
 			entry.height = image.m_Height;
 			entry.mips = (unsigned int)image.m_Levels.size();
+			Ktx2StreamInfo stream = InspectKtx2Stream(bytes.data(), bytes.size(), bytes.size(), 64);
+			if (!stream.Valid())
+			{
+				errOut = "cooked file " + path + " is not streamable: " + stream.error;
+				return false;
+			}
+			entry.baseMip = stream.baseLevel;
+			entry.prefixBytes = stream.prefixResidentBytes;
 			return true;
 		}
 
@@ -762,7 +783,8 @@ namespace fury
 			const std::string& toolVersion, const std::vector<TextureEntry>& textures,
 			const std::vector<ShaderManifestEntry>& shaders,
 			const std::vector<PassthroughEntry>& passthrough,
-			const std::vector<ClusterManifestEntry>& clusters, const std::vector<std::string>& unresolved)
+			const std::vector<ClusterManifestEntry>& clusters,
+			const std::vector<StreamMeshManifestEntry>& streamMeshes, const std::vector<std::string>& unresolved)
 		{
 			rapidjson::StringBuffer sb;
 			rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(sb);
@@ -792,6 +814,15 @@ namespace fury
 				writer.Uint(entry.height);
 				writer.Key("mips");
 				writer.Uint(entry.mips);
+				writer.Key("streamable");
+				writer.Bool(true);
+				writer.Key("base_mip");
+				writer.Uint(entry.baseMip);
+				writer.Key("prefix_bytes");
+				writer.StartArray();
+				for (uint64_t bytes : entry.prefixBytes)
+					writer.Uint64(bytes);
+				writer.EndArray();
 				writer.Key("srgb");
 				writer.Bool(entry.srgb);
 				writer.EndObject();
@@ -856,6 +887,23 @@ namespace fury
 				writer.Uint(entry.clusterCount);
 				writer.Key("groups");
 				writer.Uint(entry.groupCount);
+				writer.EndObject();
+			}
+			writer.EndArray();
+
+			writer.Key("stream_meshes");
+			writer.StartArray();
+			for (const StreamMeshManifestEntry &entry : streamMeshes)
+			{
+				writer.StartObject();
+				writer.Key("key");
+				writer.String(entry.key.c_str());
+				writer.Key("ddc");
+				writer.String(entry.ddcRel.c_str());
+				writer.Key("schema");
+				writer.Uint(entry.schema);
+				writer.Key("lods");
+				writer.Uint(entry.lodCount);
 				writer.EndObject();
 			}
 			writer.EndArray();
@@ -1154,6 +1202,41 @@ namespace fury
 		std::sort(clusters.begin(), clusters.end(),
 			[](const ClusterManifestEntry &a, const ClusterManifestEntry &b) { return a.key < b.key; });
 
+		std::vector<StreamMeshManifestEntry> streamMeshes;
+		std::unordered_set<std::string> streamKeys;
+		em->ForEach<Mesh>([&](const std::shared_ptr<Mesh> &mesh)
+		{
+			const std::string &contentKey = mesh->GetStreamContentKey();
+			if (contentKey.empty() || !streamKeys.insert(contentKey).second)
+				return true;
+			std::vector<MeshStreamLodData> lods;
+			std::string error;
+			if (!MakeMeshStreamLods(*mesh, lods, error, true) || ComputeMeshStreamContentKey(lods) != contentKey)
+			{
+				result.error = "stale mesh stream descriptor for mesh '" + mesh->GetName() + "'";
+				return false;
+			}
+			MeshStreamDescriptor descriptor = LoadMeshStreamDescriptor(contentKey, ddc, error);
+			if (!error.empty())
+			{
+				result.error = "mesh '" + mesh->GetName() + "': " + error;
+				return false;
+			}
+			const std::string stored = ddc.PathForKey(contentKey, ".mstr");
+			const std::string rootPrefix = ddc.Root() + "/";
+			StreamMeshManifestEntry entry;
+			entry.key = MeshStreamArtifactKey(contentKey);
+			entry.ddcRel = stored.compare(0, rootPrefix.size(), rootPrefix) == 0 ? stored.substr(rootPrefix.size()) : stored;
+			entry.schema = MeshStreamSchemaVersion;
+			entry.lodCount = (uint32_t)descriptor.lods.size();
+			streamMeshes.push_back(std::move(entry));
+			return true;
+		});
+		if (!result.error.empty())
+			return result;
+		std::sort(streamMeshes.begin(), streamMeshes.end(),
+			[](const StreamMeshManifestEntry &a, const StreamMeshManifestEntry &b) { return a.key < b.key; });
+
 		CollectPassthrough<Mesh>(em, "mesh", false, passthrough, unresolvedSet);
 		CollectPassthrough<Heightmap>(em, "heightmap", true, passthrough, unresolvedSet);
 		CollectPassthrough<OceanWaves>(em, "ocean", true, passthrough, unresolvedSet);
@@ -1355,7 +1438,7 @@ namespace fury
 		std::string manifestPath = opts.manifestOut;
 		if (manifestPath.empty())
 			manifestPath = StemOf(scenePath) + ".cookmanifest.json";
-		if (!WriteManifest(manifestPath, scenePath, target, ktxVersion, textures, shaders, passthrough, clusters, result.unresolved))
+		if (!WriteManifest(manifestPath, scenePath, target, ktxVersion, textures, shaders, passthrough, clusters, streamMeshes, result.unresolved))
 		{
 			result.error = "cannot write cook manifest to " + manifestPath;
 			return result;

@@ -2,14 +2,18 @@
 
 #include "Fury/Log.h"
 #include "Fury/Archive.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Material.h"
 #include "Fury/Mesh.h"
+#include "Fury/MeshStreamImport.h"
+#include "Fury/MeshStreamPayloadStore.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
 #include "Fury/Joint.h"
 #include "Fury/EntityManager.h"
 #include "Fury/Serializable.h"
+#include "Fury/StreamedRHIResources.h"
 
 namespace fury
 {
@@ -87,15 +91,76 @@ namespace fury
 	{
 		Entity::SerializeFields(ar);
 
+		uint64_t streamSourceHash = 0;
+		if (ar.IsLoading())
+			m_StreamContentKey.clear();
+		else
+		{
+			const std::string existingStreamKey = m_StreamContentKey;
+			if (!AssetStreamingRuntime::MaterializeMesh(shared_from_this()))
+			{
+				ar.SetError("mesh stream geometry could not be materialized for save: " + m_Name);
+				return;
+			}
+			m_StreamContentKey.clear();
+			if (IsMeshStreamEligible(*this))
+			{
+				streamSourceHash = MeshContentHash(this);
+				std::vector<MeshStreamLodData> streamLods;
+				std::string streamError;
+				if (MakeMeshStreamLods(*this, streamLods, streamError))
+				{
+					DdcStore ddc(DdcStore::ResolveRoot());
+					MeshStreamDescriptor descriptor;
+					if (StoreMeshStreamPayload(ddc, streamLods, descriptor, streamError))
+						m_StreamContentKey = descriptor.contentKey;
+					else
+						FURYW << "Mesh stream payload not written for " << m_Name << ": " << streamError;
+				}
+			}
+			if (m_StreamContentKey.empty() && !existingStreamKey.empty())
+			{
+				std::vector<MeshStreamLodData> streamLods;
+				std::string streamError;
+				if (MakeMeshStreamLods(*this, streamLods, streamError, true) &&
+					ComputeMeshStreamContentKey(streamLods) == existingStreamKey)
+				{
+					m_StreamContentKey = existingStreamKey;
+					streamSourceHash = MeshContentHash(this);
+				}
+			}
+		}
+		uint32_t streamSchema = m_StreamContentKey.empty() ? 0 : MeshStreamSchemaVersion;
+		ar << Optional("stream_mesh_key", m_StreamContentKey);
+		ar << Optional("stream_mesh_schema", streamSchema);
+		ar << Optional("stream_source_hash", streamSourceHash);
+		if (ar.IsLoading())
+			m_StreamSourceContentHash = streamSourceHash;
+		bool streamShell = false;
+		if (ar.IsLoading() && !m_StreamContentKey.empty())
+		{
+			if (streamSchema == MeshStreamSchemaVersion)
+				streamShell = AssetStreamingRuntime::RegisterMesh(shared_from_this());
+			if (!streamShell)
+			{
+				FURYW << "Mesh " << m_Name << " has an incompatible stream descriptor; using pinned geometry";
+				m_StreamContentKey.clear();
+				m_StreamPinned = true;
+			}
+		}
+
 		ar << Optional("cast_shadows", m_CastShadows);
 
-		ar << Required("positions", Positions.Data);
-		ar << Conditional("normals", Normals.Data, !Normals.Data.empty());
-		ar << Conditional("tangents", Tangents.Data, !Tangents.Data.empty());
-		ar << Conditional("uvs", UVs.Data, !UVs.Data.empty());
-		ar << Conditional("colors", Colors.Data, !Colors.Data.empty());
-		ar << Conditional("bone_ids", IDs.Data, !IDs.Data.empty());
-		ar << Conditional("bone_weights", Weights.Data, !Weights.Data.empty());
+		if (!streamShell)
+		{
+			ar << Required("positions", Positions.Data);
+			ar << Conditional("normals", Normals.Data, !Normals.Data.empty());
+			ar << Conditional("tangents", Tangents.Data, !Tangents.Data.empty());
+			ar << Conditional("uvs", UVs.Data, !UVs.Data.empty());
+			ar << Conditional("colors", Colors.Data, !Colors.Data.empty());
+			ar << Conditional("bone_ids", IDs.Data, !IDs.Data.empty());
+			ar << Conditional("bone_weights", Weights.Data, !Weights.Data.empty());
+		}
 
 		// Joint tree: flat array; parent links rebuilt from explicit
 		// indices after all joints exist.
@@ -200,12 +265,13 @@ namespace fury
 				m_RootJoint = it->second;
 		}
 
-		ar << Required("indices", Indices.Data);
+		if (!streamShell)
+			ar << Required("indices", Indices.Data);
 
 		ar << Optional("aabb", m_AABB);
 
 		// submeshes: array of index arrays. Required -- always emitted.
-		if (ar.EnterArray("submeshes", ArchiveFieldPolicy::Required))
+		if (!streamShell && ar.EnterArray("submeshes", ArchiveFieldPolicy::Required))
 		{
 			if (ar.IsLoading())
 			{
@@ -289,7 +355,7 @@ namespace fury
 				billboardMat = bbMat->GetName();
 		}
 		ar << Conditional("lod_billboard_material", billboardMat, !billboardMat.empty());
-		if (ar.EnterArray("lod_meshes", ArchiveFieldPolicy::Optional, !m_LodMeshes.empty()))
+		if (!streamShell && ar.EnterArray("lod_meshes", ArchiveFieldPolicy::Optional, !m_LodMeshes.empty()))
 		{
 			if (ar.IsLoading())
 			{
@@ -335,9 +401,102 @@ namespace fury
 		}
 	}
 
+	void Mesh::InitializeStreamMetadata(const AssetStreamRegistration& registration, uint32_t detail,
+		uint32_t layout, uint32_t vertexCount, uint32_t indexCount, const std::array<float, 6>& bounds,
+		const std::vector<MeshStreamSubmesh>& submeshes)
+	{
+		m_Streamed = true;
+		m_StreamRegistration = registration;
+		m_StreamDetail = detail;
+		m_StreamVertexLayout = layout;
+		m_StreamVertexCount = vertexCount;
+		m_StreamIndexCount = indexCount;
+		m_StreamBaseReady = false;
+		m_Dirty = true;
+		Positions.Data.clear();
+		Normals.Data.clear();
+		Tangents.Data.clear();
+		UVs.Data.clear();
+		Colors.Data.clear();
+		Weights.Data.clear();
+		IDs.Data.clear();
+		Indices.Data.clear();
+		m_SubMeshes.clear();
+		for (const auto& range : submeshes)
+		{
+			auto submesh = SubMesh::Create();
+			submesh->SetStreamRange(range.firstIndex, range.indexCount);
+			AddSubMesh(submesh);
+		}
+		m_AABB.SetMinMax(Vector4(bounds[0], bounds[1], bounds[2]), Vector4(bounds[3], bounds[4], bounds[5]));
+	}
+
+	void Mesh::InitializeStreamLodChain(const std::vector<std::shared_ptr<Mesh>>& meshes,
+		const std::vector<float>& thresholds, const std::vector<bool>& billboardFlags)
+	{
+		m_LodMeshes = meshes;
+		m_LodThresholds = thresholds;
+		m_LodBillboardFlags = billboardFlags;
+	}
+
+	void Mesh::UpdateStreamResidency(const std::shared_ptr<const StreamedRHIResourceGeneration>& generation,
+		bool resident, bool baseReady)
+	{
+		m_StreamBaseReady = baseReady;
+		m_Dirty = !resident;
+		Positions.SetRHIBuffer(nullptr);
+		Normals.SetRHIBuffer(nullptr);
+		Tangents.SetRHIBuffer(nullptr);
+		UVs.SetRHIBuffer(nullptr);
+		Colors.SetRHIBuffer(nullptr);
+		Indices.SetRHIBuffer(nullptr);
+		Positions.SetDirty(!resident);
+		Normals.SetDirty(!resident);
+		Tangents.SetDirty(!resident);
+		UVs.SetDirty(!resident);
+		Colors.SetDirty(!resident);
+		Indices.SetDirty(!resident);
+		for (auto& submesh : m_SubMeshes)
+		{
+			submesh->SetDirty(!resident);
+			submesh->Indices.SetDirty(!resident);
+		}
+		if (!generation || !resident)
+			return;
+		size_t channel = 0;
+		auto assign = [&](ArrayBufferf& target, bool present)
+		{
+			if (present && channel < generation->vertexBuffers.size())
+				target.SetRHIBuffer(generation->vertexBuffers[channel++]);
+		};
+		assign(Positions, true);
+		assign(Normals, (m_StreamVertexLayout & MeshStreamLayoutNormals) != 0);
+		assign(Tangents, (m_StreamVertexLayout & MeshStreamLayoutTangents) != 0);
+		assign(UVs, (m_StreamVertexLayout & MeshStreamLayoutUVs) != 0);
+		assign(Colors, (m_StreamVertexLayout & MeshStreamLayoutColors) != 0);
+		Indices.SetRHIBuffer(generation->indexBuffer);
+		for (auto& submesh : m_SubMeshes)
+			submesh->Indices.SetRHIBuffer(generation->indexBuffer);
+	}
+
 	void Mesh::AddSubMesh(const SubMesh::Ptr &subMesh)
 	{
+		subMesh->SetOwner(shared_from_this());
 		m_SubMeshes.push_back(subMesh);
+	}
+
+	void Mesh::ConvertStreamToPinned(bool preserveContentKey)
+	{
+		m_StreamPinned = true;
+		m_Streamed = false;
+		m_StreamBaseReady = true;
+		if (!preserveContentKey)
+			m_StreamContentKey.clear();
+		m_StreamRegistration = {};
+		m_StreamVertexLayout = 0;
+		m_StreamVertexCount = 0;
+		m_StreamIndexCount = 0;
+		m_StreamSourceContentHash = 0;
 	}
 
 	SubMesh::Ptr Mesh::GetSubMeshAt(unsigned int index) const
@@ -620,9 +779,15 @@ namespace fury
 				return;
 			}
 		}
+		if (!AssetStreamingRuntime::MaterializeMesh(shared_from_this()))
+		{
+			FURYE << "Mesh::SetLodMeshes: stream geometry could not be materialized";
+			return;
+		}
 		m_LodMeshes = meshes;
 		m_LodThresholds = thresholds;
 		m_LodBillboardFlags = billboardFlags;
+		m_StreamContentKey.clear();
 	}
 
 	bool Mesh::IsLodBillboard(unsigned int i) const
@@ -655,9 +820,15 @@ namespace fury
 
 	void Mesh::ClearLodChain()
 	{
+		if (!AssetStreamingRuntime::MaterializeMesh(shared_from_this()))
+		{
+			FURYE << "Mesh::ClearLodChain: stream geometry could not be materialized";
+			return;
+		}
 		m_LodMeshes.clear();
 		m_LodThresholds.clear();
 		m_LodBillboardFlags.clear();
+		m_StreamContentKey.clear();
 	}
 
 	// LodGroup class

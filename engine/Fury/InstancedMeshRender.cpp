@@ -1,5 +1,6 @@
 #include "Fury/EntityManager.h"
 #include "Fury/Archive.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Log.h"
 #include "Fury/Frustum.h"
 #include "Fury/InstancedMeshRender.h"
@@ -111,6 +112,8 @@ namespace fury
 			m_Instances = std::move(instances);
 			m_ShadowMatricesDirty = true;
 			m_MatrixCacheDirty = true;
+			if (!m_Owner.expired())
+				RefreshOwnerAABB();
 		}
 	}
 
@@ -310,6 +313,7 @@ namespace fury
 		pk.cullDistance = m_CullDistance;
 		pk.hierarchical = m_Hierarchical;
 		pk.shadowLodTier = GetShadowLodTier();
+		pk.residentLods = AssetStreamingRuntime::ResolveMeshLods(mesh);
 		pk.aggregateAABB = owner->GetWorldAABB();
 		pk.caches = SnapshotRenderCaches();
 		if (!pk.caches)
@@ -374,6 +378,12 @@ namespace fury
 				// slightly different distance (no double draws, no pop)
 				coverage *= MeshRender::ComputeLodJitter(worldPos);
 				tier = MeshRender::PickLodForCoverage(*mesh, coverage);
+			}
+			if (!pk.residentLods.empty())
+			{
+				if (tier >= pk.residentLods.size() || pk.residentLods[tier] < 0)
+					continue;
+				tier = (unsigned int)pk.residentLods[tier];
 			}
 
 			auto it = tierToBatch.find(tier);

@@ -10,6 +10,7 @@
 
 #include "Fury/Log.h"
 #include "Fury/Signal.h"
+#include "Fury/AssetStreamingConfig.h"
 
 namespace fury
 {
@@ -43,6 +44,9 @@ namespace fury
 		// order in RHI::ResolveBackend: CLI > FURY_RHI env > this > editor
 		// ini > default opengl.
 		std::string rhi;
+
+		AssetStreamingConfig streaming;
+		std::set<std::string> streaming_cli_overrides;
 
 		// Screenshot capture (debug). When `screenshot_path` is non-empty,
 		// the engine reads the back-buffer after frame `screenshot_frame`,

@@ -1070,6 +1070,8 @@ namespace fury
 				return 1;
 			if (!add_manifest_entries("cluster_meshes", true))
 				return 1;
+			if (!add_manifest_entries("stream_meshes", true))
+				return 1;
 			if (!add_manifest_entries("shaders", true))
 				return 1;
 			if (!add_manifest_entries("passthrough", false))

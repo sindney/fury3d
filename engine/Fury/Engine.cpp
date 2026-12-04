@@ -10,6 +10,7 @@
 
 #include "Fury/BufferManager.h"
 #include "Fury/AssetLoader.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Editor/Editor.h"
 #if defined(FURY_UI_TEST_HOST)
 #include "Fury/Editor/UiTestHost.h"
@@ -188,6 +189,15 @@ namespace fury
 	{
 		bool s_NeedsFocusSeed = true;
 		int s_DroppedUnknownKeys = 0;
+
+		AssetLoader::Limits MakeAssetLoaderLimits(const AssetStreamingConfig& config)
+		{
+			AssetLoader::Limits limits;
+			limits.maxRequests = config.queue_requests;
+			limits.maxPendingBytes = config.queue_mib * 1024ull * 1024;
+			limits.maxCacheBytes = limits.maxPendingBytes;
+			return limits;
+		}
 	}
 
 	float Engine::GetSystemDPI()
@@ -218,6 +228,14 @@ namespace fury
 
 		FURYD << ThreadUtil::Instance()->GetWorkerCount() << " thread launched!";
 		FURYD << "Window width: " << window.getSize().x << ", height: " << window.getSize().y;
+
+		AssetStreamingConfig startupStreaming;
+		std::string streamingError;
+		if (!ApplyAssetStreamingEnvironment(startupStreaming, streamingError))
+		{
+			FURYE << "Invalid streaming configuration: " << streamingError;
+			return false;
+		}
 
 		MeshUtil::m_UnitQuad = MeshUtil::CreateQuad("quad_mesh", Vector4(-1.0f, -1.0f, 0.0f), Vector4(1.0f, 1.0f, 0.0f));
 		MeshUtil::m_UnitCube = MeshUtil::CreateCube("cube_mesh", Vector4(-1.0f), Vector4(1.0f));
@@ -253,7 +271,7 @@ namespace fury
 
 		// Async asset reads (pak/decompress off-thread); Pump runs per frame
 		// in Run(), Flush barriers scene loads.
-		AssetLoader::Get().Initialize(1);
+		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(startupStreaming));
 
 		PhysicsWorld::Initialize();
 		PhysicsWorld::Instance()->Subscribe();
@@ -589,6 +607,7 @@ namespace fury
 			PhysicsWorld::Instance().reset();
 		PhysicsWorld::ShutdownJoltGlobals();
 
+		AssetStreamingRuntime::Shutdown();
 		AssetLoader::Get().Shutdown();
 
 		Editor::Shutdown();
@@ -671,6 +690,17 @@ namespace fury
 
 	void Engine::Run(sf::Window &window, const EngineCallbacks &cb, const EngineOptions &opts)
 	{
+		AssetStreamingConfig streaming = opts.streaming;
+		std::string streamingError;
+		if (!ApplyAssetStreamingEnvironment(streaming, streamingError, &opts.streaming_cli_overrides) ||
+			!streaming.Validate(streamingError))
+		{
+			FURYE << "Engine::Run: invalid streaming configuration: " << streamingError;
+			return;
+		}
+		AssetLoader::Get().Shutdown();
+		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(streaming));
+
 		// Device creation lives here (not in Initialize) so the script's
 		// Engine.run { rhi = ... } option can win the resolution chain.
 		if (!InitGraphics(window, opts.rhi))
@@ -678,6 +708,7 @@ namespace fury
 			FURYE << "Engine::Run: graphics initialization failed.";
 			return;
 		}
+		AssetStreamingRuntime::Configure(streaming);
 
 		if (cb.OnInit) cb.OnInit();
 
@@ -738,6 +769,7 @@ namespace fury
 		// inline on this thread when not.
 		FrameExecutor frameExecutor = [&window](FramePacket &packet)
 		{
+			AssetStreamingRuntime::ActivateFrame(packet);
 			RenderUtil::Instance()->BeginFrame();
 			if (GRHIDevice != nullptr)
 				GRHIDevice->BeginFrame();
@@ -772,6 +804,7 @@ namespace fury
 			}
 			FURY_GPU_COLLECT();
 			FURY_FRAME;
+			AssetStreamingRuntime::DeactivateFrame();
 		};
 		renderThreadInst.SetExecutor(frameExecutor);
 		if (renderThread)
@@ -934,6 +967,7 @@ namespace fury
 		}
 		packet->guiFrame = guiFrame;
 		packet->uiFrame = uiFrame;
+		AssetStreamingRuntime::RetainFrame(*packet);
 		{
 			FURY_ZONE_NAMED("SubmitFrame");
 			if (renderThread)
@@ -953,6 +987,8 @@ namespace fury
 
 			// Async asset-read completions (main-thread delivery).
 			AssetLoader::Get().Pump();
+			AssetStreamingRuntime::CompleteFrame((uint64_t)frame_index);
+			AssetStreamingRuntime::Pump(s_Time);
 
 			// End-of-frame summary of dropped key events. One FURYW
 			// line per overflow frame; an active IME can produce

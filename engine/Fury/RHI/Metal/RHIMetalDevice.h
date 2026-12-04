@@ -106,6 +106,8 @@ namespace fury
 
 		std::vector<RHIIndirectBatchRef> m_FrameIndirectBatches;
 
+		std::vector<std::shared_ptr<const void>> m_FrameRetainedResources;
+
 		using DynamicArgumentEntry = std::pair<NS::SharedPtr<MTL::Buffer>, std::vector<MetalTextureRef>>;
 		std::vector<DynamicArgumentEntry> m_FrameDynamicArguments;
 
@@ -154,6 +156,8 @@ namespace fury
 		RHITextureRef CreateTexture(const RHITextureDesc &desc) override;
 
 		void UpdateTexture(const RHITextureRef &texture, const void *data, size_t size, int mipLevel = 0, int layer = -1) override;
+
+		void RetainResourceForFrame(const std::shared_ptr<const void> &resource) override;
 
 		void UpdateTextureFloat32(const RHITextureRef &texture, const float *data, size_t componentCount, int mipLevel = 0, int layer = -1) override;
 

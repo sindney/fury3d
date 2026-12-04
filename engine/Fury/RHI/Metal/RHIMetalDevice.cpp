@@ -290,6 +290,12 @@ namespace fury
 				retained.swap(m_FrameIndirectBatches);
 				m_CommandBuffer->addCompletedHandler([retained](MTL::CommandBuffer *) mutable { retained.clear(); });
 			}
+			if (!m_FrameRetainedResources.empty())
+			{
+				std::vector<std::shared_ptr<const void>> retained;
+				retained.swap(m_FrameRetainedResources);
+				m_CommandBuffer->addCompletedHandler([retained](MTL::CommandBuffer *) mutable { retained.clear(); });
+			}
 			if (!m_FrameDynamicArguments.empty())
 			{
 				auto retained = std::move(m_FrameDynamicArguments);
@@ -405,6 +411,12 @@ namespace fury
 			tex->UploadCompressed(data, size, mipLevel);
 		else
 			tex->Upload(data, size, mipLevel, layer);
+	}
+
+	void RHIMetalDevice::RetainResourceForFrame(const std::shared_ptr<const void> &resource)
+	{
+		if (resource != nullptr)
+			m_FrameRetainedResources.push_back(resource);
 	}
 
 	void RHIMetalDevice::UpdateTextureFloat32(const RHITextureRef &texture, const float *data, size_t componentCount, int mipLevel, int layer)

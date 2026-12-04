@@ -12,6 +12,7 @@
 #include "Fury/AnimationClip.h"
 #include "Fury/Archive.h"
 #include "Fury/AssetLoader.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/ClusterLodImport.h"
 #include "Fury/ClusterLodPayloadStore.h"
 #include "Fury/DdcStore.h"
@@ -187,7 +188,7 @@ void Scene::Serialize(Archive& ar) {
 	}
 	Entity::SerializeFields(ar);
 
-	if (ar.IsLoading()) PrefetchSceneTextures(ar);
+	if (ar.IsLoading() && !AssetStreamingRuntime::Enabled()) PrefetchSceneTextures(ar);
 	SerializeSceneAssets<Texture>(ar, "textures", ArchiveFieldPolicy::Optional, m_EntityManager);
 	SerializeSceneAssets<Material>(ar, "materials", ArchiveFieldPolicy::Required, m_EntityManager);
 	SerializeSceneAssets<Mesh>(ar, "meshes", ArchiveFieldPolicy::Required, m_EntityManager);
@@ -254,13 +255,16 @@ void Scene::Serialize(Archive& ar) {
 			}
 			return true;
 		}
-		if (descriptor->content_hash != MeshContentHash(mesh.get())) {
+		const uint64_t sourceHash = mesh->IsStreamed() ? mesh->GetStreamSourceContentHash() : MeshContentHash(mesh.get());
+		if (descriptor->content_hash != sourceHash) {
 			ar.SetError("stale cluster descriptor for mesh '" + mesh->GetName() + "'");
 			return false;
 		}
+		const uint32_t sourceVertexCount = mesh->IsStreamed() ? mesh->GetStreamVertexCount()
+			: static_cast<uint32_t>(mesh->Positions.Data.size() / 3);
 		std::string error;
 		ClusterLodPayloadResult payload = LoadClusterLodPayload(*descriptor,
-			mesh->Positions.Data.size() / 3, cluster_ddc, error);
+			sourceVertexCount, cluster_ddc, error);
 		if (!payload) {
 			ar.SetError("mesh '" + mesh->GetName() + "': " + error);
 			return false;

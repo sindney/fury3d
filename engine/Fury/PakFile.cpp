@@ -10,7 +10,8 @@
 
 namespace
 {
-	const uint32_t kPakVersion = 1;
+	const uint32_t kPakVersion = 2;
+	const uint32_t kMinPakVersion = 1;
 	const uint32_t kCodecNone = 0;
 	const uint32_t kCodecLz4 = 1;
 	const uint32_t kLz4BlockSize = 65536;
@@ -142,10 +143,14 @@ namespace fury
 		{
 			std::vector<unsigned char> compressed;
 			std::vector<uint32_t> blockSizes;
+			std::vector<std::array<uint8_t, kSha1Size>> blockHashes;
 			size_t offset = 0;
 			while (offset < bytes.size())
 			{
 				int blockLen = (int)std::min<size_t>((size_t)kLz4BlockSize, bytes.size() - offset);
+				std::array<uint8_t, kSha1Size> blockHash;
+				Sha1Of(bytes.data() + offset, (size_t)blockLen, blockHash.data());
+				blockHashes.push_back(blockHash);
 				int bound = LZ4_compressBound(blockLen);
 				std::vector<char> block((size_t)bound);
 				int got = LZ4_compress_default((const char*)bytes.data() + offset, block.data(), blockLen, bound);
@@ -160,6 +165,7 @@ namespace fury
 				entry.codec = kCodecLz4;
 				entry.payload = std::move(compressed);
 				entry.blockSizes = std::move(blockSizes);
+				entry.blockHashes = std::move(blockHashes);
 			}
 		}
 		if (entry.codec == kCodecNone)
@@ -241,6 +247,8 @@ namespace fury
 			AppendU32(index, (uint32_t)e.blockSizes.size());
 			for (uint32_t s : e.blockSizes)
 				AppendU32(index, s);
+			for (const auto& hash : e.blockHashes)
+				index.insert(index.end(), hash.begin(), hash.end());
 			index.insert(index.end(), e.sha1, e.sha1 + kSha1Size);
 		}
 		AppendU32(index, (uint32_t)m_BootKey.size());
@@ -320,9 +328,10 @@ namespace fury
 		ReadU32(cursor, footer + kFooterSize, reserved);
 		(void)reserved;
 
-		if (version != kPakVersion)
+		if (version < kMinPakVersion || version > kPakVersion)
 		{
-			err = path + ": unsupported pak version " + std::to_string(version);
+			err = path + ": unsupported pak version " + std::to_string(version) +
+				" (supported versions " + std::to_string(kMinPakVersion) + "-" + std::to_string(kPakVersion) + ")";
 			return nullptr;
 		}
 		if (indexOffset + indexSize > fileSize - kFooterSize)
@@ -350,6 +359,7 @@ namespace fury
 		}
 
 		std::shared_ptr<PakFile> pak(new PakFile(path));
+		pak->m_Version = version;
 		const unsigned char* end = index.data() + index.size();
 		cursor = index.data();
 		uint32_t entryCount;
@@ -375,7 +385,7 @@ namespace fury
 				!ReadU32(cursor, end, e.codec) ||
 				!ReadU32(cursor, end, e.blockSize) ||
 				!ReadU32(cursor, end, blockCount) ||
-				(size_t)(end - cursor) < (size_t)blockCount * 4 + kSha1Size)
+				(size_t)(end - cursor) < (size_t)blockCount * (4 + (version >= 2 ? kSha1Size : 0)) + kSha1Size)
 			{
 				err = path + ": truncated index (entry metadata)";
 				return nullptr;
@@ -385,6 +395,16 @@ namespace fury
 				uint32_t s;
 				ReadU32(cursor, end, s);
 				e.blockSizes.push_back(s);
+			}
+			if (version >= 2)
+			{
+				for (uint32_t b = 0; b < blockCount; b++)
+				{
+					std::array<uint8_t, kSha1Size> hash;
+					std::memcpy(hash.data(), cursor, kSha1Size);
+					cursor += kSha1Size;
+					e.blockHashes.push_back(hash);
+				}
 			}
 			std::memcpy(e.sha1, cursor, kSha1Size);
 			cursor += kSha1Size;
@@ -407,7 +427,8 @@ namespace fury
 				uint64_t expectedBlocks = e.blockSize > 0
 					? (e.uncompressedSize + e.blockSize - 1) / e.blockSize
 					: 0;
-				if (e.blockSize == 0 || (uint64_t)blockCount != expectedBlocks)
+				if (e.blockSize == 0 || (uint64_t)blockCount != expectedBlocks ||
+					(version >= 2 && e.blockHashes.size() != e.blockSizes.size()))
 				{
 					err = path + ": entry '" + e.key + "' has an inconsistent block table";
 					return nullptr;
@@ -498,6 +519,16 @@ namespace fury
 						+ " failed to decompress";
 					return false;
 				}
+				if (m_Version >= 2)
+				{
+					uint8_t blockSha1[kSha1Size];
+					Sha1Of(out.data() + produced, expected, blockSha1);
+					if (std::memcmp(blockSha1, e.blockHashes[b].data(), kSha1Size) != 0)
+					{
+						err = m_Path + ": entry '" + e.key + "' block " + std::to_string(b) + " SHA-1 mismatch";
+						return false;
+					}
+				}
 				produced += (size_t)got;
 			}
 		}
@@ -514,6 +545,119 @@ namespace fury
 			err = m_Path + ": entry '" + e.key + "' payload SHA-1 mismatch";
 			return false;
 		}
+		return true;
+	}
+
+	bool PakFile::ReadRange(const std::string& key, uint64_t offset, size_t count,
+		std::vector<unsigned char>& out, std::string& err) const
+	{
+		out.clear();
+		err.clear();
+		std::string normalized;
+		if (!NormalizeKey(key, normalized))
+		{
+			err = m_Path + ": invalid entry key";
+			return false;
+		}
+		auto it = m_Lookup.find(normalized);
+		if (it == m_Lookup.end())
+		{
+			err = m_Path + ": entry '" + normalized + "' not found";
+			return false;
+		}
+		if (m_Version < 2)
+		{
+			err = m_Path + ": entry '" + normalized + "' requires pak repackaging for verified ranged reads";
+			return false;
+		}
+		const Entry& e = m_Entries[it->second];
+		if (offset > e.uncompressedSize || count > e.uncompressedSize - offset)
+		{
+			err = m_Path + ": range outside entry '" + normalized + "'";
+			return false;
+		}
+		if (count == 0)
+			return true;
+
+		std::ifstream stream(m_Path, std::ios::binary);
+		if (!stream.is_open())
+		{
+			err = m_Path + ": cannot reopen pak";
+			return false;
+		}
+		out.resize(count);
+		if (e.codec == kCodecNone)
+		{
+			stream.seekg((std::streamoff)(e.dataOffset + offset));
+			stream.read((char*)out.data(), (std::streamsize)count);
+			if (!stream)
+			{
+				err = m_Path + ": entry '" + normalized + "' payload is truncated";
+				out.clear();
+				return false;
+			}
+			return true;
+		}
+		if (e.blockHashes.size() != e.blockSizes.size())
+		{
+			err = m_Path + ": entry '" + normalized + "' requires pak repackaging for verified ranged reads";
+			out.clear();
+			return false;
+		}
+
+		size_t first = (size_t)(offset / e.blockSize);
+		size_t last = (size_t)((offset + count - 1) / e.blockSize);
+		uint64_t storedOffset = e.dataOffset;
+		for (size_t b = 0; b < first; ++b)
+			storedOffset += e.blockSizes[b];
+		stream.seekg((std::streamoff)storedOffset);
+		for (size_t b = first; b <= last; ++b)
+		{
+			uint64_t blockOffset = (uint64_t)b * e.blockSize;
+			size_t expected = (size_t)std::min<uint64_t>(e.blockSize, e.uncompressedSize - blockOffset);
+			std::vector<char> compressed(e.blockSizes[b]);
+			std::vector<unsigned char> block(expected);
+			stream.read(compressed.data(), (std::streamsize)compressed.size());
+			if (!stream)
+			{
+				err = m_Path + ": entry '" + normalized + "' block " + std::to_string(b) + " is truncated";
+				out.clear();
+				return false;
+			}
+			int got = LZ4_decompress_safe(compressed.data(), (char*)block.data(),
+				(int)compressed.size(), (int)expected);
+			if (got != (int)expected)
+			{
+				err = m_Path + ": entry '" + normalized + "' LZ4 block " + std::to_string(b) + " failed to decompress";
+				out.clear();
+				return false;
+			}
+			uint8_t actualSha1[kSha1Size];
+			Sha1Of(block.data(), block.size(), actualSha1);
+			if (std::memcmp(actualSha1, e.blockHashes[b].data(), kSha1Size) != 0)
+			{
+				err = m_Path + ": entry '" + normalized + "' block " + std::to_string(b) + " SHA-1 mismatch";
+				out.clear();
+				return false;
+			}
+			uint64_t rangeEnd = offset + count;
+			uint64_t begin = std::max(offset, blockOffset);
+			uint64_t end = std::min(rangeEnd, blockOffset + expected);
+			if (begin < end)
+				std::memcpy(out.data() + (begin - offset), block.data() + (begin - blockOffset), (size_t)(end - begin));
+		}
+		return true;
+	}
+
+	bool PakFile::EntrySize(const std::string& key, uint64_t& size) const
+	{
+		std::string normalized;
+		if (!NormalizeKey(key, normalized))
+			return false;
+		auto it = m_Lookup.find(normalized);
+		if (it == m_Lookup.end())
+			return false;
+		size = m_Entries[it->second].uncompressedSize;
 		return true;
 	}
 

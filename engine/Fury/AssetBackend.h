@@ -1,9 +1,10 @@
 #ifndef _FURY_ASSET_BACKEND_H_
 #define _FURY_ASSET_BACKEND_H_
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
-#include <memory>
 
 #include "Macros.h"
 
@@ -11,43 +12,55 @@ namespace fury
 {
 	class PakFile;
 
-	// Byte-source facade for all asset reads. With no pak mounted every
-	// call resolves to the filesystem exactly as before; with a pak
-	// mounted, paths that canonicalize (FileUtil::ToCanonicalAssetKey)
-	// to a pak index key are served from the pak instead. Callers never
-	// know which source served a read.
+	class FURY_API AssetBackendSession
+	{
+	public:
+
+		AssetBackendSession();
+		virtual ~AssetBackendSession() = default;
+
+		virtual bool ReadAssetBytes(const std::string& resolvedPath, std::vector<unsigned char>& out, std::string& error);
+		virtual bool ReadAssetRange(const std::string& resolvedPath, uint64_t offset, size_t count,
+			std::vector<unsigned char>& out, std::string& error);
+		virtual bool ReadPackedBytes(const std::string& key, std::vector<unsigned char>& out, std::string& error);
+		virtual bool ReadPackedRange(const std::string& key, uint64_t offset, size_t count,
+			std::vector<unsigned char>& out, std::string& error);
+		virtual bool AssetSize(const std::string& resolvedPath, uint64_t& size, bool packedKey);
+
+	protected:
+
+		friend class AssetBackend;
+		std::vector<std::shared_ptr<PakFile>> m_Mounts;
+	};
+
 	class FURY_API AssetBackend final
 	{
 	public:
 
-		// resolvedPath: Scene::ResolveAsset / FileUtil::GetAbsPath output.
-		static bool ReadAssetBytes(const std::string& resolvedPath, std::vector<unsigned char>& out);
+		static std::unique_ptr<AssetBackendSession> CreateSession();
 
-		// Reads an exact pak index key from the mounted paks (later mounts
-		// shadow earlier ones). No disk fallback, no missing-key logging.
+		static bool ReadAssetBytes(const std::string& resolvedPath, std::vector<unsigned char>& out);
+		static bool ReadAssetRange(const std::string& resolvedPath, uint64_t offset, size_t count,
+			std::vector<unsigned char>& out, std::string& error);
+
 		static bool ReadPackedBytes(const std::string& key, std::vector<unsigned char>& out);
+		static bool ReadPackedRange(const std::string& key, uint64_t offset, size_t count,
+			std::vector<unsigned char>& out, std::string& error);
 
 		static bool AssetExists(const std::string& resolvedPath);
+		static bool AssetSize(const std::string& resolvedPath, uint64_t& size, bool packedKey = false);
 
-		// Mounts a pak. Multiple mounts: later mounts shadow earlier ones.
-		// Returns false with a message on bad footer/index/hash.
 		static bool MountPak(const std::string& pakPath, std::string& error);
-
 		static void UnmountAll();
-
 		static bool HasMountedPak();
 
-		// Sorted union of exact pak index keys under prefix.
 		static std::vector<std::string> ListPackedKeys(const std::string& prefix);
-
-		// Boot entry key of the most recently mounted pak ("" when none).
 		static std::string MountedBootEntry();
-
-		// "pak(<name>)" or "disk" for the last read of resolvedPath - logging.
 		static std::string DescribeSource(const std::string& resolvedPath);
 
 	private:
 
+		friend class AssetBackendSession;
 		static std::vector<std::shared_ptr<PakFile>> m_Mounts;
 	};
 }

@@ -7,15 +7,19 @@
 #include <optional>
 
 #include "Fury/Entity.h"
+#include "Fury/AssetStreamingManager.h"
 #include "Fury/ArrayBuffers.h"
 #include "Fury/BoxBounds.h"
 #include "Fury/Buffer.h"
 #include "Fury/ClusterLodAsset.h"
 #include "Fury/Matrix4.h"
+#include "Fury/MeshStreamPayload.h"
 
 namespace fury
 {
 	class Material;
+	class Mesh;
+	struct StreamedRHIResourceGeneration;
 
 	class FURY_API SubMesh final : public Buffer, public TypeComparable
 	{
@@ -30,6 +34,9 @@ namespace fury
 	protected:
 
 		std::type_index m_TypeIndex;
+		uint32_t m_StreamFirstIndex = 0;
+		uint32_t m_StreamIndexCount = 0;
+		std::weak_ptr<Mesh> m_Owner;
 
 	public:
 
@@ -48,6 +55,12 @@ namespace fury
 		void DeleteRawData();
 
 		virtual std::type_index GetTypeIndex() const override;
+
+		void SetStreamRange(uint32_t first, uint32_t count) { m_StreamFirstIndex = first; m_StreamIndexCount = count; }
+		uint32_t GetIndexCount() const { return m_StreamIndexCount == 0 ? (uint32_t)Indices.Data.size() : m_StreamIndexCount; }
+		uint32_t GetFirstIndex() const { return m_StreamFirstIndex; }
+		void SetOwner(const std::shared_ptr<Mesh>& owner) { m_Owner = owner; }
+		std::shared_ptr<Mesh> GetOwner() const { return m_Owner.lock(); }
 	};
 
 	// Ordered chain of Mesh::Ptr LODs with per-LOD screen-coverage
@@ -145,6 +158,17 @@ namespace fury
 
 		std::shared_ptr<ClusterLodAsset> m_ClusterLodAsset;
 
+		std::string m_StreamContentKey;
+		AssetStreamRegistration m_StreamRegistration;
+		uint32_t m_StreamDetail = 0;
+		uint32_t m_StreamVertexLayout = 0;
+		uint32_t m_StreamVertexCount = 0;
+		uint32_t m_StreamIndexCount = 0;
+		uint64_t m_StreamSourceContentHash = 0;
+		bool m_StreamPinned = false;
+		bool m_Streamed = false;
+		bool m_StreamBaseReady = false;
+
 	public:
 
 		ArrayBufferf Positions;
@@ -170,6 +194,7 @@ namespace fury
 		void Serialize(Archive& ar) override;
 
 		void AddSubMesh(const SubMesh::Ptr &subMesh);
+		void ClearSubMeshes() { m_SubMeshes.clear(); }
 
 		SubMesh::Ptr GetSubMeshAt(unsigned int index) const;
 
@@ -225,6 +250,25 @@ namespace fury
 		void ClearClusterLodDescriptor() { m_ClusterLodDescriptor.reset(); m_ClusterLodAsset.reset(); }
 		const std::shared_ptr<ClusterLodAsset> &GetClusterLodAsset() const { return m_ClusterLodAsset; }
 		void SetClusterLodAsset(const std::shared_ptr<ClusterLodAsset> &asset) { m_ClusterLodAsset = asset; }
+
+		const std::string &GetStreamContentKey() const { return m_StreamContentKey; }
+		bool IsStreamPinned() const { return m_StreamPinned; }
+		void SetStreamPinned(bool pinned) { m_StreamPinned = pinned; }
+		void ConvertStreamToPinned(bool preserveContentKey = false);
+		void InitializeStreamMetadata(const AssetStreamRegistration& registration, uint32_t detail,
+			uint32_t layout, uint32_t vertexCount, uint32_t indexCount, const std::array<float, 6>& bounds,
+			const std::vector<MeshStreamSubmesh>& submeshes);
+		void InitializeStreamLodChain(const std::vector<std::shared_ptr<Mesh>>& meshes,
+			const std::vector<float>& thresholds, const std::vector<bool>& billboardFlags);
+		void UpdateStreamResidency(const std::shared_ptr<const StreamedRHIResourceGeneration>& generation,
+			bool resident, bool baseReady);
+		bool IsStreamed() const { return m_Streamed; }
+		bool IsStreamResident() const { return !m_Streamed || m_StreamBaseReady; }
+		const AssetStreamRegistration& GetStreamRegistration() const { return m_StreamRegistration; }
+		uint32_t GetStreamDetail() const { return m_StreamDetail; }
+		uint32_t GetStreamVertexCount() const { return m_StreamVertexCount; }
+		uint64_t GetStreamSourceContentHash() const { return m_StreamSourceContentHash; }
+		uint32_t GetIndexCount() const { return m_StreamIndexCount == 0 ? (uint32_t)Indices.Data.size() : m_StreamIndexCount; }
 
 		// LOD chain. LOD 0 is this mesh itself (highest detail). LODs
 		// 1..N are additional Mesh objects owned by this mesh -- they

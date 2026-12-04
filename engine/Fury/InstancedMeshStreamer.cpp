@@ -81,9 +81,9 @@ namespace fury
 		auto *cmd = GRHIDevice->GetCommandList();
 		const size_t byteSize = matrices.size() * sizeof(Matrix4);
 		const unsigned int instanceCount = static_cast<unsigned int>(matrices.size());
-		const unsigned int indexCount = subMesh >= 0
-			? static_cast<unsigned int>(mesh->GetSubMeshAt(subMesh)->Indices.Data.size())
-			: static_cast<unsigned int>(mesh->Indices.Data.size());
+		auto sub = subMesh >= 0 ? mesh->GetSubMeshAt(subMesh) : nullptr;
+		const unsigned int indexCount = sub ? sub->GetIndexCount() : mesh->GetIndexCount();
+		const unsigned int firstIndex = sub ? sub->GetFirstIndex() : 0;
 
 		if (UseSSBO())
 		{
@@ -91,7 +91,7 @@ namespace fury
 			GRHIDevice->UpdateBuffer(m_InstanceSsbo, matrices.data(), byteSize);
 			// binding point 2 matches layout(std430, binding = 2) in the shaders
 			cmd->SetStorageBufferNamed("InstanceBuffer", 2, m_InstanceSsbo);
-			cmd->DrawIndexedInstanced(indexCount, instanceCount);
+			cmd->DrawIndexedInstanced(indexCount, instanceCount, firstIndex);
 			cmd->SetStorageBufferNamed("InstanceBuffer", 2, nullptr);
 		}
 		else
@@ -111,7 +111,7 @@ namespace fury
 				cmd->SetInstanceMatrixStream(m_InstanceVbo, kInstanceAttrNames);
 			}
 
-			cmd->DrawIndexedInstanced(indexCount, instanceCount);
+			cmd->DrawIndexedInstanced(indexCount, instanceCount, firstIndex);
 
 			// Reset the instance stream so later non-instanced draws are
 			// unaffected.
