@@ -1149,6 +1149,21 @@ namespace fury
 				renderUtil->DrawBoxBounds(entry.first, kPalette[entry.second % 6]);
 		}
 
+		for (const auto &box : packet.debug.probeBoxes)
+			renderUtil->DrawBoxBounds(box.bounds, box.color);
+
+		for (const auto &point : packet.debug.probePoints)
+		{
+			const float r = point.radius;
+			const Vector4 &center = point.center;
+			float lines[18] = {
+				center.x - r, center.y, center.z, center.x + r, center.y, center.z,
+				center.x, center.y - r, center.z, center.x, center.y + r, center.z,
+				center.x, center.y, center.z - r, center.x, center.y, center.z + r
+			};
+			renderUtil->DrawLines(lines, 18, point.color, LineMode::LINES);
+		}
+
 		// Buoyancy float-point markers, gathered into the packet when the
 		// BUOYANCY_DEBUG switch is on.
 		for (const auto &mark : packet.debug.buoyMarks)

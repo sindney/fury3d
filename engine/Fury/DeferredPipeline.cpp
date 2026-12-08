@@ -18,6 +18,7 @@
 #endif
 
 #include "Fury/BuoyancyComponent.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Archive.h"
 #include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
@@ -48,6 +49,7 @@
 #include "Fury/Pipeline.h"
 #include "Fury/PostProcessEffect.h"
 #include "Fury/PostProcessRegistry.h"
+#include "Fury/ProbeVolumeRHI.h"
 #include "Fury/ProfilerGpu.h"
 #include "Fury/ClusterRenderer.h"
 #include "Fury/DeferredPipeline.h"
@@ -697,6 +699,138 @@ namespace
 		}
 	}
 
+	void DeferredPipeline::GatherProbeVolumes(FramePacket &packet)
+	{
+		packet.probeVolumes.clear();
+		if (!packet.hdrMode || Scene::Active == nullptr || GRHIDevice == nullptr)
+			return;
+		std::uint32_t stableOrder = 0;
+		std::function<void(const SceneNode::Ptr &)> walk = [&](const SceneNode::Ptr &node) {
+			if (node == nullptr)
+				return;
+			auto volume = node->GetComponent<AdaptiveProbeVolume>();
+			if (volume != nullptr && volume->GetEnabled())
+			{
+				auto asset = volume->GetAsset();
+				if (asset != nullptr && asset->IsValid())
+				{
+					const ProbeVolumeData &data = asset->GetData();
+					PacketProbeVolume out;
+					out.boundsMin = data.Placement.BoundsMin;
+					out.boundsMax = data.Placement.BoundsMax;
+					out.globalOrigin = data.Placement.GlobalOrigin;
+					out.minSpacing = data.Placement.MinSpacing;
+					out.levelCount = data.Placement.LevelCount;
+					out.atlasTiles = data.Placement.AtlasTiles;
+					out.indirectionDimensions = data.Placement.IndirectionDimensions;
+					out.normalBias = data.Settings.NormalBias;
+					out.skyOcclusion = volume->GetSkyOcclusion();
+					out.priority = volume->GetOverlapPriority();
+					out.stableOrder = stableOrder++;
+					out.debugMode = volume->GetDebugMode();
+					out.resources = asset->GetGPUState();
+					bool queue = false;
+					{
+						std::lock_guard<std::mutex> lock(out.resources->Mutex);
+						queue = out.resources->Generation == nullptr && out.resources->Error.empty()
+							&& !out.resources->UploadQueued;
+						if (queue)
+							out.resources->UploadQueued = true;
+					}
+					if (queue)
+					{
+						auto resources = out.resources;
+						RenderThread::Get().EnqueueJob([resources]() {
+							std::string error;
+							auto generation = ProbeVolumeRHIGeneration::Upload(*resources->Data, error);
+							std::lock_guard<std::mutex> lock(resources->Mutex);
+							resources->Generation = generation;
+							resources->Error = error;
+							resources->UploadQueued = false;
+							if (!error.empty())
+								FURYW << "Probe volume GPU upload failed: " << error;
+						});
+					}
+					packet.probeVolumes.push_back(out);
+					const unsigned int debugMode = volume->GetDebugMode();
+					if (debugMode >= 5)
+					{
+						static const Color levelColors[] = { Color::Green, Color::Yellow, Color::Cyan,
+							Color::Magenta, Color::Blue, Color::White };
+						auto levelOf = [&](const ProbeKey &key) {
+							for (const ProbeBrick &brick : data.Placement.Bricks)
+							{
+								const int stride = static_cast<int>(std::pow(3.0f, static_cast<float>(brick.Level)));
+								if (key.X >= brick.Origin.X && key.Y >= brick.Origin.Y && key.Z >= brick.Origin.Z
+									&& key.X <= brick.Origin.X + 3 * stride && key.Y <= brick.Origin.Y + 3 * stride
+									&& key.Z <= brick.Origin.Z + 3 * stride)
+									return brick.Level;
+							}
+							return 0u;
+						};
+						if (debugMode == 5)
+						{
+							for (const ProbeBrick &brick : data.Placement.Bricks)
+							{
+								const float stride = std::pow(3.0f, static_cast<float>(brick.Level));
+								const Vector4 min = ProbePosition(data.Placement, brick.Origin);
+								const float span = 3.0f * stride * data.Placement.MinSpacing;
+								packet.debug.probeBoxes.push_back({ BoxBounds(min, min + Vector4(span, span, span)),
+									levelColors[brick.Level % 6] });
+							}
+						}
+						for (std::size_t probe = 0; probe < data.Placement.UniqueProbes.size(); ++probe)
+						{
+							const ProbeKey &key = data.Placement.UniqueProbes[probe];
+							PacketDebug::ProbePoint point;
+							point.center = ProbePosition(data.Placement, key);
+							point.radius = data.Placement.MinSpacing * 0.08f;
+							const float validity = data.OriginalValidity[probe];
+							if (debugMode == 6)
+							{
+								const Vector4 value = SH9EvaluateDiffuse(data.StaticSH[probe], Vector4::YAxis);
+								point.color = Color(std::min(1.0f, value.x), std::min(1.0f, value.y), std::min(1.0f, value.z), 1.0f);
+							}
+							else if (debugMode == 7)
+								point.color = validity >= 0.5f ? Color::Green : Color::Red;
+							else if (debugMode == 8)
+							{
+								bool any = false;
+								for (const Vector4 &coefficient : data.StaticSH[probe].Coefficients)
+									any = any || coefficient.SquareLength() > 1e-8f;
+								point.color = validity >= 0.5f ? Color::Green : (any ? Color::Yellow : Color::Red);
+							}
+							else if (debugMode == 9 && !data.SkyVisibility.empty())
+							{
+								const float sky = std::max(0.0f, std::min(1.0f, SH9EvaluateScalar(data.SkyVisibility[probe], Vector4::YAxis)));
+								point.color = Color(sky, sky, sky, 1.0f);
+							}
+							else
+								continue;
+							if (debugMode == 5)
+								point.color = levelColors[levelOf(key) % 6];
+							packet.debug.probePoints.push_back(point);
+						}
+					}
+				}
+			}
+			for (unsigned int i = 0; i < node->GetChildCount(); ++i)
+				walk(node->GetChildAt(i));
+		};
+		walk(Scene::Active->GetRootNode());
+		std::sort(packet.probeVolumes.begin(), packet.probeVolumes.end(), [](const PacketProbeVolume &a, const PacketProbeVolume &b) {
+			if (a.priority != b.priority)
+				return a.priority > b.priority;
+			const Vector4 aSize = a.boundsMax - a.boundsMin;
+			const Vector4 bSize = b.boundsMax - b.boundsMin;
+			const float aVolume = aSize.x * aSize.y * aSize.z;
+			const float bVolume = bSize.x * bSize.y * bSize.z;
+			if (aVolume != bVolume)
+				return aVolume < bVolume;
+			return a.stableOrder < b.stableOrder;
+		});
+	}
+
 	void DeferredPipeline::GatherFrame(const std::shared_ptr<SceneManager> &sceneManager, FramePacket &packet)
 	{
 		FURY_ZONE_NAMED("GatherFrame");
@@ -768,6 +902,8 @@ namespace
 			packet.viewportW = packet.renderTarget->GetWidth();
 			packet.viewportH = packet.renderTarget->GetHeight();
 		}
+
+		GatherProbeVolumes(packet);
 
 		// find visible nodes
 		auto query = RenderQuery::Create();
@@ -1688,7 +1824,7 @@ namespace
 				// first consumer (aerial perspective + cloud composite) and
 				// the renders bind their own FBOs, so run before pass bind.
 				if (packet.hdrMode && packet.sky.valid && packet.sky.enabled && packet.sky.owner
-					&& pass->GetName() == "pass_combine")
+					&& (pass->GetName() == "pass_combine" || pass->GetName() == "pass_probe_volume"))
 				{
 					int rtw = 1280, rth = 720;
 					if (pass->GetTextureCount(false) > 0 && pass->GetTextureAt(0, false) != nullptr)
@@ -1696,11 +1832,25 @@ namespace
 						rtw = pass->GetTextureAt(0, false)->GetWidth();
 						rth = pass->GetTextureAt(0, false)->GetHeight();
 					}
+					const bool ambientConsumer = pass->GetName() == "pass_probe_volume"
+						&& std::any_of(packet.probeVolumes.begin(), packet.probeVolumes.end(),
+							[](const PacketProbeVolume &volume) { return volume.skyOcclusion; });
 					packet.sky.owner->EnsureLutsRender(packet.sky.params, packet.camera,
-						rtw, rth, GetTextureByName("gbuffer_depth"), packet.frameIndex);
+						rtw, rth, GetTextureByName("gbuffer_depth"), packet.frameIndex, ambientConsumer);
 				}
-				pass->Bind();
-				DrawQuad(pass, packet);
+				if (pass->GetName() == "pass_probe_volume")
+				{
+					if (!packet.probeVolumes.empty())
+					{
+						pass->Bind();
+						DrawProbeVolumes(pass, packet);
+					}
+				}
+				else
+				{
+					pass->Bind();
+					DrawQuad(pass, packet);
+				}
 			}
 			else if (drawMode == DrawMode::SKY)
 			{
@@ -1769,7 +1919,7 @@ namespace
 			packet.switches.test((size_t)PipelineSwitch::MESH_BOUNDS) ||
 			packet.switches.test((size_t)PipelineSwitch::OCTREE_BOUNDS) ||
 			packet.switches.test((size_t)PipelineSwitch::EDITOR_GRID)) ||
-			!packet.debug.buoyMarks.empty())
+			!packet.debug.buoyMarks.empty() || !packet.debug.probeBoxes.empty() || !packet.debug.probePoints.empty())
 		{
 			// When an offscreen RenderTarget is set, the final composite
 			// pass rendered into it (see Pass::Bind). The last pass's
@@ -2825,6 +2975,77 @@ namespace
 		}
 	}
 
+	void DeferredPipeline::DrawProbeVolumes(const std::shared_ptr<Pass> &pass, FramePacket &packet)
+	{
+		const auto probeStart = std::chrono::steady_clock::now();
+		m_LastProbePassMs = 0.0;
+		m_LastProbeFallbackVolumes = 0;
+		auto shader = m_CurrentShader != nullptr ? m_CurrentShader : pass->GetFirstShader();
+		auto mesh = MeshUtil::GetUnitQuad();
+		RHICommandList *cmd = Cmd();
+		if (shader == nullptr || mesh == nullptr || cmd == nullptr)
+			return;
+		shader->Bind();
+		shader->BindMesh(mesh);
+		shader->BindCameraData(packet.camera);
+		shader->BindMatrix("u_camera_world", packet.camera.worldMatrix);
+		shader->BindFloat("u_ambient", packet.sky.valid && packet.sky.enabled
+			? 0.03f + 0.05f * packet.sky.params.daylight : 0.01f);
+		const bool ambientWanted = std::any_of(packet.probeVolumes.begin(), packet.probeVolumes.end(),
+			[](const PacketProbeVolume &volume) { return volume.skyOcclusion; });
+		std::shared_ptr<Texture> ambientSH = ambientWanted && packet.sky.valid && packet.sky.enabled && packet.sky.owner
+			? packet.sky.owner->GetAmbientSHTexture() : nullptr;
+		shader->BindInt("u_ambient_sh_enabled", ambientSH != nullptr ? 1 : 0);
+		static const char *staticNames[] = { "u_probe_sh0", "u_probe_sh1", "u_probe_sh2", "u_probe_sh3",
+			"u_probe_sh4", "u_probe_sh5", "u_probe_sh6" };
+		static const char *skyNames[] = { "u_probe_sky0", "u_probe_sky1", "u_probe_sky2" };
+		for (std::size_t index = packet.probeVolumes.size(); index-- > 0;)
+		{
+			const PacketProbeVolume &volume = packet.probeVolumes[index];
+			ProbeVolumeRHIGeneration::Ptr generation;
+			{
+				std::lock_guard<std::mutex> lock(volume.resources->Mutex);
+				generation = volume.resources->Generation;
+			}
+			if (generation == nullptr)
+			{
+				++m_LastProbeFallbackVolumes;
+				continue;
+			}
+			shader->BindFloat("u_bounds_min", volume.boundsMin.x, volume.boundsMin.y, volume.boundsMin.z);
+			shader->BindFloat("u_bounds_max", volume.boundsMax.x, volume.boundsMax.y, volume.boundsMax.z);
+			shader->BindFloat("u_global_origin", static_cast<float>(volume.globalOrigin.X),
+				static_cast<float>(volume.globalOrigin.Y), static_cast<float>(volume.globalOrigin.Z));
+			shader->BindFloat("u_indirection_dimensions", static_cast<float>(volume.indirectionDimensions[0]),
+				static_cast<float>(volume.indirectionDimensions[1]), static_cast<float>(volume.indirectionDimensions[2]));
+			shader->BindFloat("u_atlas_tiles", static_cast<float>(volume.atlasTiles[0]),
+				static_cast<float>(volume.atlasTiles[1]), static_cast<float>(volume.atlasTiles[2]));
+			shader->BindFloat("u_min_spacing", volume.minSpacing);
+			shader->BindFloat("u_level_count", static_cast<float>(volume.levelCount));
+			shader->BindFloat("u_normal_bias", volume.normalBias);
+			shader->BindInt("u_sky_occlusion", volume.skyOcclusion && generation->GetLayout().HasSky ? 1 : 0);
+			shader->BindInt("u_debug_mode", static_cast<int>(volume.debugMode));
+
+			cmd->SetTextureUnitCursor(0);
+			cmd->SetTexture("gbuffer_normal", GetTextureByName("gbuffer_normal")->GetRHITexture());
+			cmd->SetTexture("gbuffer_depth", GetTextureByName("gbuffer_depth")->GetRHITexture());
+			const auto &staticAtlases = generation->GetStaticAtlases();
+			for (int i = 0; i < 7; ++i)
+				cmd->SetTexture(staticNames[i], staticAtlases[i]);
+			const auto &skyAtlases = generation->GetSkyAtlases();
+			for (int i = 0; i < 3; ++i)
+				cmd->SetTexture(skyNames[i], skyAtlases[i]);
+			cmd->SetTexture("u_probe_indirection", generation->GetIndirectionTexture());
+			cmd->SetTexture("u_ambient_sh", ambientSH != nullptr ? ambientSH->GetRHITexture() : GetDummyTexture2D()->GetRHITexture());
+			cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
+			RenderUtil::Instance()->IncreaseDrawCall();
+			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
+		}
+		shader->UnBind();
+		m_LastProbePassMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - probeStart).count();
+	}
+
 	void DeferredPipeline::DrawQuad(const std::shared_ptr<Pass> &pass, const FramePacket &packet)
 	{
 		auto shader = m_CurrentShader;
@@ -2844,6 +3065,7 @@ namespace
 
 		shader->BindMesh(mesh);
 		shader->BindCameraData(packet.camera);
+		shader->BindInt("u_probe_enabled", packet.hdrMode && !packet.probeVolumes.empty() ? 1 : 0);
 
 		// When rendering into the editor's offscreen viewport RT (a
 		// non-sRGB RGBA8 FBO), GL_FRAMEBUFFER_SRGB is a no-op, so the

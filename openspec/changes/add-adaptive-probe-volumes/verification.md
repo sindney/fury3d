@@ -1,0 +1,65 @@
+# Adaptive Probe Volumes verification
+
+Date: 2026-12-07
+Host: macOS arm64, Apple M4 Pro
+
+## Native and headless suites
+
+- `build/probe_volume_tests`: pass, including textured UV/bilinear/wrap/sRGB sampling.
+- Normal CTest: 27 pass, 2 expected MoltenVK indirect skips, 0 fail. This includes OpenGL, Metal, and Vulkan SH9/probe-sampling goldens.
+- Headless manifest: 38 pass, 1 expected `ui_saved_scene_verify` skip, 1 pre-existing `pak_scene_load_pak` failure. The failure is the baseline's manifest expectation of 10 textures versus the local pak's 11; the same case passes with expectation 11.
+- Direct asset/CLI/streaming/Sponza semantic/probe-pak regressions: pass. Low/full-residency bake hashes match, CLI and in-process hashes match, cancellation preserves the old asset, corrupt assets fail closed, and isolated pak assets are valid/current with no loose APV dependency.
+- ASAN CTest: 27 pass, 2 expected MoltenVK indirect skips, 0 fail, including all backend SH9/probe-sampling goldens and Metal visibility/indirect execution checks.
+- ASAN native `probe_volume_tests`: pass with `detect_leaks=0` (macOS does not support the leak detector).
+
+## Focused shader and receiver fixtures
+
+`fury probe-volume-smoke` passes on OpenGL, Metal, and Vulkan. It covers exact probe positions (including the maximum volume boundary), trilinear partition of unity, invalid and all-invalid cells, valid-weight renormalization, thin-wall normal retries, coarse/fine transitions and level debug output, and outside-bounds discard. Readback tolerance is 2.5/255 per channel.
+
+The maintained feature-scene A/B suite passes on Metal. Static/dynamic, moved static/dynamic, overlap-priority, and stable-order-tie comparisons use mean absolute error <= 0.1, fraction of channel deltas above 8 <= 0.0001, and PSNR >= 50 dB. The final Metal run reported:
+
+- Static/dynamic: PSNR 73.10 dB.
+- Moved static/dynamic: PSNR 80.54 dB.
+- Overlap priority: PSNR 83.47 dB.
+- Stable tie: PSNR 70.44 dB.
+- Dynamic movement changed output by mean absolute 6.37 levels without changing the asset hash.
+
+## Sponza bake and package
+
+Final settings: 100/900 cm min/max spacing, 64 samples, 2 bounces, 1 dilation iteration, 25 cm normal bias, sky occlusion enabled.
+
+- 678 bricks, 20,674 unique probes, 2,173 original invalid probes.
+- Atlas bytes: 3,594,240. Indirection bytes: 6,160. Total: 3,600,400.
+- Bake time: 9.83 s with 12 jobs, 16.82 s with 4 jobs.
+- Identical content SHA-1 on both worker counts: `12cbb9dc69d895476f7651dd6729af5f125a3b84`.
+- Cook records that hash with `stale=false`. The isolated pak boots without loose project assets and includes the probe/ambient shader variants.
+
+The capture runner asserts non-black initialized output, one hash across all scenarios, and zero volume-upload fallbacks. It also verifies that disabling only live sky occlusion changes output (7.43 mean absolute levels on Metal) without changing the asset hash. The component setting, not the baked flag, drives the current frame; rebaking is only required when sky visibility data is absent.
+
+The revised editor test passes with the `Change` asset picker, Bake tooltip, and viewport `GI` debug submenu. Hash and counts are no longer standalone inspector labels, and debug changes remain non-persistent. It uses minimum mean absolute deltas of 0.001 for probe on/off and 0.01 for noon/sunset, not cross-backend pixel identity. Values below are mean absolute 0-255 channel deltas.
+
+| Backend / mode | Open on/off | Covered on/off | Noon/sunset | Probe CPU submit |
+| --- | ---: | ---: | ---: | ---: |
+| Metal, render thread on | 4.01 | 7.84 | 8.21 | 0.028-0.031 ms |
+| Metal, render thread off | 0.87 | 5.35 | 8.18 | 0.029-0.038 ms |
+| OpenGL, render thread on | 19.16 | 3.39 | 1.02 | 0.018-0.026 ms |
+| Vulkan/MoltenVK, render thread on | 12.74 | 5.76 | 8.21 | 0.030-0.043 ms |
+
+Probe CPU submit is the measured `DrawProbeVolumes` command-submission cost, not a GPU timestamp. All captured frames report zero volume-upload fallbacks. The 2,173 original invalid probes and the direct all-invalid/outside-bounds shader discards are reported separately; there is no per-pixel GPU fallback counter.
+
+## Lifetime and ASAN
+
+- Normal Metal replacement/toggle/resize soak: pass.
+- ASAN Metal render-thread-on and render-thread-off replacement/toggle/resize soaks: pass with `detect_leaks=0:abort_on_error=1`.
+- ASAN headless manifest: 38 pass, 1 expected skip, and only the same pre-existing 10-vs-11 pak texture expectation mismatch as the normal lane.
+- ASAN isolated probe pak: valid/current generations, no loose APV dependency, no sanitizer errors.
+- Revised editor UI and live sky-toggle Metal captures also pass under ASAN with the same options.
+- Rapid selected-GI dock-splitter dragging (120 alternating drags) reproduces a threaded `objc_retain` failure in Metal ImGui rendering when viewport textures are replaced. GUI snapshots now retain their referenced viewport textures until rendering completes. The same stress passes three times under ASAN with render thread enabled and also passes in the normal build; the focused APV editor workflow remains green.
+
+## Remaining acceptance items and limitations
+
+- Native Windows build/bake/render/pak validation was not run because no Windows host is available. MoltenVK results are not presented as native Windows evidence.
+- User visual review of the Sponza open/covered/thin-wall and noon/sunset captures remains open.
+- CPU diffuse-texture baking requires uncompressed source images; the maintained Sponza source uses supported JPEG/PNG files. Cooked BCn inputs are rejected with an explicit error instead of being sampled incorrectly.
+- The quality fallback uses the existing ambient term when no valid probes remain; a separate coarser-brick fallback is not claimed.
+- Sky relighting updates only the ambient-sky/visibility product. Directional and punctual bounce data remains from the original bake and requires a rebake after those lights change.

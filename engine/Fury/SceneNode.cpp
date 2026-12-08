@@ -1,4 +1,5 @@
 #include "Fury/MathUtil.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Archive.h"
 #include "Fury/BodySetup.h"
 #include "Fury/Camera.h"
@@ -30,6 +31,7 @@ namespace fury
 	{
 		{ "MeshRender",       []() -> Component::Ptr { return MeshRender::Create(nullptr, nullptr); } },
 		{ "Light",            []() -> Component::Ptr { return Light::Create(); } },
+		{ "AdaptiveProbeVolume", []() -> Component::Ptr { return AdaptiveProbeVolume::Create(); } },
 		{ "Camera",           []() -> Component::Ptr { return Camera::Create(); } },
 		{ "Transform",        []() -> Component::Ptr { return Transform::Create(); } },
 		{ "Animator",         []() -> Component::Ptr { return Animator::Create(); } },

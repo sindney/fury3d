@@ -39,6 +39,7 @@ namespace fury
 		clusterLodEnabled = false;
 		clusterLodError = 1.0f;
 		lights.clear();
+		probeVolumes.clear();
 		localLightIndices.clear();
 		instanced.clear();
 		particles.clear();

@@ -12,6 +12,7 @@
 #include "Fury/ParticleSystem.h"
 #include "Fury/PostProcessEffect.h"
 #include "Fury/PostProcessRegistry.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/Scene.h"
 #include "Fury/Texture.h"
 #include "ImGui/imgui.h"
@@ -128,6 +129,24 @@ void CollectOceanWaves(std::vector<PickerEntry>& out) {
 	});
 }
 
+void CollectProbeVolumes(std::vector<PickerEntry>& out) {
+	if (!Scene::Active) return;
+	auto em = Scene::Active->GetEntityManager();
+	if (!em) return;
+	em->ForEach<ProbeVolumeAsset>([&](const std::shared_ptr<ProbeVolumeAsset>& asset) {
+		char buf[300];
+		if (asset->IsValid()) {
+			const auto &data = asset->GetData();
+			std::snprintf(buf, sizeof(buf), "%s    %zu bricks x %zu probes", asset->GetPath().c_str(),
+				data.Placement.Bricks.size(), data.Placement.UniqueProbes.size());
+		} else {
+			std::snprintf(buf, sizeof(buf), "%s    (invalid)", asset->GetPath().c_str());
+		}
+		out.push_back({buf, asset->GetPath(), std::static_pointer_cast<void>(asset)});
+		return true;
+	});
+}
+
 void CollectAnimationClipsIntoEntries(std::vector<PickerEntry>& out) {
 	for (const auto& c : CollectAnimationClips()) {
 		// Show duration in seconds alongside the name so clips with
@@ -183,6 +202,8 @@ void CollectByType(std::type_index type,
 		CollectParticleSystems(out);
 	else if (type == typeid(OceanWaves))
 		CollectOceanWaves(out);
+	else if (type == typeid(ProbeVolumeAsset))
+		CollectProbeVolumes(out);
 	else if (type == typeid(PostProcessEffect))
 		CollectPostProcessEffects(out);
 	// Unknown type: leave out empty -- the OK button stays

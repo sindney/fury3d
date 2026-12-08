@@ -114,6 +114,10 @@
    "path": "Resource/Shader/Lambert/PbrCombine.glsl"
   },
   {
+   "name": "probe_volume_shader",
+   "path": "Resource/Shader/Lambert/ProbeVolume.glsl"
+  },
+  {
    "name": "sky_raymarch_shader",
    "path": "Resource/Shader/Atmosphere/SkyRayMarch.glsl"
   },
@@ -918,6 +922,14 @@
    "height": 720
   },
   {
+   "name": "hdr_probe",
+   "format": "rgba16f",
+   "width": 1280,
+   "height": 720,
+   "filter": "nearest",
+   "wrap": "clamp_to_edge"
+  },
+  {
    "name": "hdr_composite",
    "format": "rgba16f",
    "width": 1280,
@@ -987,14 +999,40 @@
    "drawMode": "light"
   },
   {
+   "name": "pass_probe_volume",
+   "camera": "camNode",
+   "shaders": [
+    "probe_volume_shader"
+   ],
+   "index": 2,
+   "input": [
+    "gbuffer_normal",
+    "gbuffer_depth"
+   ],
+   "output": [
+    "hdr_probe"
+   ],
+   "blendMode": "replace",
+   "clearMode": "color",
+   "clearColor": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "depth_write": false,
+   "drawMode": "quad"
+  },
+  {
    "name": "pass_combine",
    "camera": "camNode",
    "shaders": [
     "pbr_combine_shader"
    ],
-   "index": 2,
+   "index": 3,
    "input": [
     "hdr_light",
+    "hdr_probe",
     "gbuffer_diffuse",
     "gbuffer_depth"
    ],
@@ -1010,7 +1048,7 @@
    "shaders": [
     "sky_raymarch_shader"
    ],
-   "index": 3,
+   "index": 4,
    "input": [
     "gbuffer_depth"
    ],
@@ -1028,7 +1066,7 @@
    "shaders": [
     "ocean_surface_shader"
    ],
-   "index": 4,
+   "index": 5,
    "input": [],
    "output": [
     "gbuffer_depth",
@@ -1054,7 +1092,7 @@
     "forward_skin_shadow_shader",
     "forward_notexture_skin_shadow_shader"
    ],
-   "index": 5,
+   "index": 6,
    "input": [],
    "output": [
     "gbuffer_depth",
@@ -1072,7 +1110,7 @@
    "shaders": [
     "pbr_final_shader"
    ],
-   "index": 6,
+   "index": 7,
    "input": [
     "hdr_composite"
    ],

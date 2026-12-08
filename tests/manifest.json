@@ -1955,6 +1955,45 @@
    "timeout": 600,
    "tags": ["streaming", "instancing", "coalescing"],
    "requires": ["{examples}/Projects/ocean/ocean_island.bin"]
+  },
+  {
+   "id": "probe_sponza_semantic",
+   "lane": "headless",
+   "script": "{tests}/lua/probe_sponza_semantic.lua",
+   "scene": "Projects/sponza_gi/sponza_gi.bin",
+   "timeout": 300,
+   "tags": ["probe", "sponza", "semantic"],
+   "requires": [
+    "{examples}/Projects/sponza_gi/sponza_gi.bin",
+    "{examples}/Projects/sponza_gi/ProbeVolumes/gi.apv"
+   ]
+  },
+  {
+   "id": "probe_focused_render",
+   "lane": "render",
+   "command": [
+    "python3", "{tests}/probe_focused_render.py", "--backend", "{rhi}",
+    "--binary", "{examples}/fury", "--artifacts", "{artifacts}/probe-focused"
+   ],
+   "display": true,
+   "timeout": 900,
+   "tags": ["render", "probe", "interpolation", "receivers"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "probe_sponza_render",
+   "lane": "render",
+   "command": [
+    "python3", "{tests}/probe_sponza_render.py", "--backend", "{rhi}",
+    "--binary", "{examples}/fury", "--artifacts", "{artifacts}/probe-sponza"
+   ],
+   "display": true,
+   "timeout": 900,
+   "tags": ["render", "probe", "sponza", "sky"],
+   "requires": [
+    "{examples}/Projects/sponza_gi/sponza_gi.bin",
+    "{examples}/Projects/sponza_gi/ProbeVolumes/gi.apv"
+   ]
   }
  ]
 }

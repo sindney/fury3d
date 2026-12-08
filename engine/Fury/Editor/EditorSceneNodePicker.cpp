@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Fury/AnimationPlayer.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/BodySetup.h"
 #include "Fury/BuoyancyComponent.h"
 #include "Fury/Camera.h"
@@ -48,6 +49,7 @@ static const CompInfo kKnownComps[] = {
 	{typeid(Transform),           "Transform"},
 	{typeid(Camera),              "Camera"},
 	{typeid(Light),               "Light"},
+	{typeid(AdaptiveProbeVolume), "AdaptiveProbeVolume"},
 	{typeid(MeshRender),          "MeshRender"},
 	{typeid(InstancedMeshRender), "InstancedMeshRender"},
 	{typeid(Animator),            "Animator"},
@@ -65,6 +67,7 @@ bool HasComp(const SceneNode& node, std::type_index tid) {
 	if (tid == typeid(Transform))           return node.GetComponent<Transform>()           != nullptr;
 	if (tid == typeid(Camera))              return node.GetComponent<Camera>()              != nullptr;
 	if (tid == typeid(Light))               return node.GetComponent<Light>()               != nullptr;
+	if (tid == typeid(AdaptiveProbeVolume)) return node.GetComponent<AdaptiveProbeVolume>() != nullptr;
 	if (tid == typeid(MeshRender))          return node.GetComponent<MeshRender>()          != nullptr;
 	if (tid == typeid(InstancedMeshRender)) return node.GetComponent<InstancedMeshRender>() != nullptr;
 	if (tid == typeid(Animator))            return node.GetComponent<Animator>()            != nullptr;

@@ -15,6 +15,7 @@
 #include "Fury/Gui.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
+#include "Fury/Texture.h"
 #include "Fury/Log.h"
 
 #include <SFML/Window.hpp>
@@ -40,6 +41,8 @@ namespace fury
 		static float m_GlobalScale = 1.0f;
 
 		static UiRenderer m_Renderer = UiRenderer::OpenGL3;
+
+		static std::vector<std::shared_ptr<Texture>> s_RetainForNextSnapshot;
 
 		// Optional Lua-supplied callback invoked inside the main menu bar.
 		// Cleared by the launcher before sol::state destruction.
@@ -306,12 +309,19 @@ namespace fury
 			// Own copy of the atlas texture list: the render thread must not
 			// read ImGui's live list, which the game thread rewrites.
 			ImVector<ImTextureData*> textures;
+			std::vector<std::shared_ptr<Texture>> retainedTextures;
 			~GuiFrameData()
 			{
 				for (auto *l : lists)
 					delete l;
 			}
 		};
+
+		void RetainTextureForNextSnapshot(const std::shared_ptr<Texture> &texture)
+		{
+			if (texture != nullptr)
+				s_RetainForNextSnapshot.push_back(texture);
+		}
 
 		std::shared_ptr<void> BuildDrawDataSnapshot()
 		{
@@ -322,6 +332,8 @@ namespace fury
 			if (src == nullptr || !src->Valid) return nullptr;
 
 			auto out = std::make_shared<GuiFrameData>();
+			out->retainedTextures = std::move(s_RetainForNextSnapshot);
+			s_RetainForNextSnapshot.clear();
 			out->drawData.Valid = true;
 			out->drawData.DisplayPos = src->DisplayPos;
 			out->drawData.DisplaySize = src->DisplaySize;

@@ -13,6 +13,7 @@
 #include "Fury/Mesh.h"
 #include "Fury/OceanWaves.h"
 #include "Fury/ParticleSystem.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/Scene.h"
 #include "Fury/Texture.h"
 #include "Fury/Editor/Editor.h"
@@ -104,6 +105,7 @@ void BuildFolderSet(std::set<std::string>& folders) {
 			CollectAssetPaths<ParticleSystem>(em, folders);
 			CollectAssetPaths<Heightmap>(em, folders);
 			CollectAssetPaths<OceanWaves>(em, folders);
+		CollectAssetPaths<ProbeVolumeAsset>(em, folders);
 		}
 	}
 	folders.insert(kContentRoot);

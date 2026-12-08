@@ -27,12 +27,14 @@
 #include "Fury/Frustum.h"
 #include "Fury/Matrix4.h"
 #include "Fury/ParticleModules.h"
+#include "Fury/ProbePlacement.h"
 #include "Fury/SkyAtmosphere.h"
 #include "Fury/Vector4.h"
 
 namespace fury
 {
 	class Material;
+	struct ProbeVolumeGPUState;
 
 	class Mesh;
 
@@ -337,6 +339,11 @@ namespace fury
 
 		std::shared_ptr<Texture> moonTexture;
 
+		// 7x1 RGBA16F ambient SH9 of the sky-view LUT (flat channels 0..26,
+		// alpha zero). Rendered only when a sky-occlusion consumer exists;
+		// contents stale unless EnsureLutsRender ran with that flag.
+		std::shared_ptr<Texture> ambientSH;
+
 		// The component itself, for the render-side EnsureLutsRender entry
 		// only (touches GL-resource members exclusively). Null when invalid.
 		std::shared_ptr<SkyAtmosphere> owner;
@@ -364,6 +371,37 @@ namespace fury
 		};
 
 		std::vector<BuoyMark> buoyMarks;        // BUOYANCY_DEBUG
+
+		struct ProbeBox
+		{
+			BoxBounds bounds;
+			Color color = Color::White;
+		};
+		struct ProbePoint
+		{
+			Vector4 center;
+			float radius = 1.0f;
+			Color color = Color::White;
+		};
+		std::vector<ProbeBox> probeBoxes;
+		std::vector<ProbePoint> probePoints;
+	};
+
+	struct PacketProbeVolume
+	{
+		Vector4 boundsMin;
+		Vector4 boundsMax;
+		ProbeKey globalOrigin;
+		float minSpacing = 100.0f;
+		std::uint32_t levelCount = 1;
+		std::array<std::uint32_t, 3> atlasTiles{};
+		std::array<std::int32_t, 3> indirectionDimensions{};
+		float normalBias = 25.0f;
+		bool skyOcclusion = true;
+		int priority = 0;
+		std::uint32_t stableOrder = 0;
+		unsigned int debugMode = 0;
+		std::shared_ptr<ProbeVolumeGPUState> resources;
 	};
 
 	// The frame. Produced by DeferredPipeline::GatherFrame on the game
@@ -395,6 +433,8 @@ namespace fury
 		float visibilitySoftwareThreshold = 64.0f;
 
 		std::vector<PacketLight> lights;
+
+		std::vector<PacketProbeVolume> probeVolumes;
 
 		std::vector<unsigned int> localLightIndices;
 

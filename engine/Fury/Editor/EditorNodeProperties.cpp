@@ -6,6 +6,7 @@
 #include <random>
 
 #include "Fury/Camera.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Component.h"
 #include "Fury/ClusterLodBuilder.h"
 #include "Fury/ClusterLodImport.h"
@@ -39,6 +40,8 @@
 #include "Fury/ParticleRenderer.h"
 #include "Fury/ParticleSystem.h"
 #include "Fury/PlayerController.h"
+#include "Fury/ProbeBakeJob.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
@@ -1405,6 +1408,152 @@ void RenderTerrainBody(SceneNode* node, Terrain* terrain) {
 	}
 }
 
+void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume) {
+	auto shared = std::static_pointer_cast<AdaptiveProbeVolume>(node->GetComponent(typeid(AdaptiveProbeVolume)));
+	bool enabled = volume->GetEnabled();
+	if (ImGui::Checkbox("Enabled", &enabled)) {
+		volume->SetEnabled(enabled);
+		Editor::MarkSceneDirty();
+	}
+	Vector4 min = volume->GetBounds().GetMin();
+	Vector4 max = volume->GetBounds().GetMax();
+	bool boundsChanged = ImGui::DragFloat3("Bounds Min", &min.x, 1.0f);
+	boundsChanged |= ImGui::DragFloat3("Bounds Max", &max.x, 1.0f);
+	if (boundsChanged) {
+		volume->SetBounds(BoxBounds(min, max));
+		Editor::MarkSceneDirty();
+	}
+	if (ImGui::Button("Fit To Static Geometry") && Scene::Active) {
+		ProbeSnapshot snapshot = GatherProbeSnapshot(*Scene::Active);
+		if (snapshot && !snapshot.Triangles.empty()) {
+			BoxBounds world(snapshot.BoundsMin, snapshot.BoundsMax);
+			volume->SetBounds(node->GetWorldMatrix().Inverse().Multiply(world));
+			Editor::MarkSceneDirty();
+		}
+	}
+	int priority = volume->GetOverlapPriority();
+	if (ImGui::InputInt("Overlap Priority", &priority)) {
+		volume->SetOverlapPriority(priority);
+		Editor::MarkSceneDirty();
+	}
+	float minSpacing = volume->GetMinSpacing();
+	if (ImGui::DragFloat("Min Spacing (cm)", &minSpacing, 1.0f, 1.0f, 1000000.0f)) {
+		volume->SetMinSpacing(minSpacing);
+		Editor::MarkSceneDirty();
+	}
+	float maxSpacing = volume->GetMaxSpacing();
+	if (ImGui::DragFloat("Max Spacing (cm)", &maxSpacing, 1.0f, 1.0f, 1000000.0f)) {
+		volume->SetMaxSpacing(maxSpacing);
+		Editor::MarkSceneDirty();
+	}
+	int samples = static_cast<int>(volume->GetSamples());
+	if (ImGui::InputInt("Ray Samples", &samples)) {
+		volume->SetSamples(static_cast<std::uint32_t>(std::max(1, samples)));
+		Editor::MarkSceneDirty();
+	}
+	int bounces = static_cast<int>(volume->GetBounces());
+	if (ImGui::InputInt("Bounces", &bounces)) {
+		volume->SetBounces(static_cast<std::uint32_t>(std::max(0, std::min(16, bounces))));
+		Editor::MarkSceneDirty();
+	}
+	int dilation = static_cast<int>(volume->GetDilationIterations());
+	if (ImGui::InputInt("Dilation Iterations", &dilation)) {
+		volume->SetDilationIterations(static_cast<std::uint32_t>(std::max(0, std::min(64, dilation))));
+		Editor::MarkSceneDirty();
+	}
+	float normalBias = volume->GetNormalBias();
+	if (ImGui::DragFloat("Normal Bias (cm)", &normalBias, 0.1f, 0.0f, 10000.0f)) {
+		volume->SetNormalBias(normalBias);
+		Editor::MarkSceneDirty();
+	}
+	bool skyOcclusion = volume->GetSkyOcclusion();
+	if (ImGui::Checkbox("Sky Occlusion", &skyOcclusion)) {
+		volume->SetSkyOcclusion(skyOcclusion);
+		Editor::MarkSceneDirty();
+	}
+	const bool hasAsset = !volume->GetAssetPath().empty();
+	if (ImGui::Button("Change##probeasset"))
+		ImGui::OpenPopup("ProbeVolumeAssetPicker");
+	ImGui::SameLine();
+	if (!hasAsset) ImGui::BeginDisabled();
+	if (ImGui::Button("->##probeasset"))
+		Editor::SelectAssetInBrowser(typeid(ProbeVolumeAsset), volume->GetAssetPath());
+	if (!hasAsset) ImGui::EndDisabled();
+	ImGui::SameLine();
+	if (!hasAsset) ImGui::BeginDisabled();
+	if (ImGui::Button("x##probeasset")) {
+		volume->SetAssetPath("");
+		Editor::MarkSceneDirty();
+	}
+	if (!hasAsset) ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::TextUnformatted("ProbeVolume:");
+	ImGui::SameLine();
+	if (hasAsset)
+		ImGui::TextUnformatted(volume->GetAssetPath().c_str());
+	else
+		ImGui::TextDisabled("(none)");
+	RenderAssetPickerModal("ProbeVolumeAssetPicker", "Pick Probe Volume", typeid(ProbeVolumeAsset),
+		[volume](std::shared_ptr<void> p) {
+			auto asset = std::static_pointer_cast<ProbeVolumeAsset>(p);
+			volume->SetAssetPath(asset ? asset->GetPath() : "");
+			Editor::MarkSceneDirty();
+		});
+	ImGui::Text("Status: %s (stale mask 0x%x)", volume->GetRuntimeStatus().c_str(), volume->GetStaleMask());
+
+	if (ImGui::Button("Preview Placement")) {
+		auto job = ProbeBakeJob::Create();
+		job->Prepare(Scene::Active, shared);
+		volume->SetPreviewJob(job);
+	}
+	if (auto preview = volume->GetPreviewJob()) {
+		const auto &stats = preview->GetStatistics();
+		ImGui::Text("Preview: %u bricks, %u unique probes", stats.BrickCount, stats.ProbeCount);
+		if (!preview->GetError().empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", preview->GetError().c_str());
+	}
+
+	auto active = volume->GetActiveBakeJob();
+	if (!active && ImGui::Button("Bake")) {
+		auto job = volume->GetPreviewJob();
+		if (!job || job->GetState() != ProbeBakeState::Ready) {
+			job = ProbeBakeJob::Create();
+			job->Prepare(Scene::Active, shared);
+		}
+		if (job->GetState() == ProbeBakeState::Ready && job->Start())
+			volume->SetActiveBakeJob(job);
+	}
+	if (!active && ImGui::IsItemHovered()) {
+		if (auto asset = volume->GetAsset()) {
+			const auto &data = asset->GetData();
+			ImGui::SetTooltip("%zu bricks, %zu probes, %u invalid\nHash: %s",
+				data.Placement.Bricks.size(), data.Placement.UniqueProbes.size(), data.InvalidProbeCount,
+				asset->GetContentHash().c_str());
+		} else {
+			ImGui::SetTooltip("No valid probe asset");
+		}
+	}
+	if (active) {
+		const ProbeBakeState state = active->GetState();
+		if (state == ProbeBakeState::Completed) {
+			if (active->Integrate())
+				Editor::MarkSceneDirty();
+			volume->SetActiveBakeJob(nullptr);
+		}
+		else if (state == ProbeBakeState::Running) {
+			ImGui::ProgressBar(active->GetProgress());
+			ImGui::Text("Baking %.1fs", active->GetElapsedSeconds());
+			if (ImGui::Button("Cancel"))
+				active->Cancel();
+		}
+		else {
+			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", active->GetError().c_str());
+			if (ImGui::Button("Clear Bake State"))
+				volume->SetActiveBakeJob(nullptr);
+		}
+	}
+}
+
 // OceanComponent: mode, wave asset, geometry, shading, foam.
 void RenderOceanBody(SceneNode* node, OceanComponent* ocean) {
 	if (!ocean) return;
@@ -1706,6 +1855,7 @@ static const std::vector<ComponentEntry>& ComponentRenderTable() {
 	static const std::vector<ComponentEntry> table = {
 		{"Transform", typeid(Transform), false, [](SceneNode* n, Component* c) { RenderTransformBody(n, static_cast<Transform*>(c)); }},
 		{"Light", typeid(Light), true, [](SceneNode* n, Component* c) { RenderLightBody(n, static_cast<Light*>(c)); }},
+		{"AdaptiveProbeVolume", typeid(AdaptiveProbeVolume), true, [](SceneNode* n, Component* c) { RenderAdaptiveProbeVolumeBody(n, static_cast<AdaptiveProbeVolume*>(c)); }},
 		{"Camera", typeid(Camera), true, [](SceneNode* n, Component* c) { RenderCameraBody(n, static_cast<Camera*>(c)); }},
 		{"MeshRender", typeid(MeshRender), true, [](SceneNode* n, Component* c) { RenderMeshRenderBody(n, static_cast<MeshRender*>(c)); }},
 		{"Animator", typeid(Animator), true, [](SceneNode* n, Component* c) { RenderAnimatorBody(n, static_cast<Animator*>(c)); }},

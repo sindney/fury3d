@@ -47,6 +47,7 @@
 #include "Fury/PakFile.h"
 #include "Fury/Pipeline.h"
 #include "Fury/PostProcessRegistry.h"
+#include "Fury/ProbeBakeJob.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RenderUtil.h"
@@ -73,6 +74,7 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +84,7 @@
 #include <iostream>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #undef LoadString
@@ -140,6 +143,7 @@ namespace fury
 			"SUBCOMMANDS\n"
 			"  cook           cook a scene's assets (texture compression via DDC)\n"
 			"  package        cook + pack a scene into a deployable .pak\n"
+			"  bake-probes    bake adaptive probe volumes without a window or GPU context\n"
 			"  convert        convert assets between formats (glTF/FBX -> engine scene.json/.bin)\n"
 			"                 plus scene -> scene (.json <-> .bin)\n"
 			"  info           print a CPU-side summary of a scene or asset file\n"
@@ -1891,6 +1895,183 @@ namespace fury
 			return rc;
 		}
 
+#if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
+		constexpr const char *kBakeProbesHelp =
+			"furye-cli bake-probes -- bake adaptive probe volumes headlessly\n\n"
+			"USAGE\n"
+			"  furye-cli bake-probes <scene> [--volume <node-name>] [--output <path>]\n"
+			"                        [--samples <count>] [--bounces <count>] [--jobs <count>]\n\n"
+			"With no volume selector, every enabled volume is baked. --output requires --volume.\n";
+
+		int DoBakeProbes(int argc, char **argv)
+		{
+			if (argc < 3 || WantsHelp(argv[2]))
+			{
+				std::cout << kBakeProbesHelp;
+				return argc < 3 ? 1 : 0;
+			}
+			const std::string scenePath = argv[2];
+			std::string volumeName;
+			ProbeBakeOptions options;
+			bool outputSpecified = false;
+			auto parseInt = [](const char *text, int &value) {
+				char *end = nullptr;
+				const long parsed = std::strtol(text, &end, 10);
+				if (end == text || *end != '\0' || parsed < std::numeric_limits<int>::min()
+					|| parsed > std::numeric_limits<int>::max())
+					return false;
+				value = static_cast<int>(parsed);
+				return true;
+			};
+			for (int i = 3; i < argc; ++i)
+			{
+				const std::string flag = argv[i];
+				if (i + 1 >= argc)
+				{
+					std::cerr << "furye-cli bake-probes: missing value for " << flag << "\n";
+					return 1;
+				}
+				const std::string value = argv[++i];
+				if (flag == "--volume") volumeName = value;
+				else if (flag == "--output") { options.OutputPath = value; outputSpecified = true; }
+				else if (flag == "--samples")
+				{
+					if (!parseInt(value.c_str(), options.Samples) || options.Samples <= 0)
+					{
+						std::cerr << "furye-cli bake-probes: --samples must be a positive integer\n";
+						return 1;
+					}
+				}
+				else if (flag == "--bounces")
+				{
+					if (!parseInt(value.c_str(), options.Bounces) || options.Bounces < 0 || options.Bounces > 16)
+					{
+						std::cerr << "furye-cli bake-probes: --bounces must be in 0..16\n";
+						return 1;
+					}
+				}
+				else if (flag == "--jobs")
+				{
+					int jobs = 0;
+					if (!parseInt(value.c_str(), jobs) || jobs <= 0 || jobs > 256)
+					{
+						std::cerr << "furye-cli bake-probes: --jobs must be in 1..256\n";
+						return 1;
+					}
+					options.Jobs = static_cast<unsigned int>(jobs);
+				}
+				else
+				{
+					std::cerr << "furye-cli bake-probes: unknown option '" << flag << "'\n";
+					return 1;
+				}
+			}
+			if (outputSpecified && volumeName.empty())
+			{
+				std::cerr << "furye-cli bake-probes: --output requires --volume\n";
+				return 1;
+			}
+			auto scene = LoadSceneForExecImpl(scenePath);
+			if (scene == nullptr)
+			{
+				std::cerr << "furye-cli bake-probes: failed to load scene '" << scenePath << "'\n";
+				return 1;
+			}
+			const Scene::Ptr previousActive = Scene::Active;
+			Scene::Active = scene;
+			struct ActiveGuard
+			{
+				Scene::Ptr Previous;
+				~ActiveGuard() { Scene::Active = Previous; }
+			} guard{ previousActive };
+
+			std::vector<std::pair<std::string, AdaptiveProbeVolume::Ptr>> enabled;
+			std::vector<std::pair<std::string, AdaptiveProbeVolume::Ptr>> named;
+			std::function<void(const SceneNode::Ptr &)> walk = [&](const SceneNode::Ptr &node) {
+				if (node == nullptr)
+					return;
+				auto volume = node->GetComponent<AdaptiveProbeVolume>();
+				if (volume != nullptr)
+				{
+					if (!volumeName.empty() && node->GetName() == volumeName)
+						named.push_back({ node->GetName(), volume });
+					if (volume->GetEnabled())
+						enabled.push_back({ node->GetName(), volume });
+				}
+				for (unsigned int i = 0; i < node->GetChildCount(); ++i)
+					walk(node->GetChildAt(i));
+			};
+			walk(scene->GetRootNode());
+			if (!volumeName.empty())
+			{
+				if (named.empty())
+				{
+					std::cerr << "furye-cli bake-probes: volume '" << volumeName << "' not found\n";
+					return 1;
+				}
+				if (named.size() != 1)
+				{
+					std::cerr << "furye-cli bake-probes: volume name '" << volumeName << "' is ambiguous\n";
+					return 1;
+				}
+				if (!named[0].second->GetEnabled())
+				{
+					std::cerr << "furye-cli bake-probes: volume '" << volumeName << "' is disabled\n";
+					return 1;
+				}
+				enabled = named;
+			}
+			if (enabled.empty())
+			{
+				std::cerr << "furye-cli bake-probes: scene has no enabled probe volumes\n";
+				return 1;
+			}
+
+			for (const auto &entry : enabled)
+			{
+				auto job = ProbeBakeJob::Create();
+				if (!job->Prepare(scene, entry.second, options))
+				{
+					std::cerr << "furye-cli bake-probes: " << entry.first << ": " << job->GetError() << "\n";
+					return 1;
+				}
+				std::cout << "bake-probes: " << entry.first << " prepared " << job->GetStatistics().BrickCount
+					<< " bricks, " << job->GetStatistics().ProbeCount << " unique probes; tracing with "
+					<< options.Jobs << " job(s)\n";
+				if (!job->Start())
+				{
+					std::cerr << "furye-cli bake-probes: failed to start " << entry.first << "\n";
+					return 1;
+				}
+				while (job->GetState() == ProbeBakeState::Running)
+				{
+					std::cout << "\rbake-probes: " << entry.first << " " << static_cast<int>(job->GetProgress() * 100.0f)
+						<< "%" << std::flush;
+					std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				}
+				job->Wait();
+				std::cout << "\rbake-probes: " << entry.first << " tracing complete\n";
+				if (job->GetState() != ProbeBakeState::Completed)
+				{
+					std::cerr << "furye-cli bake-probes: " << entry.first << ": " << job->GetError() << "\n";
+					return 1;
+				}
+				if (!job->Integrate())
+				{
+					std::cerr << "furye-cli bake-probes: " << entry.first << ": " << job->GetError() << "\n";
+					return 1;
+				}
+				const ProbeBakeStatistics &stats = job->GetStatistics();
+				std::cout << "bake-probes: " << entry.first << " wrote " << stats.OutputPath << "\n"
+					<< "  bricks=" << stats.BrickCount << " probes=" << stats.ProbeCount
+					<< " invalid=" << stats.InvalidProbeCount << " elapsed=" << stats.ElapsedSeconds << "s\n"
+					<< "  atlas_bytes=" << stats.AtlasBytes << " indirection_bytes=" << stats.IndirectionBytes
+					<< "\n  sha1=" << stats.ContentHash << "\n";
+			}
+			return 0;
+		}
+#endif
+
 		int DoInfo(int argc, char **argv)
 		{
 			if (argc < 3 || WantsHelp(argv[2]))
@@ -1917,7 +2098,7 @@ namespace fury
 			"convert", "info", "exec", "help", "--help", "-h", "version", "--version",
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
 			// furye-cli: editor-side tooling joins the dispatch.
-			"cook", "package", "exec-script", "kraut", "shaderc", "migrate-cluster-lod",
+			"cook", "package", "exec-script", "kraut", "shaderc", "migrate-cluster-lod", "bake-probes",
 #endif
 			nullptr,
 		};
@@ -2146,6 +2327,7 @@ namespace fury
 			if (sub == "exec-script")                              return DoExecScript(cli_argc, cli_argv_ptr);
 			if (sub == "shaderc")                                  return DoShaderc(cli_argc, cli_argv_ptr);
 			if (sub == "migrate-cluster-lod")                      return DoMigrateClusterLod(cli_argc, cli_argv_ptr);
+			if (sub == "bake-probes")                                return DoBakeProbes(cli_argc, cli_argv_ptr);
 #endif
 			std::cerr << kProgName << ": unknown subcommand '" << sub << "'\n\n" << TopHelp();
 			return 1;

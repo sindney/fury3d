@@ -1,10 +1,12 @@
 #include "Fury/RHI/RHIBackend.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 
+#include "Fury/FileUtil.h"
 #include "Fury/Log.h"
 #include "Fury/ShaderCache.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -294,6 +296,135 @@ namespace fury
 					<< "," << static_cast<int>(readback.Pixels[center + 3]);
 			}
 			return true;
+		}
+
+		int ProbeSH9Golden()
+		{
+			if (GRHIDevice == nullptr)
+				return 1;
+			auto fail = [&](const char *message) {
+				FURYE << "RHI SH9 golden: " << message;
+				return 1;
+			};
+
+			std::string source;
+			std::string include;
+			if (!FileUtil::LoadString("Resource/Shader/Probe/SH9Golden.glsl", source)
+				|| !FileUtil::LoadString("Resource/Shader/SH9.glsl", include))
+				return fail("shader fixture load failed");
+			const std::string directive = "#include \"../SH9.glsl\"";
+			const size_t includePosition = source.find(directive);
+			if (includePosition == std::string::npos)
+				return fail("include directive not found");
+			source.replace(includePosition, directive.size(), include);
+
+			const ShaderCompileInput input = BuildShaderCompileInput("RHISH9Golden", source, {}, false, false);
+			auto sourceBlob = [](const std::string &text) {
+				RHIShaderBlob blob;
+				blob.Data.assign(text.begin(), text.end());
+				blob.IsSource = true;
+				return blob;
+			};
+			RHIShaderModuleRef module = GRHIDevice->CreateShaderModule("RHISH9Golden",
+				sourceBlob(input.vertexSource), sourceBlob(input.fragmentSource), RHIShaderBlob{});
+			if (module == nullptr || !module->IsValid())
+				return fail("shader compilation failed");
+			RHIGraphicsPipelineDesc pipelineDesc;
+			pipelineDesc.Name = "RHISH9Golden";
+			pipelineDesc.DepthTest = false;
+			pipelineDesc.DepthWrite = false;
+			RHIVertexAttribute positionAttribute;
+			positionAttribute.Name = "vertex_position";
+			positionAttribute.Format = RHIVertexFormat::FLOAT3;
+			positionAttribute.Location = 0;
+			positionAttribute.Stride = 12;
+			pipelineDesc.VertexAttributes.push_back(positionAttribute);
+			RHIGraphicsPipelineRef pipeline = GRHIDevice->CreateGraphicsPipeline(pipelineDesc, module);
+			if (pipeline == nullptr)
+				return fail("pipeline creation failed");
+
+			RHITextureDesc textureDesc;
+			textureDesc.Name = "RHISH9GoldenTarget";
+			textureDesc.Width = 15;
+			textureDesc.Height = 1;
+			textureDesc.Format = TextureFormat::RGBA8;
+			textureDesc.RenderTarget = true;
+			RHITextureRef texture = GRHIDevice->CreateTexture(textureDesc);
+			if (texture == nullptr)
+				return fail("render target creation failed");
+			RHIRenderTargetSetDesc targetDesc;
+			targetDesc.Colors.resize(1);
+			targetDesc.Colors[0].Texture = texture;
+			RHIRenderTargetSetRef targets = GRHIDevice->CreateRenderTargetSet(targetDesc);
+			if (targets == nullptr)
+				return fail("render target set creation failed");
+
+			static const float vertices[] = { -1.0f, -1.0f, 0.0f, 3.0f, -1.0f, 0.0f, -1.0f, 3.0f, 0.0f };
+			RHIBufferDesc bufferDesc;
+			bufferDesc.Name = "RHISH9GoldenVertices";
+			bufferDesc.Type = RHIBufferType::VERTEX;
+			bufferDesc.Size = sizeof(vertices);
+			RHIBufferRef vertexBuffer = GRHIDevice->CreateBuffer(bufferDesc, vertices);
+			if (vertexBuffer == nullptr)
+				return fail("vertex buffer creation failed");
+			RHIMeshGeometryDesc geometry;
+			geometry.MeshName = "RHISH9Golden";
+			geometry.ChannelCount = 1;
+			geometry.Channels[0].Name = "vertex_position";
+			geometry.Channels[0].Attrib = 0;
+			geometry.Channels[0].Buffer = vertexBuffer;
+			geometry.Channels[0].Dirty = false;
+			geometry.Channels[0].Empty = false;
+			geometry.Channels[0].Components = 3;
+
+			GRHIDevice->BeginFrame();
+			RHICommandList *cmd = GRHIDevice->GetCommandList();
+			cmd->BeginRenderTargets(targets, ClearMode::NONE, Color(0, 0, 0, 1));
+			cmd->SetPipeline(pipeline);
+			cmd->SetVertexBuffer(vertexBuffer);
+			cmd->SetMeshGeometry(geometry);
+			cmd->Draw(3);
+			cmd->EndRenderTargets();
+			GRHIDevice->EndFrame();
+			GRHIDevice->Present();
+
+			static const float expected[15][4] = {
+				{ 0.282094792f, 0.0f, 0.0f, -0.488602512f },
+				{ 0.0f, 0.0f, -0.315391565f, 0.0f },
+				{ 0.546274215f, 0.0f, 0.0f, 0.0f },
+				{ 0.282094792f, -0.488602512f, 0.0f, 0.0f },
+				{ 0.0f, 0.0f, -0.315391565f, 0.0f },
+				{ -0.546274215f, 0.0f, 0.0f, 0.0f },
+				{ 0.282094792f, 0.0f, 0.488602512f, 0.0f },
+				{ 0.0f, 0.0f, 0.630783131f, 0.0f },
+				{ 0.0f, 0.0f, 0.0f, 0.0f },
+				{ 0.282094792f, -0.282094792f, 0.282094792f, -0.282094792f },
+				{ 0.364182810f, -0.364182810f, 0.0f, -0.364182810f },
+				{ 0.0f, 0.0f, 0.0f, 0.0f },
+				{ 0.325735008f, 0.651470016f, 0.977205024f, 0.0f },
+				{ 1.0f, 1.0f, 1.0f, 1.0f },
+				{ 0.0f, 0.0f, 0.0f, 0.0f }
+			};
+			RHIPixelData readback;
+			if (!GRHIDevice->Readback(texture, readback) || readback.Pixels.size() != 15 * 4)
+				return fail("readback failed");
+			for (int pixel = 0; pixel < 15; ++pixel)
+			{
+				for (int channel = 0; channel < 4; ++channel)
+				{
+					const float value = pixel < 12 ? expected[pixel][channel] * 0.5f + 0.5f : expected[pixel][channel];
+					const int expectedByte = static_cast<int>(std::lround(value * 255.0f));
+					const int actualByte = readback.Pixels[pixel * 4 + channel];
+					if (std::abs(actualByte - expectedByte) > 1)
+					{
+						FURYE << "RHI SH9 golden mismatch at pixel " << pixel << " channel " << channel
+							<< ": expected " << expectedByte << ", got " << actualByte;
+						return 1;
+					}
+				}
+			}
+			FURYI << "RHI SH9 golden: PASS";
+			return 0;
 		}
 
 		bool ProbeClusteredCompute()

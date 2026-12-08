@@ -9,6 +9,7 @@
 #include "Fury/ParticleRenderer.h"
 #include "Fury/ParticleSystem.h"
 #include "Fury/Camera.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/ClusterRenderer.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
@@ -26,6 +27,7 @@
 #include "Fury/EntityUtil.h"
 #include "Fury/Engine.h"
 #include "Fury/FileUtil.h"
+#include "Fury/Gui.h"
 #include "Fury/Log.h"
 #include "Fury/Material.h"
 #include "Fury/MathUtil.h"
@@ -39,6 +41,7 @@
 #include "Fury/Pipeline.h"
 #include "Fury/PostProcessEffect.h"
 #include "Fury/PostProcessRegistry.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/RenderSettings.h"
 #include "Fury/SceneManager.h"
 #include "Fury/RenderTarget.h"
@@ -1850,7 +1853,7 @@ static int g_FilterType = 0;
 static char g_FilterText[128] = "";
 constexpr const char* kFilterTypeNames[] = {
 	"All", "Mesh", "Material", "Texture", "AnimationClip", "ParticleSystem", "Heightmap",
-	"OceanWaves"};
+	"OceanWaves", "ProbeVolume"};
 
 // Content-browser sort (Windows-Explorer style): primary key combo
 // (Name / Type) plus direction combo (Asc / Desc). Each is single-select,
@@ -1883,6 +1886,7 @@ bool TilePassesFilter(const TileEntry& tile) {
 		case 5: want = &typeid(ParticleSystem); break;
 		case 6: want = &typeid(Heightmap); break;
 		case 7: want = &typeid(OceanWaves); break;
+		case 8: want = &typeid(ProbeVolumeAsset); break;
 		}
 		if (want && tile.type != *want) return false;
 	}
@@ -1938,6 +1942,7 @@ const char* TypeKindName(const std::type_index& type) {
 	if (type == typeid(ParticleSystem)) return "Particle System";
 	if (type == typeid(Heightmap)) return "Heightmap";
 	if (type == typeid(OceanWaves)) return "Ocean Waves";
+	if (type == typeid(ProbeVolumeAsset)) return "Probe Volume";
 	return "Asset";
 }
 
@@ -1977,6 +1982,11 @@ void CollectTiles(std::vector<TileEntry>& tiles) {	if (!Scene::Active) return;
 	em->ForEach<OceanWaves>([&](const std::shared_ptr<OceanWaves>& w) {
 		tiles.push_back({typeid(OceanWaves), w->GetPath(), TileLabel(w->GetPath(), w->GetName()),
 						 std::static_pointer_cast<void>(w)});
+		return true;
+	});
+	em->ForEach<ProbeVolumeAsset>([&](const std::shared_ptr<ProbeVolumeAsset>& asset) {
+		tiles.push_back({typeid(ProbeVolumeAsset), asset->GetPath(), TileLabel(asset->GetPath(), asset->GetName()),
+						 std::static_pointer_cast<void>(asset)});
 		return true;
 	});
 }
@@ -2914,6 +2924,24 @@ void RenderViewportToolbar() {
 		if (auto ocean = oceanNodes.front()->GetComponent<OceanComponent>())
 			ocean_debug = std::clamp((int)ocean->GetDebugView(), 0, 3);
 
+	std::vector<std::shared_ptr<SceneNode>> giNodes;
+	if (Scene::Active && Scene::Active->GetRootNode())
+	{
+		std::function<void(const std::shared_ptr<SceneNode> &)> walk =
+			[&](const std::shared_ptr<SceneNode> &node)
+		{
+			if (!node) return;
+			if (node->GetComponent<AdaptiveProbeVolume>()) giNodes.push_back(node);
+			for (unsigned int i = 0; i < node->GetChildCount(); i++)
+				walk(node->GetChildAt(i));
+		};
+		walk(Scene::Active->GetRootNode());
+	}
+	int gi_debug = 0;
+	if (!giNodes.empty())
+		if (auto volume = giNodes.front()->GetComponent<AdaptiveProbeVolume>())
+			gi_debug = std::clamp(static_cast<int>(volume->GetDebugMode()), 0, 9);
+
 	// Right-align the droplist on the SAME line (see the historical
 	// note above about measuring before SameLine).
 	const float combo_w = 200.0f;
@@ -2947,6 +2975,8 @@ void RenderViewportToolbar() {
 	static const char* kClusterViews[] = { "Off", "Cluster Grid", "Cluster Light Count" };
 	static const char* kGeometryClusterViews[] = { "Off", "Cluster LOD", "Cluster ID" };
 	static const char* kSkyViews[] = { "Off", "Cloud Step Count", "Cloud Transmittance" };
+	static const char* kGIViews[] = { "Off", "Level", "Validity", "Retries", "Weights", "Bricks",
+		"Probe SH", "Original Validity", "Dilated Validity", "Sky Visibility" };
 
 	// Preview: the active pieces joined, or "(none)".
 	std::string preview;
@@ -2968,6 +2998,8 @@ void RenderViewportToolbar() {
 			parts.push_back(std::to_string(overlayCount) + " overlays");
 		if (ocean_debug > 0 && !oceanNodes.empty())
 			parts.push_back(std::string("Ocean: ") + kOceanViews[ocean_debug]);
+		if (gi_debug > 0 && !giNodes.empty())
+			parts.push_back(std::string("GI: ") + kGIViews[gi_debug]);
 		if (postfx_view != 0)
 			parts.push_back(kPostFxViews[postfx_view]);
 		if (cluster_view != 0)
@@ -3001,6 +3033,18 @@ void RenderViewportToolbar() {
 						if (auto ocean = n->GetComponent<OceanComponent>())
 							ocean->SetDebugView((unsigned int)i);
 					ocean_debug = i;
+				}
+			}
+			ImGui::EndMenu();
+		}
+		if (ImGui::BeginMenu("GI", !giNodes.empty())) {
+			for (int i = 0; i < 10; ++i) {
+				if (ImGui::Selectable(kGIViews[i], gi_debug == i,
+									  ImGuiSelectableFlags_DontClosePopups)) {
+					for (auto &n : giNodes)
+						if (auto volume = n->GetComponent<AdaptiveProbeVolume>())
+							volume->SetDebugMode(static_cast<unsigned int>(i));
+					gi_debug = i;
 				}
 			}
 			ImGui::EndMenu();
@@ -3181,8 +3225,11 @@ void RenderViewportWindow(bool* open) {
 		// during Gui::Render (after Pipeline::Execute has written
 		// this frame's scene into it), so there's no one-frame lag.
 		ImTextureID tex = (ImTextureID)(intptr_t)rt->GetColorTexture()->GetID();
-		if (auto dbg = Pipeline::Active->GetDebugViewTexture())
+		Gui::RetainTextureForNextSnapshot(rt->GetColorTexture());
+		if (auto dbg = Pipeline::Active->GetDebugViewTexture()) {
+			Gui::RetainTextureForNextSnapshot(dbg);
 			tex = (ImTextureID)(intptr_t)dbg->GetID();
+		}
 		ImGui::Image(tex, avail, ImVec2(0, 1), ImVec2(1, 0));
 
 		// Render the TRS gizmo into the Viewport window's own draw

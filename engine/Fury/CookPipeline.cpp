@@ -29,6 +29,7 @@
 #endif
 
 #include "Fury/AnimationClip.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Archive.h"
 #include "Fury/DdcStore.h"
 #include "Fury/EntityManager.h"
@@ -48,6 +49,7 @@
 #include "Fury/MeshStreamPayloadStore.h"
 #include "Fury/OceanWaves.h"
 #include "Fury/ParticleSystem.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
 #include "Fury/ShaderCache.h"
@@ -82,6 +84,10 @@ namespace fury
 			std::string source;
 			std::string reason;
 			std::string note;
+			std::string contentHash;
+			std::uint32_t schema = 0;
+			std::uint32_t baker = 0;
+			bool stale = false;
 		};
 
 		struct ClusterManifestEntry
@@ -708,6 +714,7 @@ namespace fury
 				{ "Resource/Shader/Atmosphere/TransmittanceLut.glsl", {} },
 				{ "Resource/Shader/Atmosphere/MultiScatterLut.glsl", {} },
 				{ "Resource/Shader/Atmosphere/SkyViewLut.glsl", {} },
+				{ "Resource/Shader/Atmosphere/AmbientSH.glsl", {} },
 				{ "Resource/Shader/Atmosphere/CameraVolume.glsl", {} },
 				{ "Resource/Shader/Atmosphere/VolumetricClouds.glsl", {} },
 				{ "Resource/Shader/Atmosphere/CloudNoiseGen.glsl", {} },
@@ -863,6 +870,17 @@ namespace fury
 				{
 					writer.Key("note");
 					writer.String(entry.note.c_str());
+				}
+				if (!entry.contentHash.empty())
+				{
+					writer.Key("content_hash");
+					writer.String(entry.contentHash.c_str());
+					writer.Key("schema");
+					writer.Uint(entry.schema);
+					writer.Key("baker");
+					writer.Uint(entry.baker);
+					writer.Key("stale");
+					writer.Bool(entry.stale);
 				}
 				writer.EndObject();
 			}
@@ -1028,6 +1046,7 @@ namespace fury
 		const auto normalByPath = InferNormalUsage(em);
 
 		std::vector<std::string> texturePaths;
+		std::vector<std::string> probePaths;
 		std::unordered_map<std::string, bool> srgbHints;
 		std::unordered_set<std::string> seen;
 		em->ForEach<Texture>([&](const std::shared_ptr<Texture>& texture)
@@ -1047,7 +1066,14 @@ namespace fury
 		}
 		for (const auto& ref : cook.GetReferences())
 		{
-			if (ref.Type != typeid(Texture) || ref.Identity != ResourceIdentity::Path)
+			if (ref.Identity != ResourceIdentity::Path)
+				continue;
+			if (ref.Type == typeid(ProbeVolumeAsset))
+			{
+				probePaths.push_back(ref.Value);
+				continue;
+			}
+			if (ref.Type != typeid(Texture))
 				continue;
 			if (!seen.insert(ref.Value).second)
 				continue;
@@ -1242,6 +1268,59 @@ namespace fury
 		CollectPassthrough<OceanWaves>(em, "ocean", true, passthrough, unresolvedSet);
 		CollectPassthrough<ParticleSystem>(em, "particle", false, passthrough, unresolvedSet);
 		CollectPassthrough<AnimationClip>(em, "animation", false, passthrough, unresolvedSet);
+
+		std::unordered_map<std::string, bool> probeStale;
+		std::unordered_map<std::string, std::string> probeOwners;
+		std::function<void(const SceneNode::Ptr &)> collectProbeState = [&](const SceneNode::Ptr &node) {
+			if (auto volume = node->GetComponent<AdaptiveProbeVolume>())
+			{
+				probeStale[volume->GetAssetPath()] = volume->GetStaleMask() != 0;
+				probeOwners[volume->GetAssetPath()] = node->GetName();
+			}
+			for (unsigned int i = 0; i < node->GetChildCount(); ++i)
+				collectProbeState(node->GetChildAt(i));
+		};
+		collectProbeState(scene->GetRootNode());
+		em->ForEach<ProbeVolumeAsset>([&](const std::shared_ptr<ProbeVolumeAsset> &asset) {
+			probePaths.push_back(asset->GetPath());
+			return true;
+		});
+		std::sort(probePaths.begin(), probePaths.end());
+		probePaths.erase(std::unique(probePaths.begin(), probePaths.end()), probePaths.end());
+		for (const std::string &path : probePaths)
+		{
+			if (path.empty())
+				continue;
+			const std::string resolved = ResolveCookAsset(path);
+			const std::string owner = probeOwners.find(path) != probeOwners.end() ? probeOwners[path] + ": " : std::string();
+			if (!FileUtil::FileExist(resolved))
+			{
+				unresolvedSet.insert(owner + path);
+				continue;
+			}
+			std::ifstream input(resolved, std::ios::binary);
+			std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+			ProbeVolumeData decoded;
+			std::string error;
+			if (!DecodeProbeVolume(bytes, decoded, error))
+			{
+				result.error = "probe volume '" + path + "' (" + owner + "): " + error;
+				return result;
+			}
+			PassthroughEntry entry;
+			entry.key = CookAssetKey(resolved);
+			if (entry.key.empty())
+				entry.key = path;
+			entry.source = resolved;
+			entry.reason = "probe-volume";
+			entry.contentHash = decoded.ContentHash;
+			entry.schema = ProbeVolumeFormatVersion;
+			entry.baker = ProbeVolumeBakerVersion;
+			entry.stale = probeStale.find(path) != probeStale.end() && probeStale[path];
+			passthrough.push_back(std::move(entry));
+			if (entry.stale)
+				std::cout << "[cook] stale probe volume " << path << "\n";
+		}
 
 		// Heightmap .r16 files pair with a same-stem .json sidecar read at
 		// load time; pack it when it exists on disk.

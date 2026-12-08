@@ -504,6 +504,7 @@ endif()
 # graph honest and the symbol surface of fury small. Sources are listed
 # explicitly (not globbed) so adding/removing a file is a deliberate change.
 set(FURY_CORE_SRC
+	${PROJECT_SOURCE_DIR}/Fury/AdaptiveProbeVolume.cpp
 	${PROJECT_SOURCE_DIR}/Fury/AnimationClip.cpp
 	${PROJECT_SOURCE_DIR}/Fury/AnimationPlayer.cpp
 	${PROJECT_SOURCE_DIR}/Fury/AnimationState.cpp
@@ -583,6 +584,14 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/PostProcessEffect.cpp
 	${PROJECT_SOURCE_DIR}/Fury/PostProcessRegistry.cpp
 	${PROJECT_SOURCE_DIR}/Fury/DeferredPipeline.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeBVH.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeBakeJob.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbePlacement.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeSnapshot.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeTracer.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeVolumeAsset.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeVolumeCodec.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ProbeVolumeRHI.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ProfilerGpu.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Quaternion.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderQuery.cpp
@@ -601,6 +610,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Scene.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SceneCompare.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SceneNode.cpp
+	${PROJECT_SOURCE_DIR}/Fury/SH9.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Shader.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ShaderCompiler.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ShaderCache.cpp
@@ -612,6 +622,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Uniform.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Vector4.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIBackend.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIProbeVolumeGolden.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIVisibilityProbe.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLEnumMap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLCommandList.cpp
@@ -1034,6 +1045,23 @@ if(BUILD_TESTING)
 	target_include_directories(vegetation_math_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME vegetation_math COMMAND vegetation_math_tests)
 
+	add_executable(probe_volume_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ProbeVolumeTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ProbeBVH.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ProbePlacement.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ProbeTracer.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ProbeVolumeCodec.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Color.cpp
+		${PROJECT_SOURCE_DIR}/Fury/SH9.cpp
+		${PROJECT_SOURCE_DIR}/Fury/HashUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Vector4.cpp
+		${SHA1_SRC})
+	target_include_directories(probe_volume_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(probe_volume_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME probe_volume COMMAND probe_volume_tests)
+
 	add_executable(asset_loader_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/AssetLoaderTests.cpp
 		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
@@ -1228,6 +1256,23 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/../tests/native/VisibilityRasterTests.cpp)
 	target_include_directories(visibility_raster_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME visibility_raster_api COMMAND visibility_raster_tests)
+	add_test(NAME opengl_sh9_smoke COMMAND fury sh9-smoke opengl)
+	set_tests_properties(opengl_sh9_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	add_test(NAME vulkan_sh9_smoke COMMAND fury sh9-smoke vulkan)
+	set_tests_properties(vulkan_sh9_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	if(OS_MACOSX AND FURY_RHI_METAL)
+		add_test(NAME metal_sh9_smoke COMMAND fury sh9-smoke metal)
+		set_tests_properties(metal_sh9_smoke PROPERTIES
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	endif()
+	add_test(NAME opengl_probe_volume_smoke COMMAND fury probe-volume-smoke opengl)
+	set_tests_properties(opengl_probe_volume_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	add_test(NAME vulkan_probe_volume_smoke COMMAND fury probe-volume-smoke vulkan)
+	set_tests_properties(vulkan_probe_volume_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
 	add_test(NAME vulkan_visibility_smoke COMMAND fury vulkan-visibility-smoke)
 	set_tests_properties(vulkan_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME vulkan_indirect_smoke COMMAND fury vulkan-indirect-smoke)
@@ -1236,6 +1281,9 @@ if(BUILD_TESTING)
 	set_tests_properties(vulkan_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
 		ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
 	if(OS_MACOSX AND FURY_RHI_METAL)
+		add_test(NAME metal_probe_volume_smoke COMMAND fury probe-volume-smoke metal)
+		set_tests_properties(metal_probe_volume_smoke PROPERTIES
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
 		add_test(NAME metal_visibility_smoke COMMAND fury metal-visibility-smoke)
 		set_tests_properties(metal_visibility_smoke PROPERTIES SKIP_RETURN_CODE 77)
 		add_test(NAME metal_indirect_smoke COMMAND fury metal-indirect-smoke)

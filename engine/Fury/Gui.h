@@ -17,6 +17,8 @@ struct ImDrawData;
 
 namespace fury
 {
+	class Texture;
+
 	namespace Gui
 	{
 		bool FURY_API Initialize(sf::Window *window, float scale = 1.0f, float fontScale = 1.0f);
@@ -37,6 +39,7 @@ namespace fury
 		// the render thread.
 		std::shared_ptr<void> FURY_API BuildDrawDataSnapshot();
 		void FURY_API RenderSnapshot(const std::shared_ptr<void> &frame);
+		void FURY_API RetainTextureForNextSnapshot(const std::shared_ptr<Texture> &texture);
 
 		// ImGui input-capture queries, exposed so Lua scripts can gate camera
 		// motion when the cursor/keyboard is over an ImGui widget.
