@@ -1927,11 +1927,13 @@ namespace
 			// debug overlays composite over the scene inside the viewport
 			// image. Restore framebuffer 0 afterward so the caller (and
 			// the GUI pass) draw to the default framebuffer.
-			const bool debugToRT = packet.renderTarget != nullptr && packet.renderTarget->IsAllocated();
+			const RHIRenderTargetSetRef debugSet =
+				packet.renderTarget != nullptr ? packet.renderTarget->GetTargetSet() : nullptr;
+			const bool debugToRT = debugSet != nullptr;
 			if (debugToRT)
 			{
 				cmd->PushRenderTarget();
-				cmd->BeginRenderTargets(packet.renderTarget->GetTargetSet(), ClearMode::NONE, Color(0, 0, 0, 0));
+				cmd->BeginRenderTargets(debugSet, ClearMode::NONE, Color(0, 0, 0, 0));
 			}
 
 			DrawDebug(packet);
@@ -3506,7 +3508,9 @@ namespace
 		Texture::Ptr readTex = sourceTex;
 
 		auto quad = MeshUtil::GetUnitQuad();
-		const bool toRT = (packet.renderTarget != nullptr && packet.renderTarget->IsAllocated());
+		const RHIRenderTargetSetRef chainSet =
+			packet.renderTarget != nullptr ? packet.renderTarget->GetTargetSet() : nullptr;
+		const bool toRT = (chainSet != nullptr);
 
 		// A throwaway Pass we configure once to host each temp
 		// texture as an FBO color attachment. Pass owns the FBO +
@@ -3529,7 +3533,7 @@ namespace
 		{
 			if (toRT)
 			{
-				cmd->BeginRenderTargets(packet.renderTarget->GetTargetSet(), ClearMode::NONE, Color(0, 0, 0, 1));
+				cmd->BeginRenderTargets(chainSet, ClearMode::NONE, Color(0, 0, 0, 1));
 			}
 			else
 			{

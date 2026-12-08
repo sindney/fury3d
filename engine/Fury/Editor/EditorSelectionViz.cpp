@@ -65,11 +65,12 @@ namespace fury
 		auto *cmd = GRHIDevice ? GRHIDevice->GetCommandList() : nullptr;
 		if (cmd == nullptr) return;
 
-		const bool bound = req.rt != nullptr && req.rt->IsAllocated();
+		const RHIRenderTargetSetRef rtSet = req.rt != nullptr ? req.rt->GetTargetSet() : nullptr;
+		const bool bound = (rtSet != nullptr);
 		if (bound)
 		{
 			cmd->PushRenderTarget();
-			cmd->BeginRenderTargets(req.rt->GetTargetSet(), ClearMode::NONE, Color(0, 0, 0, 0));
+			cmd->BeginRenderTargets(rtSet, ClearMode::NONE, Color(0, 0, 0, 0));
 		}
 
 		// The overlay must composite over the scene regardless of depth,
