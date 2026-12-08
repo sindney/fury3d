@@ -11,6 +11,7 @@
 #include "Fury/BodySetup.h"
 #include "Fury/BoxBounds.h"
 #include "Fury/Color.h"
+#include "Fury/Editor/EditorUiRow.h"
 #include "Fury/EntityManager.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -377,7 +378,7 @@ namespace fury
 			{
 				static const char *kShapeNames[] = { "Mesh", "Box", "Sphere" };
 				int shapeIdx = static_cast<int>(body->GetShapeType());
-				if (ImGui::Combo("Shape", &shapeIdx, kShapeNames, 3))
+				if (EditorUi::ComboRow("Shape", &shapeIdx, kShapeNames, 3))
 				{
 					body->SetShapeType(static_cast<BodySetup::ShapeType>(shapeIdx));
 					Editor::MarkSceneDirty();
@@ -385,7 +386,7 @@ namespace fury
 
 				static const char *kMotionNames[] = { "Static", "Dynamic" };
 				int motionIdx = static_cast<int>(body->GetMotionType());
-				if (ImGui::Combo("Motion", &motionIdx, kMotionNames, 2))
+				if (EditorUi::ComboRow("Motion", &motionIdx, kMotionNames, 2))
 				{
 					body->SetMotionType(static_cast<BodySetup::MotionType>(motionIdx));
 					Editor::MarkSceneDirty();
@@ -400,20 +401,20 @@ namespace fury
 					if (body->GetCollisionMeshName().empty())
 						ImGui::TextDisabled("(render mesh)");
 					else
-						ImGui::TextUnformatted(body->GetCollisionMeshName().c_str());
-					if (ImGui::Button("Simplify Collision Mesh..."))
+						EditorUi::TextFitted(body->GetCollisionMeshName());
+					if (EditorUi::FitButton("Simplify Collision Mesh..."))
 						ImGui::OpenPopup("Simplify Collision Mesh");
 				}
 				else if (body->GetShapeType() == BodySetup::ShapeType::Box)
 				{
 					Vector4 he = body->GetHalfExtents();
 					float xyz[3] = { he.x, he.y, he.z };
-					if (ImGui::DragFloat3("Half Extents", xyz, 0.5f, 0.5f, 100000.0f))
+					if (EditorUi::DragFloat3Row("Half Extents", xyz, 0.5f, 0.5f, 100000.0f))
 					{
 						body->SetHalfExtents(Vector4(xyz[0], xyz[1], xyz[2], 0.0f));
 						Editor::MarkSceneDirty();
 					}
-					if (ImGui::Button("Auto-Fit From Mesh"))
+					if (EditorUi::FitButton("Auto-Fit From Mesh"))
 					{
 						body->AutoFitFromMesh();
 						Editor::MarkSceneDirty();
@@ -422,12 +423,12 @@ namespace fury
 				else
 				{
 					float radius = body->GetRadius();
-					if (ImGui::DragFloat("Radius", &radius, 0.5f, 0.5f, 100000.0f))
+					if (EditorUi::DragFloatRow("Radius", &radius, 0.5f, 0.5f, 100000.0f))
 					{
 						body->SetRadius(radius);
 						Editor::MarkSceneDirty();
 					}
-					if (ImGui::Button("Auto-Fit From Mesh"))
+					if (EditorUi::FitButton("Auto-Fit From Mesh"))
 					{
 						body->AutoFitFromMesh();
 						Editor::MarkSceneDirty();
@@ -439,20 +440,20 @@ namespace fury
 				if (body->GetMotionType() == BodySetup::MotionType::Dynamic)
 				{
 					float mass = body->GetMass();
-					if (ImGui::DragFloat("Mass", &mass, 0.1f, 0.001f, 100000.0f))
+					if (EditorUi::DragFloatRow("Mass", &mass, 0.1f, 0.001f, 100000.0f))
 					{
 						body->SetMass(mass);
 						Editor::MarkSceneDirty();
 					}
 				}
 				float friction = body->GetFriction();
-				if (ImGui::SliderFloat("Friction", &friction, 0.0f, 1.0f))
+				if (EditorUi::SliderFloatRow("Friction", &friction, 0.0f, 1.0f))
 				{
 					body->SetFriction(friction);
 					Editor::MarkSceneDirty();
 				}
 				float restitution = body->GetRestitution();
-				if (ImGui::SliderFloat("Restitution", &restitution, 0.0f, 1.0f))
+				if (EditorUi::SliderFloatRow("Restitution", &restitution, 0.0f, 1.0f))
 				{
 					body->SetRestitution(restitution);
 					Editor::MarkSceneDirty();

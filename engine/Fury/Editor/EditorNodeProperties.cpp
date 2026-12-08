@@ -59,6 +59,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -91,7 +92,8 @@ void RenderSceneNodeSection(SceneNode* node) {
 	// Scope same-named properties by node and component.
 	ImGui::PushID("ins:node");
 
-	ImGui::Text("Name: %s", node->GetName().empty() ? "(unnamed)" : node->GetName().c_str());
+	EditorUi::TextFitted(std::string("Name: ") +
+		(node->GetName().empty() ? "(unnamed)" : node->GetName()));
 
 	if (ImGui::RadioButton("Local##NodeSpace", !g_NodeShowWorld)) g_NodeShowWorld = false;
 	ImGui::SameLine();
@@ -192,40 +194,40 @@ void RenderLightBody(SceneNode* node, Light* light) {
 	}
 
 	float intensity = light->GetIntensity();
-	if (ImGui::DragFloat("Intensity", &intensity, 0.01f, 0.0f, 100.0f)) {
+	if (EditorUi::DragFloatRow("Intensity", &intensity, 0.01f, 0.0f, 100.0f)) {
 		light->SetIntensity(intensity);
 		Editor::MarkSceneDirty();
 	}
 
 	float inner_deg = light->GetInnerAngle() * MathUtil::RadToDeg;
-	if (ImGui::DragFloat("Inner Angle", &inner_deg, 0.5f, 0.0f, 180.0f, "%.1f deg")) {
+	if (EditorUi::DragFloatRow("Inner Angle", &inner_deg, 0.5f, 0.0f, 180.0f, "%.1f deg")) {
 		light->SetInnerAngle(inner_deg * MathUtil::DegToRad);
 		aabb_dirty = true;
 		Editor::MarkSceneDirty();
 	}
 
 	float outer_deg = light->GetOutterAngle() * MathUtil::RadToDeg;
-	if (ImGui::DragFloat("Outer Angle", &outer_deg, 0.5f, 0.0f, 180.0f, "%.1f deg")) {
+	if (EditorUi::DragFloatRow("Outer Angle", &outer_deg, 0.5f, 0.0f, 180.0f, "%.1f deg")) {
 		light->SetOutterAngle(outer_deg * MathUtil::DegToRad);
 		aabb_dirty = true;
 		Editor::MarkSceneDirty();
 	}
 
 	float falloff = light->GetFalloff();
-	if (ImGui::DragFloat("Falloff", &falloff, 0.01f, 0.0f, 10.0f)) {
+	if (EditorUi::DragFloatRow("Falloff", &falloff, 0.01f, 0.0f, 10.0f)) {
 		light->SetFalloff(falloff);
 		Editor::MarkSceneDirty();
 	}
 
 	float radius = light->GetRadius();
-	if (ImGui::DragFloat("Radius", &radius, 0.05f, 0.0f, 1000.0f)) {
+	if (EditorUi::DragFloatRow("Radius", &radius, 0.05f, 0.0f, 1000.0f)) {
 		light->SetRadius(radius);
 		aabb_dirty = true;
 		Editor::MarkSceneDirty();
 	}
 
 	bool cast = light->GetCastShadows();
-	if (ImGui::Checkbox("Cast Shadows", &cast)) {
+	if (EditorUi::CheckboxRow("Cast Shadows", &cast)) {
 		light->SetCastShadows(cast);
 		Editor::MarkSceneDirty();
 	}
@@ -245,21 +247,21 @@ void RenderCameraBody(SceneNode* node, Camera* cam) {
 	(void)node;
 	static float s_Aspect = 16.0f / 9.0f;
 	float fov = cam->GetFov();
-	if (ImGui::DragFloat("FOV (deg)", &fov, 0.5f, 1.0f, 179.0f, "%.1f")) {
+	if (EditorUi::DragFloatRow("FOV (deg)", &fov, 0.5f, 1.0f, 179.0f, "%.1f")) {
 		cam->PerspectiveFov(fov, s_Aspect, cam->GetNear(), cam->GetFar());
 		Editor::MarkSceneDirty();
 	}
 	float near_p = cam->GetNear();
-	if (ImGui::DragFloat("Near", &near_p, 0.01f, 0.001f, 100.0f)) {
+	if (EditorUi::DragFloatRow("Near", &near_p, 0.01f, 0.001f, 100.0f)) {
 		cam->PerspectiveFov(fov, s_Aspect, near_p, cam->GetFar());
 		Editor::MarkSceneDirty();
 	}
 	float far_p = cam->GetFar();
-	if (ImGui::DragFloat("Far", &far_p, 1.0f, 1.0f, 10000.0f)) {
+	if (EditorUi::DragFloatRow("Far", &far_p, 1.0f, 1.0f, 10000.0f)) {
 		cam->PerspectiveFov(fov, s_Aspect, cam->GetNear(), far_p);
 		Editor::MarkSceneDirty();
 	}
-	if (ImGui::DragFloat("Aspect", &s_Aspect, 0.01f, 0.1f, 10.0f, "%.2f")) {
+	if (EditorUi::DragFloatRow("Aspect", &s_Aspect, 0.01f, 0.1f, 10.0f, "%.2f")) {
 		cam->SetAspect(s_Aspect);
 		Editor::MarkSceneDirty();
 	}
@@ -268,8 +270,8 @@ void RenderCameraBody(SceneNode* node, Camera* cam) {
 	Vector4 mn = sb.GetMin();
 	Vector4 mx = sb.GetMax();
 	bool bounds_changed = false;
-	bounds_changed |= ImGui::DragFloat4("Shadow Min", &mn.x, 0.5f);
-	bounds_changed |= ImGui::DragFloat4("Shadow Max", &mx.x, 0.5f);
+	bounds_changed |= EditorUi::DragFloat4Row("Shadow Min", &mn.x, 0.5f);
+	bounds_changed |= EditorUi::DragFloat4Row("Shadow Max", &mx.x, 0.5f);
 	if (bounds_changed) {
 		cam->SetShadowBounds(mn, mx);
 	}
@@ -316,7 +318,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 	// the instance -- toggling one tank's shadow leaves the
 	// others that share the mesh alone.
 	bool cast = mr->GetCastShadows();
-	if (ImGui::Checkbox("Cast Shadows", &cast)) {
+	if (EditorUi::CheckboxRow("Cast Shadows", &cast)) {
 		mr->SetCastShadows(cast);
 		Editor::MarkSceneDirty();
 	}
@@ -349,7 +351,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 	ImGui::TextUnformatted("Mesh:");
 	ImGui::SameLine();
 	if (mesh) {
-		ImGui::TextUnformatted(mesh->GetName().c_str());
+		EditorUi::TextFitted(mesh->GetName());
 	} else {
 		ImGui::TextDisabled("(no mesh)");
 	}
@@ -363,7 +365,8 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 		if (lod_count <= 1) {
 			ImGui::TextDisabled("LOD: (single mesh)");
 		} else {
-			ImGui::Text("LOD chain: %u level(s); active = %u", lod_count, mr->GetActiveLod());
+			EditorUi::TextFitted(std::string("LOD chain: ") + std::to_string(lod_count) +
+				" level(s); active = " + std::to_string(mr->GetActiveLod()));
 		}
 	}
 
@@ -390,7 +393,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 			} else {
 				ImGui::TextDisabled("Cluster payload: (not loaded)");
 			}
-			if (ImGui::Button("Rebuild Cluster LOD")) {
+			if (EditorUi::FitButton("Rebuild Cluster LOD")) {
 				std::string error = RebuildClusterLodPayload(mesh);
 				if (error.empty()) {
 					s_ClusterRebuildErrors.erase(mesh->GetUUID());
@@ -449,7 +452,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 		ImGui::Text("Slot %u:", i);
 		ImGui::SameLine();
 		if (mat) {
-			ImGui::TextUnformatted(mat->GetName().c_str());
+			EditorUi::TextFitted(mat->GetName());
 		} else {
 			ImGui::TextDisabled("(none)");
 		}
@@ -473,7 +476,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 	// short of it. SetMaterial(nullptr, count) appends a null
 	// slot (hits the else-branch push_back).
 	if (mesh && mr->GetMaterialCount() < mesh->GetSubMeshCount()) {
-		if (ImGui::Button("Add Material Slot")) {
+		if (EditorUi::FitButton("Add Material Slot")) {
 			mr->SetMaterial(nullptr, mr->GetMaterialCount());
 			Editor::MarkSceneDirty();
 		}
@@ -545,7 +548,7 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	ImGui::TextUnformatted("Mesh:");
 	ImGui::SameLine();
 	if (mesh) {
-		ImGui::TextUnformatted(mesh->GetName().c_str());
+		EditorUi::TextFitted(mesh->GetName());
 	} else {
 		ImGui::TextDisabled("(no mesh)");
 	}
@@ -555,7 +558,7 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 		if (lod_count <= 1) {
 			ImGui::TextDisabled("LOD: (single mesh)");
 		} else {
-			ImGui::Text("LOD chain: %u level(s)", lod_count);
+			EditorUi::TextFitted("LOD chain: " + std::to_string(lod_count) + " level(s)");
 		}
 	}
 
@@ -590,7 +593,7 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 		ImGui::Text("Slot %u:", i);
 		ImGui::SameLine();
 		if (mat) {
-			ImGui::TextUnformatted(mat->GetName().c_str());
+			EditorUi::TextFitted(mat->GetName());
 		} else {
 			ImGui::TextDisabled("(none)");
 		}
@@ -607,7 +610,7 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	}
 
 	if (mesh && imr->GetMaterialCount() < mesh->GetSubMeshCount()) {
-		if (ImGui::Button("Add Material Slot")) {
+		if (EditorUi::FitButton("Add Material Slot")) {
 			imr->SetMaterial(nullptr, imr->GetMaterialCount());
 		}
 	}
@@ -617,7 +620,7 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	// ---- Instance editing ----
 	ImGui::Text("Instances: %u", imr->GetInstanceCount());
 
-	if (ImGui::Button("Add Instance")) {
+	if (EditorUi::FitButton("Add Instance")) {
 		InstancedMeshRender::Instance inst;
 		imr->AddInstance(inst);
 		Editor::MarkSceneDirty();
@@ -644,7 +647,11 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 				float yawDeg = 2.0f * std::atan2(q.y, q.w) * MathUtil::RadToDeg;
 				std::snprintf(label, sizeof(label), "%4d  (%.0f, %.0f, %.0f)  yaw %.0f  x%.2f",
 					i, inst.Position.x, inst.Position.y, inst.Position.z, yawDeg, inst.Scale.x);
-				if (ImGui::Selectable(label, s_SelectedInstance == i))
+				// The entry is elided to the list width; the id stays tied to
+				// the instance index so the selection survives a re-render.
+				const std::string entry = EditorUi::Elide(label, ImGui::GetContentRegionAvail().x) +
+										"###imr_inst" + std::to_string(i);
+				if (ImGui::Selectable(entry.c_str(), s_SelectedInstance == i))
 					s_SelectedInstance = i;
 			}
 		}
@@ -655,19 +662,22 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	if (s_SelectedInstance >= 0 && s_SelectedInstance < static_cast<int>(imr->GetInstanceCount())) {
 		auto inst = imr->GetInstance(static_cast<unsigned int>(s_SelectedInstance));
 		bool changed = false;
-		ImGui::PushItemWidth(80.0f);
-		changed |= ImGui::DragFloat("X", &inst.Position.x, 1.0f);
-		ImGui::SameLine();
-		changed |= ImGui::DragFloat("Y", &inst.Position.y, 1.0f);
-		ImGui::SameLine();
-		changed |= ImGui::DragFloat("Z", &inst.Position.z, 1.0f);
-		ImGui::PopItemWidth();
+		EditorUi::FieldRowInline(3, ImGui::CalcTextSize("X").x, [&](float w) {
+			ImGui::SetNextItemWidth(w);
+			changed |= ImGui::DragFloat("X", &inst.Position.x, 1.0f);
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(w);
+			changed |= ImGui::DragFloat("Y", &inst.Position.y, 1.0f);
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(w);
+			changed |= ImGui::DragFloat("Z", &inst.Position.z, 1.0f);
+		});
 		float yawDeg = 2.0f * std::atan2(inst.Rotation.y, inst.Rotation.w) * MathUtil::RadToDeg;
-		if (ImGui::DragFloat("Yaw (deg)", &yawDeg, 0.5f)) {
+		if (EditorUi::DragFloatRow("Yaw (deg)", &yawDeg, 0.5f)) {
 			inst.Rotation = MathUtil::AxisRadToQuat(Vector4::YAxis, yawDeg * MathUtil::DegToRad);
 			changed = true;
 		}
-		if (ImGui::DragFloat("Scale", &inst.Scale.x, 0.01f, 0.01f, 1000.0f)) {
+		if (EditorUi::DragFloatRow("Scale", &inst.Scale.x, 0.01f, 0.01f, 1000.0f)) {
 			inst.Scale.y = inst.Scale.z = inst.Scale.x;
 			changed = true;
 		}
@@ -807,7 +817,7 @@ void RenderParticleRendererBody(SceneNode* node, ParticleRenderer* pr) {
 	ImGui::TextUnformatted("System:");
 	ImGui::SameLine();
 	if (hasSystem)
-		ImGui::TextUnformatted(pr->GetSystemName().c_str());
+		EditorUi::TextFitted(pr->GetSystemName());
 	else
 		ImGui::TextDisabled("(no system)");
 
@@ -823,22 +833,22 @@ void RenderParticleRendererBody(SceneNode* node, ParticleRenderer* pr) {
 		ImGui::TextDisabled("  Live: %u / %u", system->GetAliveCount(), system->GetMaxParticles());
 	ImGui::TextDisabled("Blend mode: %s",
 		pr->GetBlendMode() == ParticleBlend::ADDITIVE ? "ADDITIVE" : "ALPHA");
-	ImGui::TextDisabled("Material: %s",
-		(pr->GetMaterial() ? pr->GetMaterial()->GetName().c_str() : "(none)"));
-	if (system && ImGui::Button("Open Particle Editor..."))
+	EditorUi::TextFitted(std::string("Material: ") +
+		(pr->GetMaterial() ? pr->GetMaterial()->GetName() : std::string("(none)")));
+	if (system && EditorUi::FitButton("Open Particle Editor..."))
 		Editor::OpenParticleEditor(system);
 }
 
 void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 	(void)node;
 	bool phys = anim->GetAnimatePhysics();
-	if (ImGui::Checkbox("Animate Physics", &phys)) {
+	if (EditorUi::CheckboxRow("Animate Physics", &phys)) {
 		anim->SetAnimatePhysics(phys);
 		Editor::MarkSceneDirty();
 	}
 
 	int wrapIdx = static_cast<int>(anim->GetDefaultWrapMode());
-	if (ImGui::Combo("Default Wrap", &wrapIdx, kAnimWrapModeNames, kAnimWrapModeCount)) {
+	if (EditorUi::ComboRow("Default Wrap", &wrapIdx, kAnimWrapModeNames, kAnimWrapModeCount)) {
 		anim->SetDefaultWrapMode(static_cast<AnimWrapMode>(wrapIdx));
 		Editor::MarkSceneDirty();
 	}
@@ -848,7 +858,7 @@ void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 	// skin deformation by showing the runtime joint TRS vs. the
 	// bind pose the mesh was authored against.
 	bool showJoints = IsJointDebugEnabled();
-	if (ImGui::Checkbox("Show Joints", &showJoints)) {
+	if (EditorUi::CheckboxRow("Show Joints", &showJoints)) {
 		SetJointDebugEnabled(showJoints);
 	}
 
@@ -866,31 +876,31 @@ void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 			ImGui::Text("Playing: %s", anim->IsPlaying(state->GetName()) ? "yes" : "no");
 
 			bool en = state->IsEnabled();
-			if (ImGui::Checkbox("Enabled", &en)) {
+			if (EditorUi::CheckboxRow("Enabled", &en)) {
 				state->SetEnabled(en);
 				Editor::MarkSceneDirty();
 			}
 
 			float w = state->GetWeight();
-			if (ImGui::SliderFloat("Weight", &w, 0.0f, 1.0f)) {
+			if (EditorUi::SliderFloatRow("Weight", &w, 0.0f, 1.0f)) {
 				state->SetWeight(w);
 				Editor::MarkSceneDirty();
 			}
 
 			float spd = state->GetSpeed();
-			if (ImGui::DragFloat("Speed", &spd, 0.05f, -5.0f, 5.0f, "%.2f")) {
+			if (EditorUi::DragFloatRow("Speed", &spd, 0.05f, -5.0f, 5.0f, "%.2f")) {
 				state->SetSpeed(spd);
 				Editor::MarkSceneDirty();
 			}
 
 			int lyr = state->GetLayer();
-			if (ImGui::DragInt("Layer", &lyr)) {
+			if (EditorUi::DragIntRow("Layer", &lyr)) {
 				state->SetLayer(lyr);
 				Editor::MarkSceneDirty();
 			}
 
 			int sw = static_cast<int>(state->GetWrapMode());
-			if (ImGui::Combo("Wrap", &sw, kAnimWrapModeNames, kAnimWrapModeCount)) {
+			if (EditorUi::ComboRow("Wrap", &sw, kAnimWrapModeNames, kAnimWrapModeCount)) {
 				state->SetWrapMode(static_cast<AnimWrapMode>(sw));
 				Editor::MarkSceneDirty();
 			}
@@ -898,7 +908,7 @@ void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 			float t = state->GetTime();
 			float len = state->GetLength();
 			if (len > 0.0f) {
-				if (ImGui::SliderFloat("Scrub", &t, 0.0f, len, "%.3f s")) {
+				if (EditorUi::SliderFloatRow("Scrub", &t, 0.0f, len, "%.3f s")) {
 					// Scrub: set time and re-pose immediately.
 					bool wasEnabled = state->IsEnabled();
 					state->SetEnabled(true);
@@ -954,11 +964,11 @@ void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 	// from Selection" takes the currently selected node's MeshRender's
 	// associated clip (handy for re-binding after the node picks change).
 	ImGui::Separator();
-	if (ImGui::Button("Bind Clip")) {
+	if (EditorUi::FitButton("Bind Clip")) {
 		ImGui::OpenPopup("AnimatorBindClipPopup");
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Bind from Selection")) {
+	if (EditorUi::FitButton("Bind from Selection")) {
 		ImGui::OpenPopup("AnimatorBindFromSelPopup");
 	}
 
@@ -1072,7 +1082,7 @@ void RenderBodySetupBody(SceneNode* node, BodySetup* body) {
 		ImGui::TextUnformatted("Collision Mesh:");
 		ImGui::SameLine();
 		if (hasMesh)
-			ImGui::TextUnformatted(body->GetCollisionMeshName().c_str());
+			EditorUi::TextFitted(body->GetCollisionMeshName());
 		else
 			ImGui::TextDisabled("(render mesh)");
 
@@ -1153,7 +1163,7 @@ void RenderBodySetupBody(SceneNode* node, BodySetup* body) {
 void RenderFreeFlyControllerBody(SceneNode* node, FreeFlyController* ctrl) {
 	if (!ctrl) return;
 	bool enabled = ctrl->IsEnabled();
-	if (ImGui::Checkbox("Enabled", &enabled)) {
+	if (EditorUi::CheckboxRow("Enabled", &enabled)) {
 		ctrl->SetEnabled(enabled);
 		Editor::MarkSceneDirty();
 	}
@@ -1182,12 +1192,12 @@ void RenderFreeFlyControllerBody(SceneNode* node, FreeFlyController* ctrl) {
 		});
 
 	float speed = ctrl->GetMoveSpeed();
-	if (ImGui::DragFloat("Move Speed (cm/s)", &speed, 1.0f, 1.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Move Speed (cm/s)", &speed, 1.0f, 1.0f, 100000.0f)) {
 		ctrl->SetMoveSpeed(speed);
 		Editor::MarkSceneDirty();
 	}
 	float sens = ctrl->GetMouseSensitivity();
-	if (ImGui::DragFloat("Mouse Sensitivity", &sens, 0.0001f, 0.0001f, 0.1f, "%.4f")) {
+	if (EditorUi::DragFloatRow("Mouse Sensitivity", &sens, 0.0001f, 0.0001f, 0.1f, "%.4f")) {
 		ctrl->SetMouseSensitivity(sens);
 		Editor::MarkSceneDirty();
 	}
@@ -1196,7 +1206,7 @@ void RenderFreeFlyControllerBody(SceneNode* node, FreeFlyController* ctrl) {
 void RenderCharacterControllerBody(SceneNode* node, CharacterController* ctrl) {
 	if (!ctrl) return;
 	bool enabled = ctrl->IsEnabled();
-	if (ImGui::Checkbox("Enabled", &enabled)) {
+	if (EditorUi::CheckboxRow("Enabled", &enabled)) {
 		ctrl->SetEnabled(enabled);
 		Editor::MarkSceneDirty();
 	}
@@ -1225,48 +1235,48 @@ void RenderCharacterControllerBody(SceneNode* node, CharacterController* ctrl) {
 		});
 
 	float height = ctrl->GetHeight();
-	if (ImGui::DragFloat("Capsule Height", &height, 1.0f, 1.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Capsule Height", &height, 1.0f, 1.0f, 100000.0f)) {
 		ctrl->SetHeight(height);
 		Editor::MarkSceneDirty();
 	}
 	float radius = ctrl->GetRadius();
-	if (ImGui::DragFloat("Capsule Radius", &radius, 0.5f, 0.5f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Capsule Radius", &radius, 0.5f, 0.5f, 100000.0f)) {
 		ctrl->SetRadius(radius);
 		Editor::MarkSceneDirty();
 	}
-	if (ImGui::Button("Auto-Fit From Node Bounds")) {
+	if (EditorUi::FitButton("Auto-Fit From Node Bounds")) {
 		ctrl->AutoFitFromNode();
 		Editor::MarkSceneDirty();
 	}
 
 	float walk = ctrl->GetWalkSpeed();
-	if (ImGui::DragFloat("Walk Speed", &walk, 1.0f, 1.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Walk Speed", &walk, 1.0f, 1.0f, 100000.0f)) {
 		ctrl->SetWalkSpeed(walk);
 		Editor::MarkSceneDirty();
 	}
 	float run = ctrl->GetRunSpeed();
-	if (ImGui::DragFloat("Run Speed", &run, 1.0f, 1.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Run Speed", &run, 1.0f, 1.0f, 100000.0f)) {
 		ctrl->SetRunSpeed(run);
 		Editor::MarkSceneDirty();
 	}
 	float jump = ctrl->GetJumpSpeed();
-	if (ImGui::DragFloat("Jump Speed", &jump, 1.0f, 1.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Jump Speed", &jump, 1.0f, 1.0f, 100000.0f)) {
 		ctrl->SetJumpSpeed(jump);
 		Editor::MarkSceneDirty();
 	}
 
 	float camDist = ctrl->GetCameraDistance();
-	if (ImGui::DragFloat("Camera Distance", &camDist, 1.0f, 0.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Camera Distance", &camDist, 1.0f, 0.0f, 100000.0f)) {
 		ctrl->SetCameraDistance(camDist);
 		Editor::MarkSceneDirty();
 	}
 	float camHeight = ctrl->GetCameraHeight();
-	if (ImGui::DragFloat("Camera Height", &camHeight, 1.0f, 0.0f, 100000.0f)) {
+	if (EditorUi::DragFloatRow("Camera Height", &camHeight, 1.0f, 0.0f, 100000.0f)) {
 		ctrl->SetCameraHeight(camHeight);
 		Editor::MarkSceneDirty();
 	}
 	float yawOffset = ctrl->GetModelYawOffset();
-	if (ImGui::DragFloat("Model Yaw Offset (deg)", &yawOffset, 0.5f, -180.0f, 180.0f)) {
+	if (EditorUi::DragFloatRow("Model Yaw Offset (deg)", &yawOffset, 0.5f, -180.0f, 180.0f)) {
 		ctrl->SetModelYawOffset(yawOffset);
 		Editor::MarkSceneDirty();
 	}
@@ -1284,7 +1294,7 @@ void RenderCharacterControllerBody(SceneNode* node, CharacterController* ctrl) {
 	clipRow("Walk Clip", ctrl->GetWalkClip().c_str(), &CharacterController::SetWalkClip);
 	clipRow("Run Clip", ctrl->GetRunClip().c_str(), &CharacterController::SetRunClip);
 	clipRow("Jump Clip (air)", ctrl->GetJumpClip().c_str(), &CharacterController::SetJumpClip);
-	ImGui::TextDisabled("Empty jump clip = no airborne anim. Crouch/interact/attack come with the data-driven action table.");
+	ImGui::TextWrapped("Empty jump clip = no airborne anim. Crouch/interact/attack come with the data-driven action table.");
 }
 
 // SkyAtmosphere: TOD slider + sun binding + cloud/atmosphere params.
@@ -1380,7 +1390,7 @@ void RenderTerrainBody(SceneNode* node, Terrain* terrain) {
 	ImGui::TextUnformatted("Heightmap:");
 	ImGui::SameLine();
 	if (hasHm)
-		ImGui::TextUnformatted(terrain->GetHeightmapName().c_str());
+		EditorUi::TextFitted(terrain->GetHeightmapName());
 	else
 		ImGui::TextDisabled("(none)");
 
@@ -1411,19 +1421,19 @@ void RenderTerrainBody(SceneNode* node, Terrain* terrain) {
 void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume) {
 	auto shared = std::static_pointer_cast<AdaptiveProbeVolume>(node->GetComponent(typeid(AdaptiveProbeVolume)));
 	bool enabled = volume->GetEnabled();
-	if (ImGui::Checkbox("Enabled", &enabled)) {
+	if (EditorUi::CheckboxRow("Enabled", &enabled)) {
 		volume->SetEnabled(enabled);
 		Editor::MarkSceneDirty();
 	}
 	Vector4 min = volume->GetBounds().GetMin();
 	Vector4 max = volume->GetBounds().GetMax();
-	bool boundsChanged = ImGui::DragFloat3("Bounds Min", &min.x, 1.0f);
-	boundsChanged |= ImGui::DragFloat3("Bounds Max", &max.x, 1.0f);
+	bool boundsChanged = EditorUi::DragFloat3Row("Bounds Min", &min.x, 1.0f);
+	boundsChanged |= EditorUi::DragFloat3Row("Bounds Max", &max.x, 1.0f);
 	if (boundsChanged) {
 		volume->SetBounds(BoxBounds(min, max));
 		Editor::MarkSceneDirty();
 	}
-	if (ImGui::Button("Fit To Static Geometry") && Scene::Active) {
+	if (EditorUi::FitButton("Fit To Static Geometry") && Scene::Active) {
 		ProbeSnapshot snapshot = GatherProbeSnapshot(*Scene::Active);
 		if (snapshot && !snapshot.Triangles.empty()) {
 			BoxBounds world(snapshot.BoundsMin, snapshot.BoundsMax);
@@ -1432,42 +1442,42 @@ void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume)
 		}
 	}
 	int priority = volume->GetOverlapPriority();
-	if (ImGui::InputInt("Overlap Priority", &priority)) {
+	if (EditorUi::InputIntRow("Overlap Priority", &priority)) {
 		volume->SetOverlapPriority(priority);
 		Editor::MarkSceneDirty();
 	}
 	float minSpacing = volume->GetMinSpacing();
-	if (ImGui::DragFloat("Min Spacing (cm)", &minSpacing, 1.0f, 1.0f, 1000000.0f)) {
+	if (EditorUi::DragFloatRow("Min Spacing (cm)", &minSpacing, 1.0f, 1.0f, 1000000.0f)) {
 		volume->SetMinSpacing(minSpacing);
 		Editor::MarkSceneDirty();
 	}
 	float maxSpacing = volume->GetMaxSpacing();
-	if (ImGui::DragFloat("Max Spacing (cm)", &maxSpacing, 1.0f, 1.0f, 1000000.0f)) {
+	if (EditorUi::DragFloatRow("Max Spacing (cm)", &maxSpacing, 1.0f, 1.0f, 1000000.0f)) {
 		volume->SetMaxSpacing(maxSpacing);
 		Editor::MarkSceneDirty();
 	}
 	int samples = static_cast<int>(volume->GetSamples());
-	if (ImGui::InputInt("Ray Samples", &samples)) {
+	if (EditorUi::InputIntRow("Ray Samples", &samples)) {
 		volume->SetSamples(static_cast<std::uint32_t>(std::max(1, samples)));
 		Editor::MarkSceneDirty();
 	}
 	int bounces = static_cast<int>(volume->GetBounces());
-	if (ImGui::InputInt("Bounces", &bounces)) {
+	if (EditorUi::InputIntRow("Bounces", &bounces)) {
 		volume->SetBounces(static_cast<std::uint32_t>(std::max(0, std::min(16, bounces))));
 		Editor::MarkSceneDirty();
 	}
 	int dilation = static_cast<int>(volume->GetDilationIterations());
-	if (ImGui::InputInt("Dilation Iterations", &dilation)) {
+	if (EditorUi::InputIntRow("Dilation Iterations", &dilation)) {
 		volume->SetDilationIterations(static_cast<std::uint32_t>(std::max(0, std::min(64, dilation))));
 		Editor::MarkSceneDirty();
 	}
 	float normalBias = volume->GetNormalBias();
-	if (ImGui::DragFloat("Normal Bias (cm)", &normalBias, 0.1f, 0.0f, 10000.0f)) {
+	if (EditorUi::DragFloatRow("Normal Bias (cm)", &normalBias, 0.1f, 0.0f, 10000.0f)) {
 		volume->SetNormalBias(normalBias);
 		Editor::MarkSceneDirty();
 	}
 	bool skyOcclusion = volume->GetSkyOcclusion();
-	if (ImGui::Checkbox("Sky Occlusion", &skyOcclusion)) {
+	if (EditorUi::CheckboxRow("Sky Occlusion", &skyOcclusion)) {
 		volume->SetSkyOcclusion(skyOcclusion);
 		Editor::MarkSceneDirty();
 	}
@@ -1490,7 +1500,7 @@ void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume)
 	ImGui::TextUnformatted("ProbeVolume:");
 	ImGui::SameLine();
 	if (hasAsset)
-		ImGui::TextUnformatted(volume->GetAssetPath().c_str());
+		EditorUi::TextFitted(volume->GetAssetPath());
 	else
 		ImGui::TextDisabled("(none)");
 	RenderAssetPickerModal("ProbeVolumeAssetPicker", "Pick Probe Volume", typeid(ProbeVolumeAsset),
@@ -1501,7 +1511,7 @@ void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume)
 		});
 	ImGui::Text("Status: %s (stale mask 0x%x)", volume->GetRuntimeStatus().c_str(), volume->GetStaleMask());
 
-	if (ImGui::Button("Preview Placement")) {
+	if (EditorUi::FitButton("Preview Placement")) {
 		auto job = ProbeBakeJob::Create();
 		job->Prepare(Scene::Active, shared);
 		volume->SetPreviewJob(job);
@@ -1548,7 +1558,7 @@ void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume)
 		}
 		else {
 			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", active->GetError().c_str());
-			if (ImGui::Button("Clear Bake State"))
+			if (EditorUi::FitButton("Clear Bake State"))
 				volume->SetActiveBakeJob(nullptr);
 		}
 	}
@@ -1573,8 +1583,8 @@ void RenderOceanBody(SceneNode* node, OceanComponent* ocean) {
 	const char* srcNames[] = { "none (flat)", "baked asset" };
 	int resolved = ocean->GetResolvedSource();
 	int safeResolved = (resolved != 0) ? 1 : 0;
-	ImGui::TextDisabled("Resolved: %s - %s",
-		srcNames[safeResolved], ocean->GetResolvedReason().c_str());
+	EditorUi::TextFitted(std::string("Resolved: ") + srcNames[safeResolved] + " - " +
+			ocean->GetResolvedReason());
 
 	// Wave asset row: Change (picker) / -> (jump to browser) / x (unbind) +
 	// name + a stats line - the Terrain heightmap-row precedent.
@@ -1598,7 +1608,7 @@ void RenderOceanBody(SceneNode* node, OceanComponent* ocean) {
 		ImGui::TextUnformatted("OceanWaves:");
 		ImGui::SameLine();
 		if (hasWaves)
-			ImGui::TextUnformatted(ocean->GetWaveAssetPath().c_str());
+			EditorUi::TextFitted(ocean->GetWaveAssetPath());
 		else
 			ImGui::TextDisabled("(none)");
 
@@ -1766,8 +1776,8 @@ void RenderBuoyancyBody(SceneNode* node, BuoyancyComponent* buoyancy) {
 		const float avail = ImGui::GetContentRegionAvail().x;
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
 		const float btnW = ImGui::CalcTextSize("x").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-		const float radW = 70.0f;
-		ImGui::SetNextItemWidth(std::max(120.0f, avail - btnW - radW - spacing * 2.0f));
+		const float radW = std::min(70.0f, std::max(24.0f, avail * 0.25f));
+		ImGui::SetNextItemWidth(std::max(24.0f, avail - btnW - radW - spacing * 2.0f));
 		bool changed = ImGui::DragFloat3("##offset", off, 1.0f, -10000.0f, 10000.0f);
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(radW);
@@ -1958,13 +1968,15 @@ void RenderMaterialTextureRow(Material* mat, const std::string& key) {
 
 	ImGui::SameLine();
 	ImGui::BeginGroup();
-	ImGui::Text("%s", key.c_str());
+	EditorUi::TextFitted(key);
 	if (tex) {
-		ImGui::Text("%s  %d x %d  %s  %s",
-					tex->GetName().empty() ? "(unnamed)" : tex->GetName().c_str(),
-					tex->GetWidth(), tex->GetHeight(),
-					EnumUtil::TextureFormatToString(tex->GetFormat()).c_str(),
-					tex->IsSRGB() ? "sRGB" : "linear");
+		char info[256];
+		std::snprintf(info, sizeof(info), "%s  %d x %d  %s  %s",
+					  tex->GetName().empty() ? "(unnamed)" : tex->GetName().c_str(),
+					  tex->GetWidth(), tex->GetHeight(),
+					  EnumUtil::TextureFormatToString(tex->GetFormat()).c_str(),
+					  tex->IsSRGB() ? "sRGB" : "linear");
+		EditorUi::TextFitted(info);
 	} else {
 		ImGui::TextDisabled("(none)");
 	}
@@ -1982,6 +1994,8 @@ void RenderMaterialTextureRow(Material* mat, const std::string& key) {
 
 void RenderNodePropertiesWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(320, 480), ImGuiCond_FirstUseEver);
+	// Below this the rows' labels elide to a few characters.
+	ImGui::SetNextWindowSizeConstraints(ImVec2(220, 200), ImVec2(FLT_MAX, FLT_MAX));
 	if (!ImGui::Begin("Node Properties", open)) {
 		ImGui::End();
 		return;
@@ -2005,7 +2019,7 @@ void RenderNodePropertiesWindow(bool* open) {
 			const bool native = (ext_lower == ".json" || ext_lower == ".bin");
 			head = native ? ("Scene: " + base) : ("Scene: [imported] " + base);
 		}
-		ImGui::TextDisabled("%s", head.c_str());
+		EditorUi::TextFitted(head);
 		if (!path.empty() && ImGui::IsItemHovered()) {
 			ImGui::SetTooltip("%s", path.c_str());
 		}

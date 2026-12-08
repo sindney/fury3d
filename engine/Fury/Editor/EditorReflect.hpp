@@ -17,6 +17,8 @@
 #include "Fury/Quaternion.h"
 #include "Fury/Vector4.h"
 
+#include "Fury/Editor/EditorUiRow.h"
+
 #include "ImReflect.hpp"
 
 namespace fury
@@ -31,7 +33,8 @@ namespace fury
 	{
 		auto& r = response.get<Vector4>();
 		float v[3] = { value.x, value.y, value.z };
-		if (ImGui::DragFloat3(label, v, 0.05f))
+		const EditorUi::Row row = EditorUi::RowFor(label);
+		if (ImGui::DragFloat3(row.label(), v, 0.05f))
 		{
 			value.x = v[0];
 			value.y = v[1];
@@ -50,7 +53,8 @@ namespace fury
 	{
 		auto& r = response.get<Color>();
 		float v[4] = { value.r, value.g, value.b, value.a };
-		if (ImGui::ColorEdit4(label, v))
+		const EditorUi::Row row = EditorUi::RowFor(label);
+		if (ImGui::ColorEdit4(row.label(), v))
 		{
 			value.r = v[0];
 			value.g = v[1];
@@ -76,7 +80,8 @@ namespace fury
 			eulerRad.x * MathUtil::RadToDeg,
 			eulerRad.y * MathUtil::RadToDeg,
 			eulerRad.z * MathUtil::RadToDeg };
-		if (ImGui::DragFloat3(label, deg, 0.5f))
+		const EditorUi::Row row = EditorUi::RowFor(label);
+		if (ImGui::DragFloat3(row.label(), deg, 0.5f))
 		{
 			value = MathUtil::EulerRadToQuat(
 				deg[0] * MathUtil::DegToRad,
@@ -98,8 +103,9 @@ namespace fury
 		static const LightType kAll[] = {
 			LightType::DIRECTIONAL, LightType::POINT, LightType::SPOT };
 		const std::string preview_str = EnumUtil::LightTypeToString(value);
+		const EditorUi::Row row = EditorUi::RowFor(label);
 
-		if (ImGui::BeginCombo(label, preview_str.c_str()))
+		if (ImGui::BeginCombo(row.label(), preview_str.c_str()))
 		{
 			for (LightType t : kAll)
 			{
