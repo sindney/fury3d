@@ -2281,6 +2281,15 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 			ImGui::GetWindowDrawList()->AddRectFilled(p0, p1,
 													  ImGui::GetColorU32(ImVec4(0.10f, 0.35f, 0.40f, 1.0f)));
 		}
+	} else if (tile.type == typeid(ProbeVolumeAsset)) {
+		// ProbeVolumeAsset tile -- no GPU thumbnail; flat placeholder rect.
+		// MUST be an explicit branch: the fallthrough below casts tile.ptr
+		// to Mesh, which reinterprets the asset and crashes.
+		ImGui::Dummy(ImVec2(kTileThumbnail, kTileThumbnail));
+		ImVec2 p0 = ImGui::GetItemRectMin();
+		ImVec2 p1 = ImGui::GetItemRectMax();
+		ImGui::GetWindowDrawList()->AddRectFilled(p0, p1,
+												  ImGui::GetColorU32(ImVec4(0.30f, 0.22f, 0.38f, 1.0f)));
 	} else // Mesh
 	{
 			auto mesh = std::static_pointer_cast<Mesh>(tile.ptr);
@@ -2306,7 +2315,8 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 		(tile.type == typeid(AnimationClip)) ? "Anim" :
 		(tile.type == typeid(ParticleSystem)) ? "PS" :
 		(tile.type == typeid(Heightmap)) ? "HM" :
-		(tile.type == typeid(OceanWaves)) ? "OW" : "T";
+		(tile.type == typeid(OceanWaves)) ? "OW" :
+		(tile.type == typeid(ProbeVolumeAsset)) ? "PV" : "T";
 		ImGui::GetWindowDrawList()->AddText(thumb_min,
 											ImGui::GetColorU32(ImVec4(1, 1, 0, 0.9f)), badge);
 
@@ -2360,7 +2370,7 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 				else if (tile.type == typeid(ParticleSystem))
 					Editor::OpenParticleEditor(std::static_pointer_cast<ParticleSystem>(tile.ptr));
 				else if (tile.type == typeid(Heightmap) || tile.type == typeid(Texture) ||
-						 tile.type == typeid(OceanWaves)) {
+						 tile.type == typeid(OceanWaves) || tile.type == typeid(ProbeVolumeAsset)) {
 					// no per-asset editor for these (double-click no-op)
 				} else
 					OpenMaterialEditor(std::static_pointer_cast<Material>(tile.ptr));
@@ -2381,7 +2391,8 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 			else if (tile.type == typeid(ParticleSystem))
 				Editor::OpenParticleEditor(std::static_pointer_cast<ParticleSystem>(tile.ptr));
 			else if (tile.type == typeid(Heightmap) || tile.type == typeid(Texture) ||
-					 tile.type == typeid(OceanWaves) || tile.type == typeid(AnimationClip)) {
+					 tile.type == typeid(OceanWaves) || tile.type == typeid(AnimationClip) ||
+					 tile.type == typeid(ProbeVolumeAsset)) {
 				// no per-asset editor for these (double-click no-op)
 			} else
 				OpenMaterialEditor(std::static_pointer_cast<Material>(tile.ptr));
@@ -2436,7 +2447,8 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 			else if (tile.type == typeid(ParticleSystem))
 				Editor::OpenParticleEditor(std::static_pointer_cast<ParticleSystem>(tile.ptr));
 			else if (tile.type == typeid(Heightmap) || tile.type == typeid(Texture) ||
-					 tile.type == typeid(OceanWaves) || tile.type == typeid(AnimationClip)) {
+					 tile.type == typeid(OceanWaves) || tile.type == typeid(AnimationClip) ||
+					 tile.type == typeid(ProbeVolumeAsset)) {
 				// no per-asset editor for these (double-click no-op)
 			} else
 				OpenMaterialEditor(std::static_pointer_cast<Material>(tile.ptr));
