@@ -42,12 +42,14 @@
 #include "Fury/Transform.h"
 #include "Fury/Texture.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <future>
+#include <memory>
 
 namespace fury
 {
@@ -277,10 +279,22 @@ namespace fury
 
 			void TestTextureLifetime(ImGuiTestContext *ctx)
 			{
-				std::promise<bool> done;
-				auto wait = done.get_future();
+				// Texture creation is GL-thread-only and the test body runs
+				// on the test engine's thread, so the work goes through the
+				// editor's overlay-job queue: those jobs run inside the frame
+				// executor, which owns the GL context whether the render
+				// thread is running or not. The test must YIELD while it
+				// waits: single-threaded, the game thread can only advance
+				// to the next frame (and so run the job) once the test
+				// coroutine hands control back.
+				struct ProbeState
+				{
+					std::atomic<bool> done{ false };
+					std::atomic<bool> ok{ true };
+				};
+				auto state = std::make_shared<ProbeState>();
 				const auto imagePath = std::filesystem::absolute("Projects/feature/unspecified.png").string();
-				RenderThread::Get().EnqueueJob([imagePath, &done]() {
+				Editor::QueueOverlayJob([imagePath, state]() {
 					bool ok = true;
 					// A result can wait several frames before a preview consumes it.
 					// Returning a texture to the pool must not end that ownership.
@@ -318,9 +332,13 @@ namespace fury
 					ok = ok && width > 0 && height > 0 && image->GetWidth() == width
 						&& image->GetHeight() == height && image->GetFilePath() == imagePath
 						&& image->GetRHITexture() && !image->IsSRGB() && !image->GetMipmap();
-					done.set_value(ok);
+					state->ok.store(ok);
+					state->done.store(true);
 				});
-				IM_CHECK(wait.get());
+				for (int i = 0; i < 600 && !state->done.load(); ++i)
+					ctx->Yield(1);
+				IM_CHECK(state->done.load());
+				IM_CHECK(state->ok.load());
 
 				// An empty result must evict a light that stopped casting shadows.
 				auto pipeline = DeferredPipeline::Create("shadow_cache_probe");
@@ -694,6 +712,17 @@ namespace fury
 				IM_CHECK(root != nullptr);
 				auto mesh = Scene::Active->GetEntityManager()->Get<Mesh>(kMeshPath);
 				IM_CHECK(mesh != nullptr);
+
+				// Cluster LOD needs compute + storage buffers. On backends
+				// without them (e.g. macOS GL 4.1) the renderer falls back to
+				// the legacy path by design, so there is nothing to assert
+				// beyond the reported unavailability.
+				const auto &caps = GRHIDevice->GetCapabilities();
+				if (!caps.SupportsCompute || !caps.SupportsSSBO)
+				{
+					FURYI << "[uitest] cluster LOD unsupported on this backend; skipping";
+					return;
+				}
 
 				// The isolated run starts from a fresh scene: the setting
 				// must load disabled. Force the known state regardless.

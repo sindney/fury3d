@@ -223,7 +223,7 @@
    "script": "{tests}/lua/pak_scene_load.lua",
    "scene": "Projects/ocean/ocean_island.pak",
    "args": [
-    "10"
+    "11"
    ],
    "timeout": 180,
    "tags": [
