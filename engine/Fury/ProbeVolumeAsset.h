@@ -17,6 +17,7 @@ namespace fury
 {
 	class ProbeVolumeRHIGeneration;
 	struct ProbeVolumeData;
+	struct ProbeVolumeDebugGeometry;
 
 	struct ProbeVolumeGPUState
 	{
@@ -25,6 +26,9 @@ namespace fury
 		std::string Error;
 		bool UploadQueued = false;
 		std::mutex Mutex;
+
+		// Render thread only. Lazy static geometry for debug modes 5 through 9.
+		std::array<std::shared_ptr<const ProbeVolumeDebugGeometry>, 5> DebugGeometry;
 	};
 
 	constexpr std::uint32_t ProbeVolumeFormatVersion = 1;

@@ -372,19 +372,12 @@ namespace fury
 
 		std::vector<BuoyMark> buoyMarks;        // BUOYANCY_DEBUG
 
-		struct ProbeBox
+		struct ProbeOverlay
 		{
-			BoxBounds bounds;
-			Color color = Color::White;
+			std::shared_ptr<ProbeVolumeGPUState> resources;
+			unsigned int mode;
 		};
-		struct ProbePoint
-		{
-			Vector4 center;
-			float radius = 1.0f;
-			Color color = Color::White;
-		};
-		std::vector<ProbeBox> probeBoxes;
-		std::vector<ProbePoint> probePoints;
+		std::vector<ProbeOverlay> probeOverlays;
 	};
 
 	struct PacketProbeVolume

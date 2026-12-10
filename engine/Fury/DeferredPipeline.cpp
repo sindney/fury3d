@@ -752,66 +752,11 @@ namespace
 						});
 					}
 					packet.probeVolumes.push_back(out);
-					const unsigned int debugMode = volume->GetDebugMode();
-					if (debugMode >= 5)
-					{
-						static const Color levelColors[] = { Color::Green, Color::Yellow, Color::Cyan,
-							Color::Magenta, Color::Blue, Color::White };
-						auto levelOf = [&](const ProbeKey &key) {
-							for (const ProbeBrick &brick : data.Placement.Bricks)
-							{
-								const int stride = static_cast<int>(std::pow(3.0f, static_cast<float>(brick.Level)));
-								if (key.X >= brick.Origin.X && key.Y >= brick.Origin.Y && key.Z >= brick.Origin.Z
-									&& key.X <= brick.Origin.X + 3 * stride && key.Y <= brick.Origin.Y + 3 * stride
-									&& key.Z <= brick.Origin.Z + 3 * stride)
-									return brick.Level;
-							}
-							return 0u;
-						};
-						if (debugMode == 5)
-						{
-							for (const ProbeBrick &brick : data.Placement.Bricks)
-							{
-								const float stride = std::pow(3.0f, static_cast<float>(brick.Level));
-								const Vector4 min = ProbePosition(data.Placement, brick.Origin);
-								const float span = 3.0f * stride * data.Placement.MinSpacing;
-								packet.debug.probeBoxes.push_back({ BoxBounds(min, min + Vector4(span, span, span)),
-									levelColors[brick.Level % 6] });
-							}
-						}
-						for (std::size_t probe = 0; probe < data.Placement.UniqueProbes.size(); ++probe)
-						{
-							const ProbeKey &key = data.Placement.UniqueProbes[probe];
-							PacketDebug::ProbePoint point;
-							point.center = ProbePosition(data.Placement, key);
-							point.radius = data.Placement.MinSpacing * 0.08f;
-							const float validity = data.OriginalValidity[probe];
-							if (debugMode == 6)
-							{
-								const Vector4 value = SH9EvaluateDiffuse(data.StaticSH[probe], Vector4::YAxis);
-								point.color = Color(std::min(1.0f, value.x), std::min(1.0f, value.y), std::min(1.0f, value.z), 1.0f);
-							}
-							else if (debugMode == 7)
-								point.color = validity >= 0.5f ? Color::Green : Color::Red;
-							else if (debugMode == 8)
-							{
-								bool any = false;
-								for (const Vector4 &coefficient : data.StaticSH[probe].Coefficients)
-									any = any || coefficient.SquareLength() > 1e-8f;
-								point.color = validity >= 0.5f ? Color::Green : (any ? Color::Yellow : Color::Red);
-							}
-							else if (debugMode == 9 && !data.SkyVisibility.empty())
-							{
-								const float sky = std::max(0.0f, std::min(1.0f, SH9EvaluateScalar(data.SkyVisibility[probe], Vector4::YAxis)));
-								point.color = Color(sky, sky, sky, 1.0f);
-							}
-							else
-								continue;
-							if (debugMode == 5)
-								point.color = levelColors[levelOf(key) % 6];
-							packet.debug.probePoints.push_back(point);
-						}
-					}
+					const unsigned int mode = out.debugMode;
+					if ((mode == 5 && !data.Placement.Bricks.empty()) ||
+						(mode >= 6 && mode <= 9 && !data.Placement.UniqueProbes.empty() &&
+							(mode != 9 || !data.SkyVisibility.empty())))
+						packet.debug.probeOverlays.push_back({ out.resources, mode });
 				}
 			}
 			for (unsigned int i = 0; i < node->GetChildCount(); ++i)
@@ -1919,14 +1864,9 @@ namespace
 			packet.switches.test((size_t)PipelineSwitch::MESH_BOUNDS) ||
 			packet.switches.test((size_t)PipelineSwitch::OCTREE_BOUNDS) ||
 			packet.switches.test((size_t)PipelineSwitch::EDITOR_GRID)) ||
-			!packet.debug.buoyMarks.empty() || !packet.debug.probeBoxes.empty() || !packet.debug.probePoints.empty())
+			!packet.debug.buoyMarks.empty() || !packet.debug.probeOverlays.empty())
 		{
-			// When an offscreen RenderTarget is set, the final composite
-			// pass rendered into it (see Pass::Bind). The last pass's
-			// UnBind rebound framebuffer 0, so re-bind the RT here so the
-			// debug overlays composite over the scene inside the viewport
-			// image. Restore framebuffer 0 afterward so the caller (and
-			// the GUI pass) draw to the default framebuffer.
+			// Bind the final output with its viewport transform for overlays.
 			const RHIRenderTargetSetRef debugSet =
 				packet.renderTarget != nullptr ? packet.renderTarget->GetTargetSet() : nullptr;
 			const bool debugToRT = debugSet != nullptr;
@@ -1934,6 +1874,10 @@ namespace
 			{
 				cmd->PushRenderTarget();
 				cmd->BeginRenderTargets(debugSet, ClearMode::NONE, Color(0, 0, 0, 0));
+			}
+			else
+			{
+				cmd->BeginBackbuffer(packet.windowW, packet.windowH, ClearMode::NONE, Color(0, 0, 0, 0));
 			}
 
 			DrawDebug(packet);

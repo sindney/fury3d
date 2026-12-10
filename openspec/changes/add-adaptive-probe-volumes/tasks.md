@@ -81,4 +81,4 @@
 - [x] 11.3 Run the ASAN suite plus rebake/replace/toggle/resize/pak lifetime scenarios and available backend validation; resolve all probe-related memory, race, and GPU errors.
 - [x] 11.4 Run native Windows build/bake/render/pak validation when a host is available, otherwise record it as the remaining host-specific acceptance item and do not substitute MoltenVK evidence.
 - [ ] 11.5 Request user visual review of the Sponza open/covered/leak and noon/sunset captures, then run `openspec validate add-adaptive-probe-volumes --strict` and `openspec status --change add-adaptive-probe-volumes` for final review.
-- [ ] 11.6 Profile and optimize GI Probe SH, original/dilated validity, and sky-visibility debug views, including per-frame lookup, upload, and draw overhead, with before/after timings and correctness captures.
+- [x] 11.6 Profile and optimize GI Probe SH, original/dilated validity, and sky-visibility debug views, including per-frame lookup, upload, and draw overhead, with before/after timings and correctness captures.

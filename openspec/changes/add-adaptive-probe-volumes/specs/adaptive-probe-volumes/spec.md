@@ -182,3 +182,11 @@ The component inspector SHALL expose all persistent settings, fit-bounds and pla
 - **WHEN** a user cancels an in-progress bake after a previous valid asset exists
 - **THEN** the previous asset and rendered generation remain intact
 - **AND** the inspector reports cancellation rather than success
+
+#### Scenario: Viewport X-Ray controls probe and brick occlusion
+
+- **GIVEN** a viewport shows a probe or brick overlay
+- **THEN** scene geometry hides occluded parts of the overlay by default
+- **WHEN** the user enables X-Ray at the top level of Debug Views
+- **THEN** the 3D overlays can be seen through scene geometry
+- **AND** the selected GI debug mode and scene dirty state are preserved

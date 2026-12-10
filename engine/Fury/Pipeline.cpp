@@ -1110,8 +1110,7 @@ namespace fury
 
 		cmd->Clear(ClearMode::STENCIL_DEPTH, Color(0, 0, 0, 0));
 
-		// Reference grid first: screen-space pass with no depth
-		// interaction, so the bounds lines below composite over it.
+		// Draw the grid first so the 3D overlays composite over it.
 		DrawEditorGrid(packet);
 
 		cmd->SetRasterState(BlendMode::REPLACE, CompareMode::LESS, true, true, CullMode::BACK);
@@ -1121,7 +1120,13 @@ namespace fury
 		auto lightBoundsOn = packet.switches.test((size_t)PipelineSwitch::LIGHT_BOUNDS);
 
 		auto renderUtil = RenderUtil::Instance();
-		renderUtil->BeginDrawLines(packet.camera);
+		RHITextureRef sceneDepth;
+		if (!packet.switches.test(static_cast<size_t>(PipelineSwitch::DEBUG_XRAY)))
+		{
+			if (auto depth = GetTextureByName("gbuffer_depth"))
+				sceneDepth = depth->GetRHITexture();
+		}
+		renderUtil->BeginDrawLines(packet.camera, sceneDepth);
 
 		if (meshBoundsOn)
 		{
@@ -1149,20 +1154,7 @@ namespace fury
 				renderUtil->DrawBoxBounds(entry.first, kPalette[entry.second % 6]);
 		}
 
-		for (const auto &box : packet.debug.probeBoxes)
-			renderUtil->DrawBoxBounds(box.bounds, box.color);
-
-		for (const auto &point : packet.debug.probePoints)
-		{
-			const float r = point.radius;
-			const Vector4 &center = point.center;
-			float lines[18] = {
-				center.x - r, center.y, center.z, center.x + r, center.y, center.z,
-				center.x, center.y - r, center.z, center.x, center.y + r, center.z,
-				center.x, center.y, center.z - r, center.x, center.y, center.z + r
-			};
-			renderUtil->DrawLines(lines, 18, point.color, LineMode::LINES);
-		}
+		renderUtil->DrawProbeBricks(packet.debug.probeOverlays);
 
 		// Buoyancy float-point markers, gathered into the packet when the
 		// BUOYANCY_DEBUG switch is on.
@@ -1180,7 +1172,9 @@ namespace fury
 
 		renderUtil->EndDrawLines();
 
-		renderUtil->BeginDrawMeshs(packet.camera);
+		renderUtil->DrawProbeSpheres(packet.camera, packet.debug.probeOverlays, sceneDepth);
+
+		renderUtil->BeginDrawMeshs(packet.camera, sceneDepth);
 
 		if (lightBoundsOn)
 		{
@@ -1227,28 +1221,30 @@ namespace fury
 			static const char* grid_vs =
 				"#version 330\n"
 				"in vec3 vertex_position;\n"
+				"out vec2 out_uv;\n"
 				"void main() {\n"
+				"    out_uv = vertex_position.xy * 0.5 + 0.5;\n"
 				"    gl_Position = vec4(vertex_position.xy, 0.0, 1.0);\n"
 				"}\n";
 			static const char* grid_fs =
 				"#version 330\n"
+				"in vec2 out_uv;\n"
 				"out vec4 fragment_output;\n"
 				"uniform sampler2D gbuffer_depth;\n"
 				"uniform mat4 projection_matrix;\n"
 				"uniform mat4 camera_world_matrix;\n"
 				"uniform vec3 camera_pos;\n"
 				"uniform float camera_far;\n"
-				"uniform vec2 u_rt_size;\n"
+				"uniform int u_xray;\n"
 				"float gridLine(vec2 p, float cell) {\n"
 				"    vec2 q = p / cell;\n"
 				"    vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);\n"
 				"    return 1.0 - min(min(g.x, g.y), 1.0);\n"
 				"}\n"
 				"void main() {\n"
-				"    vec2 uv = gl_FragCoord.xy / u_rt_size;\n"
+				"    vec2 uv = out_uv;\n"
 				"    vec4 v = inverse(projection_matrix) * vec4(uv * 2.0 - 1.0, -1.0, 1.0);\n"
 				"    vec3 view_dir = normalize(v.xyz / v.w);\n"
-				"    float scene_z = texture(gbuffer_depth, uv).x * camera_far;\n"
 				"    vec3 rd = normalize((camera_world_matrix * vec4(view_dir, 0.0)).xyz);\n"
 				"    if (abs(rd.y) < 1e-6) discard;\n"
 				"    float t = -camera_pos.y / rd.y;\n"
@@ -1256,7 +1252,7 @@ namespace fury
 				"    vec3 pw = camera_pos + rd * t;\n"
 				"    vec3 cam_fwd = -normalize(camera_world_matrix[2].xyz);\n"
 				"    float grid_z = dot(pw - camera_pos, cam_fwd);\n"
-				"    if (grid_z >= scene_z - 0.5) discard;\n"
+				"    if (u_xray == 0 && grid_z >= texture(gbuffer_depth, uv).x * camera_far - 0.5) discard;\n"
 				"    float minor = gridLine(pw.xz, 100.0);\n"
 				"    float major = gridLine(pw.xz, 1000.0);\n"
 				"    float fade = 1.0 - clamp(grid_z / camera_far, 0.0, 1.0);\n"
@@ -1279,21 +1275,12 @@ namespace fury
 		if (cmd == nullptr)
 			return;
 
-		// u_rt_size = the current viewport: the editor's offscreen RT
-		// when set, else the window backbuffer.
-		float rtW = (float)packet.windowW, rtH = (float)packet.windowH;
-		if (packet.renderTarget != nullptr && packet.renderTarget->IsAllocated())
-		{
-			rtW = (float)packet.renderTarget->GetWidth();
-			rtH = (float)packet.renderTarget->GetHeight();
-		}
-
 		auto quad = MeshUtil::GetUnitQuad();
 		gridShader->Bind();
 		gridShader->BindMesh(quad);
 		gridShader->BindCameraData(packet.camera);
 		gridShader->BindTexture("gbuffer_depth", depth);
-		gridShader->BindFloat("u_rt_size", rtW, rtH);
+		gridShader->BindInt("u_xray", packet.switches.test(static_cast<size_t>(PipelineSwitch::DEBUG_XRAY)));
 		// NOTE: BindCamera's "invert_view_matrix" is the VIEW matrix
 		// (world->view) in this engine's naming, not view->world -- the
 		// world ray needs the camera's world matrix, bound explicitly.

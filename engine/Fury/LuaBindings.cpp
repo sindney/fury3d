@@ -1589,7 +1589,8 @@ namespace fury
 			// --- Pipeline ------------------------------------------------------
 			lua.new_enum<PipelineSwitch>("PipelineSwitch", {
 				{ "CLUSTER_LOD_VIEW", PipelineSwitch::CLUSTER_LOD_VIEW },
-				{ "CLUSTER_ID_VIEW", PipelineSwitch::CLUSTER_ID_VIEW }});
+				{ "CLUSTER_ID_VIEW", PipelineSwitch::CLUSTER_ID_VIEW },
+				{ "DEBUG_XRAY", PipelineSwitch::DEBUG_XRAY }});
 
 			// `Execute` takes `shared_ptr<SceneManager>`; lua passes the
 			// concrete `OcTree::Ptr`. Wrap to upcast in C++ -- same sol2

@@ -2905,6 +2905,7 @@ void RenderViewportToolbar() {
 	static bool draw_octree_bounds = false;
 	static bool lod_debug_on = false;
 	static bool buoyancy_debug = false;
+	static bool debug_xray = false;
 
 	// Mirror the active sky's cloud debug view (the inspector changes
 	// it too); a submenu click writes every SkyAtmosphere in the scene.
@@ -3018,6 +3019,8 @@ void RenderViewportToolbar() {
 			parts.push_back(kClusterViews[cluster_view]);
 		if (geometry_cluster_view != 0)
 			parts.push_back(kGeometryClusterViews[geometry_cluster_view]);
+		if (debug_xray && !parts.empty())
+			parts.push_back("X-Ray");
 		if (parts.empty()) preview = "(none)";
 		for (size_t i = 0; i < parts.size(); ++i) {
 			if (i > 0) preview += " + ";
@@ -3036,6 +3039,10 @@ void RenderViewportToolbar() {
 				overlayState[i] = !overlayState[i];
 			}
 		}
+		if (ImGui::Selectable("X-Ray", debug_xray, ImGuiSelectableFlags_DontClosePopups))
+			debug_xray = !debug_xray;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Show 3D debug overlays through scene geometry.");
 		ImGui::Separator();
 		if (ImGui::BeginMenu("Ocean", !oceanNodes.empty())) {
 			for (int i = 0; i < 4; ++i) {
@@ -3143,6 +3150,7 @@ void RenderViewportToolbar() {
 
 	if (Pipeline::Active) {
 		Pipeline::Active->SetSwitch(PipelineSwitch::EDITOR_GRID, g_ShowGrid);
+		Pipeline::Active->SetSwitch(PipelineSwitch::DEBUG_XRAY, debug_xray);
 		Pipeline::Active->SetSwitch(PipelineSwitch::LIGHT_BOUNDS, draw_light_bounds);
 		Pipeline::Active->SetSwitch(PipelineSwitch::MESH_BOUNDS, draw_mesh_bounds);
 		Pipeline::Active->SetSwitch(PipelineSwitch::CUSTOM_BOUNDS, draw_custom_bounds);

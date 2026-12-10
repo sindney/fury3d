@@ -47,6 +47,33 @@ The revised editor test passes with the `Change` asset picker, Bake tooltip, and
 
 Probe CPU submit is the measured `DrawProbeVolumes` command-submission cost, not a GPU timestamp. All captured frames report zero volume-upload fallbacks. The 2,173 original invalid probes and the direct all-invalid/outside-bounds shader discards are reported separately; there is no per-pixel GPU fallback counter.
 
+## GI debug overlay performance (11.6)
+
+On 2026-12-10, the Sponza overview ran at 1280×720 on the Apple M4 Pro with the render thread enabled. The comparison starts with the instancing-only implementation. A process sample of Probe SH identified per-frame SH evaluation, probe packet construction, and instance packing. The finished path retains the baked asset generation in the packet and uploads brick lines and colored sphere instances once per generation and mode. The same buffers are reused during camera movement and when switching back to a previously viewed mode.
+
+The benchmark cycled through the modes in one process, with 60 warm-up frames and 240 timed frames per mode. CPU time is process time summed across threads. Wall time measures the frame interval. Both are in milliseconds per frame.
+
+| Debug view | OpenGL CPU before → after | OpenGL wall before → after | Metal CPU before → after | Metal wall before → after | Overlay draws |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 5.29 → 5.53 | 2.47 → 2.59 | 9.24 → 9.37 | 9.94 → 9.96 | 0 |
+| Bricks | 7.36 → 5.61 | 3.85 → 2.61 | 5.29 → 4.23 | 8.33 → 8.33 | 2 |
+| Probe SH | 10.00 → 2.56 | 5.93 → 2.27 | 11.13 → 4.27 | 8.33 → 8.33 | 1 |
+| Original Validity | 7.33 → 2.52 | 5.64 → 2.21 | 9.13 → 4.29 | 8.33 → 8.33 | 1 |
+| Dilated Validity | 7.94 → 2.50 | 5.61 → 2.21 | 9.24 → 4.24 | 8.33 → 8.34 | 1 |
+| Sky Visibility | 8.89 → 2.51 | 5.71 → 2.22 | 10.23 → 4.32 | 8.33 → 8.33 | 1 |
+
+Before instancing, the Sponza point views issued 20,674 overlay draws. The one-draw result is for one active volume. The Sponza asset has 11,552 probes whose baked diffuse SH evaluated toward +Y is zero in all channels, so black markers are expected in Probe SH. Original Validity reads the original validity flag, and Dilated Validity also checks for populated SH coefficients.
+
+The runtime captures cover Off and modes 5–9 on all three backends. For each OpenGL and Metal before/after pair, fewer than 0.85% of pixels differed by more than 8 levels in any 8-bit RGB channel. Vulkan needed an explicit backbuffer bind after postprocessing for the runtime overlays to appear. The capture sheets, original PNGs, timing logs, and Lua harnesses are in `/tmp/gi_bench/final/`.
+
+The final runtime, editor, and UI-test targets build. CTest reports 27 passes and the two expected MoltenVK indirect skips. The Metal `adaptive_probe_volume` and `adaptive_probe_resize` editor tests passed with the render thread enabled and disabled. A separate 240-frame Sponza run also passed in both Metal thread configurations while cycling modes, switching cameras, and reloading the baked asset.
+
+## Viewport X-Ray
+
+The top-level Debug Views toggle defaults to off. The 3D overlays use scene depth, and X-Ray shows their hidden parts through geometry. The Metal standalone debug pass binds the final viewport so probe and brick markers align with the scene.
+
+Sponza overview captures on OpenGL, Metal, and Vulkan confirmed occlusion and X-Ray for Bricks and Original Validity. Metal captures also confirmed the toggle for mesh bounds and the grid. The `adaptive_probe` editor tests passed with the Metal render thread enabled and disabled, including checks for the toggle's default and its independence from the selected GI mode and scene dirty state. CTest reported 27 passes and the two expected MoltenVK indirect skips. The macOS capture sheet is at `/tmp/fury-debug-xray/xray-comparison.jpg`.
+
 ## Lifetime and ASAN
 
 - Normal Metal replacement/toggle/resize soak: pass.
