@@ -94,7 +94,7 @@ bool ProbeLocate(vec3 worldPosition, out ProbeBrickSample sampleData)
 	int tileIndex = int(atlasIndex + 0.5);
 	sampleData.tile = ivec3(tileIndex % int(tilesX), (tileIndex / int(tilesX)) % int(tilesY),
 		tileIndex / int(tilesX * tilesY));
-	vec3 origin = u_global_origin + floor(cell / stride) * (3.0 * stride);
+	vec3 origin = floor(cell / stride) * (3.0 * stride);
 	sampleData.local = clamp((grid - origin) / stride, vec3(0.0), vec3(3.0));
 	sampleData.coord = (vec3(sampleData.tile * 4) + sampleData.local + 0.5) / (u_atlas_tiles * 4.0);
 	sampleData.level = float(level);
