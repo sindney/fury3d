@@ -5,6 +5,7 @@
 #include "Fury/LuaBindings.h"
 
 #include "Fury/AnimationClip.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/AnimationPlayer.h"
 #include "Fury/AnimationState.h"
 #include "Fury/AnimationUtil.h"
@@ -35,6 +36,7 @@
 #include "Fury/GameUI.h"
 #include "Fury/PostProcessEffect.h"
 #include "Fury/PostProcessRegistry.h"
+#include "Fury/ProbeBakeJob.h"
 #include "Fury/RenderSettings.h"
 
 #include "Fury/Gui.h"
@@ -385,6 +387,10 @@ namespace fury
 				// asserts MergeInto transfers them (editor open-scene path).
 				"GetOceanWaves", [](Scene &s, const std::string &name) -> std::shared_ptr<OceanWaves> {
 					if (auto em = s.GetEntityManager()) return em->Get<OceanWaves>(name);
+					return nullptr;
+				},
+				"GetProbeVolumeAsset", [](Scene &s, const std::string &name) -> std::shared_ptr<ProbeVolumeAsset> {
+					if (auto em = s.GetEntityManager()) return em->Get<ProbeVolumeAsset>(name);
 					return nullptr;
 				},
 				"AddParticleSystem", [](Scene &s, const ParticleSystem::Ptr &p) {
@@ -784,7 +790,8 @@ namespace fury
 				"SetMoonIntensity", &SkyAtmosphere::SetMoonIntensity,
 				"SetMoonAngularRadius", &SkyAtmosphere::SetMoonAngularRadius,
 				"GetSunDirection", &SkyAtmosphere::GetSunDirection,
-				"GetDaylight", &SkyAtmosphere::GetDaylight);
+				"GetDaylight", &SkyAtmosphere::GetDaylight,
+				"GetAmbientSHGenerationCount", &SkyAtmosphere::GetAmbientSHGenerationCount);
 
 			// --- Terrain ---------------------------------------------------
 			lua.new_usertype<Terrain>("Terrain",
@@ -827,6 +834,135 @@ namespace fury
 				"GetWorldSizeX", &Heightmap::GetWorldSizeX,
 				"GetWorldSizeZ", &Heightmap::GetWorldSizeZ,
 				"GetHeightScale", &Heightmap::GetHeightScale);
+
+			lua.new_usertype<ProbeVolumeAsset>("ProbeVolumeAsset",
+				sol::no_constructor,
+				sol::base_classes, sol::bases<Entity, Serializable>(),
+				"Create", &ProbeVolumeAsset::Create,
+				"Resolve", &ProbeVolumeAsset::Resolve,
+				"GetPath", &ProbeVolumeAsset::GetPath,
+				"Load", &ProbeVolumeAsset::Load,
+				"IsValid", &ProbeVolumeAsset::IsValid,
+				"GetStatus", &ProbeVolumeAsset::GetStatus,
+				"GetContentHash", &ProbeVolumeAsset::GetContentHash,
+				"GetBrickCount", [](const ProbeVolumeAsset &asset) { return asset.GetData().Placement.Bricks.size(); },
+				"GetProbeCount", [](const ProbeVolumeAsset &asset) { return asset.GetData().Placement.UniqueProbes.size(); },
+				"GetInvalidProbeCount", [](const ProbeVolumeAsset &asset) { return asset.GetData().InvalidProbeCount; },
+				"GetStaticSHValue", [](const ProbeVolumeAsset &asset, std::size_t probe, std::size_t channel) {
+					if (probe >= asset.GetData().StaticSH.size() || channel >= 27)
+						return 0.0f;
+					const Vector4 &value = asset.GetData().StaticSH[probe].Coefficients[channel / 3];
+					return channel % 3 == 0 ? value.x : (channel % 3 == 1 ? value.y : value.z);
+				});
+
+			lua.new_usertype<AdaptiveProbeVolume>("AdaptiveProbeVolume",
+				sol::no_constructor,
+				sol::base_classes, sol::bases<Component, Serializable>(),
+				"Create", &AdaptiveProbeVolume::Create,
+				"GetEnabled", &AdaptiveProbeVolume::GetEnabled,
+				"SetEnabled", &AdaptiveProbeVolume::SetEnabled,
+				"SetBounds", [](AdaptiveProbeVolume &volume, const Vector4 &min, const Vector4 &max) {
+					volume.SetBounds(BoxBounds(min, max));
+				},
+				"GetBoundsMin", [](const AdaptiveProbeVolume &volume) { return volume.GetBounds().GetMin(); },
+				"GetBoundsMax", [](const AdaptiveProbeVolume &volume) { return volume.GetBounds().GetMax(); },
+				"GetOverlapPriority", &AdaptiveProbeVolume::GetOverlapPriority,
+				"SetOverlapPriority", &AdaptiveProbeVolume::SetOverlapPriority,
+				"GetMinSpacing", &AdaptiveProbeVolume::GetMinSpacing,
+				"SetMinSpacing", &AdaptiveProbeVolume::SetMinSpacing,
+				"GetMaxSpacing", &AdaptiveProbeVolume::GetMaxSpacing,
+				"SetMaxSpacing", &AdaptiveProbeVolume::SetMaxSpacing,
+				"GetSamples", &AdaptiveProbeVolume::GetSamples,
+				"SetSamples", &AdaptiveProbeVolume::SetSamples,
+				"GetBounces", &AdaptiveProbeVolume::GetBounces,
+				"SetBounces", &AdaptiveProbeVolume::SetBounces,
+				"GetDilationIterations", &AdaptiveProbeVolume::GetDilationIterations,
+				"SetDilationIterations", &AdaptiveProbeVolume::SetDilationIterations,
+				"GetNormalBias", &AdaptiveProbeVolume::GetNormalBias,
+				"SetNormalBias", &AdaptiveProbeVolume::SetNormalBias,
+				"GetSkyOcclusion", &AdaptiveProbeVolume::GetSkyOcclusion,
+				"SetSkyOcclusion", &AdaptiveProbeVolume::SetSkyOcclusion,
+				"GetAssetPath", &AdaptiveProbeVolume::GetAssetPath,
+				"SetAssetPath", &AdaptiveProbeVolume::SetAssetPath,
+				"GetAsset", &AdaptiveProbeVolume::GetAsset,
+				"GetRuntimeStatus", &AdaptiveProbeVolume::GetRuntimeStatus,
+				"GetStaleMask", &AdaptiveProbeVolume::GetStaleMask,
+				"GetDebugMode", &AdaptiveProbeVolume::GetDebugMode,
+				"SetDebugMode", &AdaptiveProbeVolume::SetDebugMode);
+
+			sol::table probeBaker = lua.create_named_table("ProbeBaker");
+			auto statisticsTable = [](sol::this_state state, const ProbeBakeStatistics &stats) {
+				sol::state_view lua(state);
+				sol::table out = lua.create_table();
+				out["bricks"] = stats.BrickCount;
+				out["probes"] = stats.ProbeCount;
+				out["invalid"] = stats.InvalidProbeCount;
+				out["atlas_bytes"] = stats.AtlasBytes;
+				out["indirection_bytes"] = stats.IndirectionBytes;
+				out["elapsed_seconds"] = stats.ElapsedSeconds;
+				out["hash"] = stats.ContentHash;
+				out["output"] = stats.OutputPath;
+				return out;
+			};
+			lua.new_usertype<ProbeBakeJob>("ProbeBakeJob",
+				sol::no_constructor,
+				"Cancel", &ProbeBakeJob::Cancel,
+				"Wait", &ProbeBakeJob::Wait,
+				"Integrate", &ProbeBakeJob::Integrate,
+				"GetState", &ProbeBakeJob::GetState,
+				"GetProgress", &ProbeBakeJob::GetProgress,
+				"GetElapsedSeconds", &ProbeBakeJob::GetElapsedSeconds,
+				"GetError", &ProbeBakeJob::GetError,
+				"GetStatistics", [statisticsTable](ProbeBakeJob &job, sol::this_state state) {
+					return statisticsTable(state, job.GetStatistics());
+				});
+			probeBaker["Start"] = [](AdaptiveProbeVolume::Ptr volume, int samples, int bounces,
+				unsigned int jobs, const std::string &output) -> ProbeBakeJob::Ptr {
+				auto job = ProbeBakeJob::Create();
+				ProbeBakeOptions options;
+				options.Samples = samples;
+				options.Bounces = bounces;
+				options.Jobs = jobs;
+				options.OutputPath = output;
+				if (Scene::Active == nullptr || !job->Prepare(Scene::Active, volume, options) || !job->Start())
+					return nullptr;
+				return job;
+			};
+			probeBaker["Preview"] = [statisticsTable](AdaptiveProbeVolume::Ptr volume, sol::this_state state) {
+				auto job = ProbeBakeJob::Create();
+				if (Scene::Active == nullptr || !job->Prepare(Scene::Active, volume))
+					return std::make_tuple(false, sol::make_object(state, job->GetError()));
+				return std::make_tuple(true, sol::make_object(state, statisticsTable(state, job->GetStatistics())));
+			};
+			probeBaker["Inspect"] = [](AdaptiveProbeVolume::Ptr volume, sol::this_state state) {
+				auto job = ProbeBakeJob::Create();
+				if (Scene::Active == nullptr || !job->Prepare(Scene::Active, volume))
+					return std::make_tuple(false, sol::make_object(state, job->GetError()));
+				const ProbeSnapshot &snapshot = job->GetSnapshot();
+				float maxEmissive = 0.0f;
+				for (const ProbeMaterialRecord &material : snapshot.Materials)
+					maxEmissive = std::max({ maxEmissive, material.Emissive.x, material.Emissive.y, material.Emissive.z });
+				sol::state_view lua(state);
+				sol::table out = lua.create_table();
+				out["triangles"] = snapshot.Triangles.size();
+				out["materials"] = snapshot.Materials.size();
+				out["lights"] = snapshot.Lights.size();
+				out["max_emissive"] = maxEmissive;
+				return std::make_tuple(true, sol::make_object(state, out));
+			};
+			probeBaker["Bake"] = [statisticsTable](AdaptiveProbeVolume::Ptr volume, int samples, int bounces,
+				unsigned int jobs, const std::string &output, sol::this_state state) {
+				auto job = ProbeBakeJob::Create();
+				ProbeBakeOptions options;
+				options.Samples = samples;
+				options.Bounces = bounces;
+				options.Jobs = jobs;
+				options.OutputPath = output;
+				if (Scene::Active == nullptr || !job->Prepare(Scene::Active, volume, options)
+					|| !job->Run() || !job->Integrate())
+					return std::make_tuple(false, sol::make_object(state, job->GetError()));
+				return std::make_tuple(true, sol::make_object(state, statisticsTable(state, job->GetStatistics())));
+			};
 
 			// --- OceanWaves + WaveSampler --------------------------------
 			lua.new_usertype<OceanWaves>("OceanWaves",
@@ -1338,6 +1474,9 @@ namespace fury
 					[](SceneNode &n, Light::Ptr c) {
 						return n.AddComponent(std::static_pointer_cast<Component>(c));
 					},
+					[](SceneNode &n, AdaptiveProbeVolume::Ptr c) {
+						return n.AddComponent(std::static_pointer_cast<Component>(c));
+					},
 					[](SceneNode &n, MeshRender::Ptr c) {
 						return n.AddComponent(std::static_pointer_cast<Component>(c));
 					},
@@ -1372,6 +1511,7 @@ namespace fury
 					[](SceneNode &n, Transform::Ptr) { return n.RemoveComponent(typeid(Transform)); },
 					[](SceneNode &n, Camera::Ptr)    { return n.RemoveComponent(typeid(Camera)); },
 					[](SceneNode &n, Light::Ptr)     { return n.RemoveComponent(typeid(Light)); },
+					[](SceneNode &n, AdaptiveProbeVolume::Ptr) { return n.RemoveComponent(typeid(AdaptiveProbeVolume)); },
 					[](SceneNode &n, MeshRender::Ptr){ return n.RemoveComponent(typeid(MeshRender)); },
 					[](SceneNode &n, Animator::Ptr)  { return n.RemoveComponent(typeid(Animator)); },
 					[](SceneNode &n, BodySetup::Ptr) { return n.RemoveComponent(typeid(BodySetup)); },
@@ -1390,6 +1530,7 @@ namespace fury
 					[](SceneNode &n, Transform::Ptr) -> std::shared_ptr<Transform> { return n.GetComponent<Transform>(); },
 					[](SceneNode &n, Camera::Ptr)    -> std::shared_ptr<Camera>    { return n.GetComponent<Camera>(); },
 					[](SceneNode &n, Light::Ptr)     -> std::shared_ptr<Light>     { return n.GetComponent<Light>(); },
+					[](SceneNode &n, AdaptiveProbeVolume::Ptr) -> std::shared_ptr<AdaptiveProbeVolume> { return n.GetComponent<AdaptiveProbeVolume>(); },
 					[](SceneNode &n, MeshRender::Ptr)-> std::shared_ptr<MeshRender>{ return n.GetComponent<MeshRender>(); },
 					[](SceneNode &n, Animator::Ptr)  -> std::shared_ptr<Animator>  { return n.GetComponent<Animator>(); },
 					[](SceneNode &n, ParticleRenderer::Ptr) -> std::shared_ptr<ParticleRenderer> { return n.GetComponent<ParticleRenderer>(); },
@@ -1415,6 +1556,7 @@ namespace fury
 							"GetTransform", [](SceneNode &n) -> std::shared_ptr<Transform> { return n.GetComponent<Transform>(); },
 				"GetCamera",    [](SceneNode &n) -> std::shared_ptr<Camera>    { return n.GetComponent<Camera>(); },
 				"GetLight",     [](SceneNode &n) -> std::shared_ptr<Light>     { return n.GetComponent<Light>(); },
+				"GetAdaptiveProbeVolume", [](SceneNode &n) -> std::shared_ptr<AdaptiveProbeVolume> { return n.GetComponent<AdaptiveProbeVolume>(); },
 				"GetMeshRender",[](SceneNode &n) -> std::shared_ptr<MeshRender>{ return n.GetComponent<MeshRender>(); },
 				"GetInstancedMeshRender",[](SceneNode &n) -> std::shared_ptr<InstancedMeshRender>{ return n.GetComponent<InstancedMeshRender>(); },
 				"GetAnimator",  [](SceneNode &n) -> std::shared_ptr<Animator>  { return n.GetComponent<Animator>(); },
@@ -1447,7 +1589,8 @@ namespace fury
 			// --- Pipeline ------------------------------------------------------
 			lua.new_enum<PipelineSwitch>("PipelineSwitch", {
 				{ "CLUSTER_LOD_VIEW", PipelineSwitch::CLUSTER_LOD_VIEW },
-				{ "CLUSTER_ID_VIEW", PipelineSwitch::CLUSTER_ID_VIEW }});
+				{ "CLUSTER_ID_VIEW", PipelineSwitch::CLUSTER_ID_VIEW },
+				{ "DEBUG_XRAY", PipelineSwitch::DEBUG_XRAY }});
 
 			// `Execute` takes `shared_ptr<SceneManager>`; lua passes the
 			// concrete `OcTree::Ptr`. Wrap to upcast in C++ -- same sol2
@@ -1500,6 +1643,14 @@ namespace fury
 			};
 			lua["Pipeline"]["ApplyRenderSettings"] = [](Pipeline::Ptr p, RenderSettings &rs) {
 				if (p) p->ApplyRenderSettings(rs);
+			};
+			lua["Pipeline"]["GetLastProbePassMs"] = [](Pipeline::Ptr p) {
+				auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(p);
+				return deferred ? deferred->GetLastProbePassMs() : 0.0;
+			};
+			lua["Pipeline"]["GetLastProbeFallbackVolumes"] = [](Pipeline::Ptr p) {
+				auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(p);
+				return deferred ? deferred->GetLastProbeFallbackVolumes() : 0u;
 			};
 			lua["Pipeline"]["IsClusteredLightingEffective"] = [](Pipeline::Ptr p) -> bool {
 				return p && p->IsClusteredLightingEffective();
@@ -1910,6 +2061,9 @@ namespace fury
 				// asset goes missing.
 				source_em->ForEach<OceanWaves>([&](const std::shared_ptr<OceanWaves> &w) -> bool {
 					target_em->Add(w); return true;
+				});
+				source_em->ForEach<ProbeVolumeAsset>([&](const std::shared_ptr<ProbeVolumeAsset> &asset) -> bool {
+					target_em->Add(asset); return true;
 				});
 				target->GetSceneManager()->AddSceneNodeRecursively(target_root);
 				return merged;
@@ -2657,6 +2811,15 @@ namespace fury
 			backend_tbl["MountedBootEntry"] = [] { return AssetBackend::MountedBootEntry(); };
 
 			sol::table streaming_tbl = lua.create_named_table("Streaming");
+			streaming_tbl["Configure"] = [](bool enabled) {
+				AssetStreamingConfig config = AssetStreamingRuntime::Configuration();
+				config.enabled = enabled;
+				std::string error;
+				if (!config.Validate(error))
+					return std::make_tuple(false, error);
+				AssetStreamingRuntime::Configure(config);
+				return std::make_tuple(true, error);
+			};
 			streaming_tbl["GetConfig"] = [](sol::this_state s) -> sol::object {
 				auto manager = AssetStreamingRuntime::Manager();
 				if (!manager) return sol::nil;
@@ -2684,6 +2847,7 @@ namespace fury
 				return out;
 			};
 			streaming_tbl["Pause"] = [] { if (auto manager = AssetStreamingRuntime::Manager()) manager->Pause(); };
+			streaming_tbl["Shutdown"] = [] { AssetStreamingRuntime::Shutdown(); };
 			streaming_tbl["Resume"] = [] { if (auto manager = AssetStreamingRuntime::Manager()) manager->Resume(); };
 			streaming_tbl["ForceFullDetail"] = [](bool enabled) {
 				if (auto manager = AssetStreamingRuntime::Manager()) manager->ForceFullDetail(enabled);
@@ -3381,6 +3545,7 @@ namespace fury
 				"GetFilePath", &Texture::GetFilePath,
 				"GetWidth", &Texture::GetWidth,
 				"GetHeight", &Texture::GetHeight,
+				"IsSRGB", &Texture::IsSRGB,
 				"IsContentValid", &Texture::IsContentValid,
 				"IsStreamed", &Texture::IsStreamed,
 				"IsResident", &Texture::IsResident,

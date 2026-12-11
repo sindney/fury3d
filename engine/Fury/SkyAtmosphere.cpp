@@ -195,12 +195,17 @@ namespace fury
 		ptr->m_UpdateKey = 0;
 		ptr->m_TransmittanceLut = ptr->m_MultiScatterLut = ptr->m_SkyViewLut = nullptr;
 		ptr->m_CameraVolume = ptr->m_CloudTarget = nullptr;
+		ptr->m_AmbientSH = nullptr;
+		ptr->m_AmbientSHValid = false;
+		ptr->m_AmbientSHGenerationCount = 0;
 		ptr->m_CloudBaseNoise = ptr->m_CloudDetailNoise = ptr->m_WeatherMap = nullptr;
 		ptr->m_CirrusNoise = nullptr;
 		ptr->m_TransmittancePass = ptr->m_MultiScatterPass = ptr->m_SkyViewPass = nullptr;
 		ptr->m_CameraVolumePass = ptr->m_CloudPass = nullptr;
+		ptr->m_AmbientSHPass = nullptr;
 		ptr->m_TransmittanceShader = ptr->m_MultiScatterShader = ptr->m_SkyViewShader = nullptr;
 		ptr->m_CameraVolumeShader = ptr->m_CloudShader = ptr->m_NoiseGenShader = nullptr;
+		ptr->m_AmbientSHShader = nullptr;
 		ptr->m_CloudTargetW = ptr->m_CloudTargetH = 0;
 		ptr->m_CloudTargetQuality = -1;
 		ptr->m_LastCloudFov = -1.0f;
@@ -525,6 +530,7 @@ namespace fury
 		m_MultiScatterLut = makeLut("sky_multiscatter", 32, 32, 0, TextureType::TEXTURE_2D);
 		m_SkyViewLut = makeLut("sky_view", 192, 108, 0, TextureType::TEXTURE_2D);
 		m_CameraVolume = makeLut("sky_camera_volume", 96, 54, 32, TextureType::TEXTURE_3D);
+		m_AmbientSH = makeLut("sky_ambient_sh", 7, 1, 0, TextureType::TEXTURE_2D);
 		// cloud target is RT-relative: created/resized in EnsureCloudTarget
 
 		auto makePass = [](const std::string &name, const std::shared_ptr<Texture> &target)
@@ -541,6 +547,12 @@ namespace fury
 		m_MultiScatterPass = makePass("sky_multiscatter_pass", m_MultiScatterLut);
 		m_SkyViewPass = makePass("sky_view_pass", m_SkyViewLut);
 		m_CameraVolumePass = makePass("sky_camera_volume_pass", m_CameraVolume);
+		m_AmbientSHPass = makePass("sky_ambient_sh_pass", m_AmbientSH);
+		// zero-init: pass_probe_volume runs before pass_combine's LUT
+		// refresh, so a first-frame consumer reads black, not garbage
+		m_AmbientSHPass->Bind();
+		m_AmbientSHPass->Clear(ClearMode::COLOR);
+		m_AmbientSHPass->UnBind();
 
 		std::string base = FileUtil::GetAbsPath() + kShaderDir;
 		auto loadShader = [&](const char* file)
@@ -557,6 +569,7 @@ namespace fury
 		m_CameraVolumeShader = loadShader("CameraVolume.glsl");
 		m_CloudShader = loadShader("VolumetricClouds.glsl");
 		m_NoiseGenShader = loadShader("CloudNoiseGen.glsl");
+		m_AmbientSHShader = loadShader("AmbientSH.glsl");
 
 		m_ResourcesCreated = true;
 		return true;
@@ -598,6 +611,17 @@ namespace fury
 		m_SkyViewShader->BindTexture("u_multiscatter_lut", m_MultiScatterLut);
 		DrawLutQuad(m_SkyViewPass, m_SkyViewShader);
 		m_SkyViewShader->UnBind();
+	}
+
+	void SkyAtmosphere::RenderAmbientSH(const SkyParams &params)
+	{
+		m_AmbientSHShader->Bind();
+		BindAtmosphereUniforms(m_AmbientSHShader, params);
+		m_AmbientSHShader->BindTexture("u_skyview_lut", m_SkyViewLut);
+		DrawLutQuad(m_AmbientSHPass, m_AmbientSHShader);
+		m_AmbientSHShader->UnBind();
+		m_AmbientSHValid = true;
+		++m_AmbientSHGenerationCount;
 	}
 
 	void SkyAtmosphere::RenderCameraVolume(const SkyParams &params, const PacketCamera &cam)
@@ -820,7 +844,8 @@ namespace fury
 	}
 
 	void SkyAtmosphere::EnsureLutsRender(const SkyParams &params, const PacketCamera &cam,
-		int rtW, int rtH, const std::shared_ptr<Texture> &depthTex, std::uint64_t frameIndex)
+		int rtW, int rtH, const std::shared_ptr<Texture> &depthTex, std::uint64_t frameIndex,
+		bool ambientSHConsumer)
 	{
 		if (!EnsureResources())
 			return;
@@ -838,7 +863,9 @@ namespace fury
 		}
 
 		Vector4 sunDelta = params.sunDir - m_LastSunDir;
-		if (sunDelta.SquareLength() > 1e-8f || std::fabs(params.viewHeightKm - m_LastViewHeightKm) > 1e-5f)
+		const bool skyViewDirty = sunDelta.SquareLength() > 1e-8f
+			|| std::fabs(params.viewHeightKm - m_LastViewHeightKm) > 1e-5f;
+		if (skyViewDirty)
 		{
 			RenderSkyViewLut(params);
 			m_LastSunDir = params.sunDir;
@@ -846,6 +873,11 @@ namespace fury
 			if (skyDebug)
 				FURYD << "SkyAtmosphere: sky-view LUT rendered (sun " << params.sunDir.y << ")";
 		}
+
+		// Ambient SH is a pure function of the sky-view LUT; without a
+		// sky-occlusion consumer the pass never runs.
+		if (ambientSHConsumer && (skyViewDirty || !m_AmbientSHValid))
+			RenderAmbientSH(params);
 
 		if (!cam.valid)
 			return;
@@ -1002,5 +1034,6 @@ namespace fury
 		out.cameraVolume = m_CameraVolume;
 		out.cloudTarget = m_CloudTarget;
 		out.moonTexture = m_MoonTexture;
+		out.ambientSH = m_AmbientSH;
 	}
 }

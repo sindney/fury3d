@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 
 #include "Fury/Macros.h"
 #include "Fury/RHI/RHIResources.h"
@@ -45,7 +46,10 @@ namespace fury
 		// Tear down GPU objects. Safe to call multiple times.
 		void Release();
 
-		RHIRenderTargetSetRef GetTargetSet() const { return m_TargetSet; }
+		// The target set is installed on the GL thread and read from the
+		// game thread (the frame packet carries the render target), so the
+		// accessors are locked.
+		RHIRenderTargetSetRef GetTargetSet() const;
 
 		std::shared_ptr<Texture> GetColorTexture() const { return m_Color; }
 
@@ -55,11 +59,16 @@ namespace fury
 
 		int GetHeight() const { return m_Height; }
 
-		bool IsAllocated() const { return m_TargetSet != nullptr; }
+		bool IsAllocated() const;
 
 	private:
 
+		// Installs the target set and drops the previous one.
+		void SetTargetSet(RHIRenderTargetSetRef set);
+
 		std::string m_Name;
+
+		mutable std::mutex m_TargetSetMutex;
 
 		RHIRenderTargetSetRef m_TargetSet;
 

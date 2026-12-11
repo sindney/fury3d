@@ -1,4 +1,10 @@
-## ADDED Requirements
+# lua-animation-bindings Specification
+
+## Purpose
+
+Lua animation bindings expose clips, playback state, joint inspection, and animation utilities to scripts, examples, and generated API documentation.
+
+## Requirements
 
 ### Requirement: AnimationClip Lua usertype
 

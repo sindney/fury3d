@@ -310,8 +310,11 @@ namespace fury
 		// state via GatherSkyFrame). rtW/rtH size the cloud target; depthTex
 		// clips the cloud march against opaque geometry; frameIndex guards
 		// per-frame work when several passes call in one frame.
+		// ambientSHConsumer: a sky-occlusion consumer (probe volumes) exists,
+		// so the ambient-SH projection of the sky-view LUT is maintained.
 		void EnsureLutsRender(const SkyParams &params, const PacketCamera &cam,
-			int rtW, int rtH, const std::shared_ptr<Texture> &depthTex, std::uint64_t frameIndex);
+			int rtW, int rtH, const std::shared_ptr<Texture> &depthTex, std::uint64_t frameIndex,
+			bool ambientSHConsumer = false);
 
 		// Game-thread snapshot of the render-relevant fields.
 		SkyParams SnapshotParams() const;
@@ -349,6 +352,11 @@ namespace fury
 		std::shared_ptr<Texture> GetSkyViewLut() const { return m_SkyViewLut; }
 		std::shared_ptr<Texture> GetCameraVolume() const { return m_CameraVolume; }
 		std::shared_ptr<Texture> GetCloudTarget() const { return m_CloudTarget; }
+		// 7x1 RGBA16F ambient SH9 (27 flat channels, alpha zero); null until a
+		// sky-occlusion consumer triggered generation. Valid only after
+		// EnsureLutsRender on the render thread.
+		std::shared_ptr<Texture> GetAmbientSHTexture() const { return m_AmbientSH; }
+		std::uint64_t GetAmbientSHGenerationCount() const { return m_AmbientSHGenerationCount; }
 		float GetApRangeKm() const { return m_ApRangeKm; }
 
 		// Binds every u_* atmosphere uniform on the shader (sampler targets
@@ -383,6 +391,9 @@ namespace fury
 		void RenderMultiScatterLut(const SkyParams &params);
 
 		void RenderSkyViewLut(const SkyParams &params);
+
+		// Fixed-direction SH9 projection of the sky-view LUT into m_AmbientSH.
+		void RenderAmbientSH(const SkyParams &params);
 
 		void RenderCameraVolume(const SkyParams &params, const PacketCamera &cam);
 
@@ -487,6 +498,7 @@ namespace fury
 		std::shared_ptr<Texture> m_SkyViewLut;
 		std::shared_ptr<Texture> m_CameraVolume;
 		std::shared_ptr<Texture> m_CloudTarget;
+		std::shared_ptr<Texture> m_AmbientSH;
 		std::shared_ptr<Texture> m_MoonTexture;
 		std::shared_ptr<Texture> m_CloudNoise;
 
@@ -501,6 +513,7 @@ namespace fury
 		std::shared_ptr<Pass> m_SkyViewPass;
 		std::shared_ptr<Pass> m_CameraVolumePass;
 		std::shared_ptr<Pass> m_CloudPass;
+		std::shared_ptr<Pass> m_AmbientSHPass;
 
 		std::shared_ptr<Shader> m_TransmittanceShader;
 		std::shared_ptr<Shader> m_MultiScatterShader;
@@ -508,6 +521,12 @@ namespace fury
 		std::shared_ptr<Shader> m_CameraVolumeShader;
 		std::shared_ptr<Shader> m_CloudShader;
 		std::shared_ptr<Shader> m_NoiseGenShader;
+		std::shared_ptr<Shader> m_AmbientSHShader;
+
+		// set after the first ambient-SH draw; a consumer appearing in steady
+		// state (LUT clean) still gets one generation
+		bool m_AmbientSHValid = false;
+		std::uint64_t m_AmbientSHGenerationCount = 0;
 
 		// cloud target sizing / per-frame render guards (render thread)
 		int m_CloudTargetW = 0;

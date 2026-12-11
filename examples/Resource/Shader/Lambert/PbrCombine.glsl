@@ -38,6 +38,9 @@ out vec4 fragment_output;
 // add the ambient floor.
 uniform sampler2D hdr_light;
 
+uniform sampler2D hdr_probe;
+uniform int u_probe_enabled = 0;
+
 // Albedo (+ metallic in alpha); used for the ambient floor only.
 uniform sampler2D gbuffer_diffuse;
 
@@ -71,7 +74,14 @@ void main()
 	vec3 lighting = texture(hdr_light, out_uv).rgb;
 	vec3 albedo = GBufferDecodeDiffuse(texture(gbuffer_diffuse, out_uv));
 
-	vec3 col = lighting + albedo * u_ambient;
+	vec3 ambient = vec3(u_ambient);
+	if (u_probe_enabled != 0)
+	{
+		vec4 probe = texture(hdr_probe, out_uv);
+		if (probe.a > 0.5)
+			ambient = probe.rgb;
+	}
+	vec3 col = lighting + albedo * ambient;
 #ifdef WITH_EDITOR
 	if (lod_debug_color.a > 0.0)
 		col *= lod_debug_color.rgb;

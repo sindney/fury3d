@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Fury/AnimationClip.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Archive.h"
 #include "Fury/AssetLoader.h"
 #include "Fury/AssetStreamingRuntime.h"
@@ -172,9 +173,22 @@ void Scene::Clear() {
 	m_RenderSettings = std::make_shared<RenderSettings>();
 }
 
+namespace {
+	void RefreshProbeVolumeStaleness(const SceneNode::Ptr &node)
+	{
+		if (!node) return;
+		if (auto volume = node->GetComponent<AdaptiveProbeVolume>())
+			volume->RefreshStaleness();
+		for (unsigned int i = 0; i < node->GetChildCount(); ++i)
+			RefreshProbeVolumeStaleness(node->GetChildAt(i));
+	}
+}
+
 void Scene::Serialize(Archive& ar) {
 	int version = ar.IsLoading() ? 1 : kFormatVersion;
 	ar << Optional("version", version);
+	if (!ar.IsLoading() && Scene::Active.get() == this)
+		RefreshProbeVolumeStaleness(m_RootNode);
 	if (ar.IsLoading()) {
 		if (version > kFormatVersion) {
 			ar.SetError("scene format version " + std::to_string(version) +

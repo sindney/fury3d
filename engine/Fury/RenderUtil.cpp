@@ -1,5 +1,6 @@
 #include <SFML/System/Time.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 #include "Fury/RenderThread.h"
@@ -16,6 +17,7 @@
 #include "Fury/Frustum.h"
 #include "Fury/Mesh.h"
 #include "Fury/MeshUtil.h"
+#include "Fury/ProbeVolumeAsset.h"
 #include "Fury/Texture.h"
 
 #include "Fury/RHI/RHICommandList.h"
@@ -24,6 +26,26 @@
 
 namespace fury
 {
+	struct ProbeVolumeDebugGeometry
+	{
+		struct Batch
+		{
+			RHIBufferRef buffer;
+			unsigned int count = 0;
+		};
+
+		// Brick lines have one batch per palette color. Spheres use only batch 0.
+		std::array<Batch, 6> batches;
+
+		~ProbeVolumeDebugGeometry()
+		{
+			RenderThread::Get().EnqueueJob([batches = std::move(batches)]() mutable {
+				for (auto &batch : batches)
+					batch.buffer.reset();
+			});
+		}
+	};
+
 	namespace
 	{
 		void EnsureDummyTextures();
@@ -50,17 +72,82 @@ namespace fury
 			"uniform mat4 projection_matrix;\n"
 			"uniform mat4 invert_view_matrix;\n"
 			"uniform mat4 world_matrix;\n"
+			"out vec4 out_overlay_depth;\n"
 			"void main() {\n"
-			"    gl_Position = projection_matrix * invert_view_matrix * world_matrix * vec4(vertex_position, 1.0);\n"
+			"    vec4 view = invert_view_matrix * world_matrix * vec4(vertex_position, 1.0);\n"
+			"    vec4 clip = projection_matrix * view;\n"
+			"    out_overlay_depth = vec4(clip.xyw, -view.z);\n"
+			"    gl_Position = clip;\n"
+			"}\n";
+
+		// The G-buffer stores linear view depth normalized by the far clip.
+		// Projected coordinates match the G-buffer's texture orientation
+		// even when the overlay target uses a different viewport transform.
+		const char *DEBUG_DEPTH_FS =
+			"#version 330\n"
+			"in vec4 out_overlay_depth;\n"
+			"uniform sampler2D u_scene_depth;\n"
+			"uniform float u_depth_far;\n"
+			"bool scene_occludes_overlay() {\n"
+			"    if (u_depth_far <= 0.0) return false;\n"
+			"    vec2 uv = 0.5 + 0.5 * out_overlay_depth.xy / out_overlay_depth.z;\n"
+			"    float scene_depth = texture(u_scene_depth, uv).r * u_depth_far;\n"
+			"    return out_overlay_depth.w > scene_depth + 0.5;\n"
 			"}\n";
 
 		const char *DEBUG_FS =
-			"#version 330\n"
 			"uniform vec3 color;\n"
 			"out vec4 fragment_output;\n"
 			"void main() {\n"
+			"    if (scene_occludes_overlay()) discard;\n"
 			"    fragment_output = vec4(color, 1.0);\n"
 			"}\n";
+
+		// Instance stream rows: 0 = center.xyz + radius, 1 = color.rgb.
+		const char *DEBUG_SPHERE_VS =
+			"#version 330\n"
+			"in vec3 vertex_position;\n"
+			"in vec4 instance_row0;\n"
+			"in vec4 instance_row1;\n"
+			"uniform mat4 projection_matrix;\n"
+			"uniform mat4 invert_view_matrix;\n"
+			"out vec4 out_overlay_depth;\n"
+			"out vec3 out_normal;\n"
+			"out vec3 out_color;\n"
+			"void main() {\n"
+			"    vec3 world = instance_row0.xyz + vertex_position * instance_row0.w;\n"
+			"    vec4 view = invert_view_matrix * vec4(world, 1.0);\n"
+			"    vec4 clip = projection_matrix * view;\n"
+			"    out_normal = vertex_position;\n"
+			"    out_color = instance_row1.rgb;\n"
+			"    out_overlay_depth = vec4(clip.xyw, -view.z);\n"
+			"    gl_Position = clip;\n"
+			"}\n";
+
+		const char *DEBUG_SPHERE_FS =
+			"in vec3 out_normal;\n"
+			"in vec3 out_color;\n"
+			"out vec4 fragment_output;\n"
+			"void main() {\n"
+			"    if (scene_occludes_overlay()) discard;\n"
+			"    float shade = 0.6 + 0.4 * max(dot(normalize(out_normal), normalize(vec3(0.4, 0.8, 0.3))), 0.0);\n"
+			"    fragment_output = vec4(out_color * shade, 1.0);\n"
+			"}\n";
+
+		const char *const kInstanceAttrNames[4] = {
+			"instance_row0", "instance_row1", "instance_row2", "instance_row3"
+		};
+
+		const Color kProbeLevelColors[] = { Color::Green, Color::Yellow, Color::Cyan,
+			Color::Magenta, Color::Blue, Color::White };
+
+		struct ProbeSphereInstance
+		{
+			float centerRadius[4];
+			float color[4];
+			// The RHI's matrix instance stream has a fixed four-row stride.
+			float unused[8];
+		};
 
 		// GLShaderModule wants complete translation units; inject the default
 		// version line the engine shader path prepends to version-less files.
@@ -97,12 +184,35 @@ namespace fury
 			if (!s_Attempted && GRHIDevice != nullptr && RenderThread::Get().MayUseGL())
 			{
 				s_Attempted = true;
+				const std::string fragment = std::string(DEBUG_DEPTH_FS) + DEBUG_FS;
 				s_Module = GRHIDevice->CreateShaderModule("DebugShader",
-					MakeSourceBlob(DEBUG_VS), MakeSourceBlob(DEBUG_FS), RHIShaderBlob());
+					MakeSourceBlob(DEBUG_VS), MakeSourceBlob(fragment.c_str()), RHIShaderBlob());
 				if (s_Module == nullptr)
 					FURYE << "Failed to create DebugShader module!";
 			}
 			return s_Module;
+		}
+
+		RHIShaderModuleRef GetDebugSphereShaderModule()
+		{
+			static RHIShaderModuleRef s_Module;
+			static bool s_Attempted = false;
+			if (!s_Attempted && GRHIDevice != nullptr && RenderThread::Get().MayUseGL())
+			{
+				s_Attempted = true;
+				const std::string fragment = std::string(DEBUG_DEPTH_FS) + DEBUG_SPHERE_FS;
+				s_Module = GRHIDevice->CreateShaderModule("DebugSphereShader",
+					MakeSourceBlob(DEBUG_SPHERE_VS), MakeSourceBlob(fragment.c_str()), RHIShaderBlob());
+				if (s_Module == nullptr)
+					FURYE << "Failed to create DebugSphereShader module!";
+			}
+			return s_Module;
+		}
+
+		void BindOverlayDepth(RHICommandList &cmd, const RHITextureRef &sceneDepth, float farClip)
+		{
+			cmd.SetUniformFloat("u_depth_far", sceneDepth != nullptr ? farClip : 0.0f);
+			cmd.SetTexture("u_scene_depth", sceneDepth != nullptr ? sceneDepth : GetDummyTexture2D()->GetRHITexture());
 		}
 
 		RHIMeshGeometryDesc MakePositionDesc(const char *meshName, int attrib,
@@ -150,9 +260,12 @@ namespace fury
 	{
 		// GPU handles die on the render thread (direct-exec there).
 		RHIBufferRef lineBuffer = m_LineBuffer;
+		std::shared_ptr<Mesh> sphereMesh = m_DebugSphereMesh;
 		m_LineBuffer = nullptr;
-		RenderThread::Get().EnqueueJob([lineBuffer]() mutable {
+		m_DebugSphereMesh = nullptr;
+		RenderThread::Get().EnqueueJob([lineBuffer, sphereMesh]() mutable {
 			lineBuffer.reset();
+			sphereMesh.reset();
 		});
 	}
 
@@ -275,7 +388,7 @@ namespace fury
 		m_DrawCall++;
 	}
 
-	void RenderUtil::BeginDrawLines(const PacketCamera &camera)
+	void RenderUtil::BeginDrawLines(const PacketCamera &camera, const RHITextureRef &sceneDepth)
 	{
 		auto module = GetDebugShaderModule();
 		if (m_DrawingLine || module == nullptr || GRHIDevice == nullptr)
@@ -288,6 +401,7 @@ namespace fury
 		cmd->SetUniformMatrix(Matrix4::PROJECTION_MATRIX, camera.projectionMatrix);
 		cmd->SetUniformMatrix(Matrix4::INVERT_VIEW_MATRIX, camera.invertWorldMatrix);
 		cmd->SetUniformMatrix(Matrix4::WORLD_MATRIX, Matrix4());
+		BindOverlayDepth(*cmd, sceneDepth, camera.farClip);
 	}
 
 	void RenderUtil::BeginDrawLines(const std::shared_ptr<SceneNode> &camera)
@@ -308,6 +422,7 @@ namespace fury
 			cmd->SetUniformMatrix(Matrix4::PROJECTION_MATRIX, proj);
 		}
 		cmd->SetUniformMatrix(Matrix4::WORLD_MATRIX, Matrix4());
+		BindOverlayDepth(*cmd, nullptr, 0.0f);
 	}
 
 	void RenderUtil::DrawLines(const float* positions, unsigned int size, Color color, LineMode lineMode)
@@ -337,7 +452,12 @@ namespace fury
 			GRHIDevice->UpdateBuffer(m_LineBuffer, positions, dataSize, 0);
 		}
 
-		if (m_LineBuffer == nullptr)
+		DrawLineBuffer(m_LineBuffer, size / 3, color, lineMode);
+	}
+
+	void RenderUtil::DrawLineBuffer(const RHIBufferRef &buffer, unsigned int vertexCount, Color color, LineMode lineMode)
+	{
+		if (buffer == nullptr)
 			return;
 
 		auto module = GetDebugShaderModule();
@@ -345,17 +465,17 @@ namespace fury
 
 		auto desc = MakePositionDesc("DebugLines",
 			module->ResolveAttribLocation("vertex_position"),
-			m_LineBuffer, false, false);
+			buffer, false, false);
 		cmd->SetMeshGeometry(desc);
 
 		cmd->SetUniformFloat("color", color.r, color.g, color.b);
 		cmd->SetPrimitiveMode(LineModeToRHI(lineMode));
-		cmd->Draw(size / 3);
+		cmd->Draw(vertexCount);
 
 		m_DrawCall++;
 	}
 
-	void RenderUtil::DrawBoxBounds(const BoxBounds &aabb, Color color)
+	static void AppendBoxBoundsLines(const BoxBounds &aabb, std::vector<float> &lines)
 	{
 		Vector4 min = aabb.GetMin();
 		Vector4 max = aabb.GetMax();
@@ -373,7 +493,6 @@ namespace fury
 
 		unsigned int indices[] = { 0, 1, 2, 3, 6, 7, 4, 5, 6, 2, 7, 3, 5, 1, 4, 0, 6, 4, 7, 5, 3, 1, 2, 0 };
 
-		std::vector<float> lines;
 		for (unsigned int i : indices)
 		{
 			Vector4 cornor = cornors[i];
@@ -381,7 +500,12 @@ namespace fury
 			lines.push_back(cornor.y);
 			lines.push_back(cornor.z);
 		}
+	}
 
+	void RenderUtil::DrawBoxBounds(const BoxBounds &aabb, Color color)
+	{
+		std::vector<float> lines;
+		AppendBoxBoundsLines(aabb, lines);
 		DrawLines(&lines[0], static_cast<unsigned int>(lines.size()), color);
 	}
 
@@ -403,6 +527,154 @@ namespace fury
 		DrawLines(&lines[0], static_cast<unsigned int>(lines.size()), color);
 	}
 
+	static Color GetProbeColor(const ProbeVolumeData &data, std::size_t probe, unsigned int mode)
+	{
+		if (mode == 6)
+		{
+			const Vector4 value = SH9EvaluateDiffuse(data.StaticSH[probe], Vector4::YAxis);
+			return Color(std::min(1.0f, value.x), std::min(1.0f, value.y), std::min(1.0f, value.z), 1.0f);
+		}
+		if (mode == 9)
+		{
+			const float sky = std::clamp(SH9EvaluateScalar(data.SkyVisibility[probe], Vector4::YAxis), 0.0f, 1.0f);
+			return Color(sky, sky, sky, 1.0f);
+		}
+		if (data.OriginalValidity[probe] >= 0.5f)
+			return Color::Green;
+		if (mode == 8)
+		{
+			const auto &coefficients = data.StaticSH[probe].Coefficients;
+			if (std::any_of(std::begin(coefficients), std::end(coefficients),
+				[](const Vector4 &coefficient) { return coefficient.SquareLength() > 1e-8f; }))
+				return Color::Yellow;
+		}
+		return Color::Red;
+	}
+
+	static ProbeVolumeDebugGeometry::Batch UploadProbeDebugBatch(const char *name, const void *data,
+		std::size_t count, std::size_t stride)
+	{
+		if (count == 0)
+			return {};
+
+		RHIBufferDesc desc;
+		desc.Name = name;
+		desc.Type = RHIBufferType::VERTEX;
+		desc.Usage = RHIBufferUsage::STATIC;
+		desc.Size = count * stride;
+		desc.Stride = stride;
+		auto buffer = GRHIDevice->CreateBuffer(desc, data);
+		if (buffer == nullptr)
+			FURYW << "Failed to upload " << name;
+		return { std::move(buffer), static_cast<unsigned int>(count) };
+	}
+
+	static const ProbeVolumeDebugGeometry &GetProbeDebugGeometry(const PacketDebug::ProbeOverlay &overlay)
+	{
+		auto &cached = overlay.resources->DebugGeometry[overlay.mode - 5];
+		if (cached != nullptr)
+			return *cached;
+
+		auto geometry = std::make_shared<ProbeVolumeDebugGeometry>();
+		const auto &data = *overlay.resources->Data;
+		const auto &placement = data.Placement;
+		if (overlay.mode == 5)
+		{
+			std::array<std::vector<float>, std::size(kProbeLevelColors)> lines;
+			for (const ProbeBrick &brick : placement.Bricks)
+			{
+				const Vector4 min = ProbePosition(placement, brick.Origin);
+				const float span = 3.0f * std::pow(3.0f, static_cast<float>(brick.Level)) * placement.MinSpacing;
+				AppendBoxBoundsLines(BoxBounds(min, min + Vector4(span, span, span)), lines[brick.Level % lines.size()]);
+			}
+			for (std::size_t i = 0; i < lines.size(); ++i)
+				geometry->batches[i] = UploadProbeDebugBatch("DebugProbeBricks", lines[i].data(),
+					lines[i].size() / 3, 3 * sizeof(float));
+		}
+		else
+		{
+			const float radius = placement.MinSpacing * 0.08f;
+			std::vector<ProbeSphereInstance> instances;
+			instances.reserve(placement.UniqueProbes.size());
+			for (std::size_t i = 0; i < placement.UniqueProbes.size(); ++i)
+			{
+				const Vector4 center = ProbePosition(placement, placement.UniqueProbes[i]);
+				const Color color = GetProbeColor(data, i, overlay.mode);
+				instances.push_back({ { center.x, center.y, center.z, radius }, { color.r, color.g, color.b, 1.0f }, {} });
+			}
+			geometry->batches.front() = UploadProbeDebugBatch("DebugProbeSpheres", instances.data(),
+				instances.size(), sizeof(ProbeSphereInstance));
+		}
+
+		cached = std::move(geometry);
+		return *cached;
+	}
+
+	void RenderUtil::DrawProbeBricks(const std::vector<PacketDebug::ProbeOverlay> &overlays)
+	{
+		if (!m_DrawingLine)
+			return;
+
+		for (const auto &overlay : overlays)
+		{
+			if (overlay.mode != 5)
+				continue;
+			const auto &geometry = GetProbeDebugGeometry(overlay);
+			for (std::size_t i = 0; i < geometry.batches.size(); ++i)
+			{
+				const auto &batch = geometry.batches[i];
+				DrawLineBuffer(batch.buffer, batch.count, kProbeLevelColors[i], LineMode::LINES);
+			}
+		}
+	}
+
+	void RenderUtil::DrawProbeSpheres(const PacketCamera &camera, const std::vector<PacketDebug::ProbeOverlay> &overlays,
+		const RHITextureRef &sceneDepth)
+	{
+		if (std::none_of(overlays.begin(), overlays.end(), [](const auto &overlay) { return overlay.mode >= 6; }))
+			return;
+		auto module = GetDebugSphereShaderModule();
+		if (module == nullptr || GRHIDevice == nullptr)
+			return;
+
+		if (m_DebugSphereMesh == nullptr)
+			m_DebugSphereMesh = MeshUtil::CreateIcoSphere("debug_sphere_mesh", 1.0f, 0);
+		const auto &mesh = m_DebugSphereMesh;
+		if (mesh->GetDirty())
+			mesh->UpdateBuffer();
+
+		auto *cmd = GRHIDevice->GetCommandList();
+		cmd->BindShaderModule(module);
+		cmd->SetUniformMatrix(Matrix4::PROJECTION_MATRIX, camera.projectionMatrix);
+		cmd->SetUniformMatrix(Matrix4::INVERT_VIEW_MATRIX, camera.invertWorldMatrix);
+		BindOverlayDepth(*cmd, sceneDepth, camera.farClip);
+
+		auto desc = MakePositionDesc(mesh->GetName().c_str(),
+			module->ResolveAttribLocation("vertex_position"),
+			mesh->Positions.GetRHIBuffer(), mesh->Positions.GetDirty(), mesh->Positions.Data.empty());
+		cmd->SetMeshGeometry(desc);
+		cmd->SetIndexBuffer(mesh->Indices.GetRHIBuffer());
+		cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
+
+		const auto indexCount = static_cast<unsigned int>(mesh->GetIndexCount());
+		for (const auto &overlay : overlays)
+		{
+			if (overlay.mode < 6)
+				continue;
+			const auto &batch = GetProbeDebugGeometry(overlay).batches.front();
+			if (batch.buffer == nullptr)
+				continue;
+			cmd->SetInstanceMatrixStream(batch.buffer, kInstanceAttrNames);
+			cmd->DrawIndexedInstanced(indexCount, batch.count);
+			m_DrawCall++;
+			m_TriangleCount += (indexCount / 3) * batch.count;
+		}
+
+		cmd->SetInstanceMatrixStream(nullptr, kInstanceAttrNames);
+		cmd->BindShaderModule(nullptr);
+		GLUnbindGeometry();
+	}
+
 	void RenderUtil::EndDrawLines()
 	{
 		m_DrawingLine = false;
@@ -414,7 +686,7 @@ namespace fury
 		}
 	}
 
-	void RenderUtil::BeginDrawMeshs(const PacketCamera &camera)
+	void RenderUtil::BeginDrawMeshs(const PacketCamera &camera, const RHITextureRef &sceneDepth)
 	{
 		auto module = GetDebugShaderModule();
 		if (module == nullptr || m_DrawingMesh || GRHIDevice == nullptr)
@@ -426,6 +698,7 @@ namespace fury
 		cmd->BindShaderModule(module);
 		cmd->SetUniformMatrix(Matrix4::PROJECTION_MATRIX, camera.projectionMatrix);
 		cmd->SetUniformMatrix(Matrix4::INVERT_VIEW_MATRIX, camera.invertWorldMatrix);
+		BindOverlayDepth(*cmd, sceneDepth, camera.farClip);
 		cmd->SetFillMode(RHIFillMode::WIREFRAME);
 	}
 
@@ -446,6 +719,7 @@ namespace fury
 			cmd->SetUniformMatrix(Matrix4::INVERT_VIEW_MATRIX, invView);
 			cmd->SetUniformMatrix(Matrix4::PROJECTION_MATRIX, proj);
 		}
+		BindOverlayDepth(*cmd, nullptr, 0.0f);
 		cmd->SetFillMode(RHIFillMode::WIREFRAME);
 	}
 

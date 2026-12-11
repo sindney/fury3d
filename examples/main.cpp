@@ -459,7 +459,74 @@ int main(int argc, char *argv[])
 		return rc;
 	}
 #endif
+	// `fury sh9-smoke [opengl|vulkan|metal]`: shared SH CPU/GPU golden vectors.
+	if (argc >= 2 && std::strcmp(argv[1], "sh9-smoke") == 0) {
+		fury::RHIBackend backend = fury::RHIBackend::OPENGL;
+		if (argc >= 3 && !fury::RHI::BackendFromString(argv[2], backend)) {
+			std::cerr << "fury sh9-smoke: unknown backend '" << argv[2] << "'\n";
+			return 1;
+		}
+		fury::RHI::SetCommandLineBackend(fury::RHI::BackendToString(backend));
+		sf::Window window;
+		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
+				"Fury3d-sh9-smoke", sf::Style::None)) {
+			std::cerr << "fury sh9-smoke: window creation failed\n";
+			return 1;
+		}
+		window.setVerticalSyncEnabled(false);
+		(void)window.setActive();
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info.Window = &window;
+		info.Vsync = false;
+		if (backend == fury::RHIBackend::OPENGL && gl::LoadGLFunctions() != 1) {
+			std::cerr << "fury sh9-smoke: GL function load failed\n";
+			return 1;
+		}
+		fury::RHIDevice *device = fury::RHI::CreateDevice(backend, info);
+		const int rc = device ? fury::RHI::ProbeSH9Golden() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
 
+
+	// `fury probe-volume-smoke [opengl|vulkan|metal]`: probe interpolation goldens.
+	if (argc >= 2 && std::strcmp(argv[1], "probe-volume-smoke") == 0) {
+		fury::RHIBackend backend = fury::RHIBackend::OPENGL;
+		if (argc >= 3 && !fury::RHI::BackendFromString(argv[2], backend)) {
+			std::cerr << "fury probe-volume-smoke: unknown backend '" << argv[2] << "'\n";
+			return 1;
+		}
+		fury::RHI::SetCommandLineBackend(fury::RHI::BackendToString(backend));
+		sf::Window window;
+		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
+				"Fury3d-probe-volume-smoke", sf::Style::None)) {
+			std::cerr << "fury probe-volume-smoke: window creation failed\n";
+			return 1;
+		}
+		window.setVerticalSyncEnabled(false);
+		(void)window.setActive();
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info.Window = &window;
+		info.Vsync = false;
+		if (backend == fury::RHIBackend::OPENGL && gl::LoadGLFunctions() != 1) {
+			std::cerr << "fury probe-volume-smoke: GL function load failed\n";
+			return 1;
+		}
+		fury::RHIDevice *device = fury::RHI::CreateDevice(backend, info);
+		const int rc = device ? fury::RHI::ProbeVolumeSamplingGolden() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
 
 	// `fury vulkan-indirect-smoke`: focused GPU indirect and base-instance check.
 	if (argc >= 2 && std::strcmp(argv[1], "vulkan-indirect-smoke") == 0) {

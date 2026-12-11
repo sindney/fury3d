@@ -50,6 +50,11 @@ namespace fury
 
 		FURY_API bool ProbeClusteredCompute();
 
+		// Executes the shared SH9 basis and evaluation golden fixture.
+		FURY_API int ProbeSH9Golden();
+
+			FURY_API int ProbeVolumeSamplingGolden();
+
 		// 0 = pass, 77 = required indirect features unavailable, 1 = failure.
 		FURY_API int ProbeIndexedIndirectSmoke();
 

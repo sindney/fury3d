@@ -1,6 +1,6 @@
 # Examples
 
-The maintained showcases are FeatureGame and IslandGame. Build the launchers
+The maintained showcases are FeatureGame, IslandGame, and SponzaGI. Build the launchers
 from the repository root, then run them from this directory so `Resource/` and
 project paths resolve correctly.
 
@@ -51,6 +51,18 @@ cp /tmp/ocean_island_grass.bin Projects/ocean/ocean_island.bin
 
 `Projects/ocean/populate_island_grass.lua` writes the intermediate grass scene
 promoted by the rebuild chain; it never overwrites its input directly.
+
+## SponzaGI
+
+```bash
+./fury Projects/sponza_gi/SponzaGI.lua open on noon --rhi=metal
+```
+
+SponzaGI loads `Projects/sponza_gi/sponza_gi.bin` and its baked adaptive probe
+volume for diffuse GI and sky occlusion on the canonical Sponza architecture.
+It provides open, covered, seam, thin-wall, and static/dynamic receiver cameras,
+plus probe on/off and noon/sunset scenarios. See `Projects/sponza_gi/README.md`
+for scene generation, headless bake, captures, memory statistics, and packaging.
 
 ## Editor and retained samples
 

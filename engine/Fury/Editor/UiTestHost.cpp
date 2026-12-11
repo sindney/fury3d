@@ -13,6 +13,7 @@
 #include "imgui_te_internal.h" // ImGuiTestRunTask definition
 
 #include "Fury/Color.h"
+#include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Camera.h"
 #include "Fury/ClusterLodImport.h"
 #include "Fury/ClusterRenderer.h"
@@ -30,6 +31,7 @@
 #include "Fury/MeshRender.h"
 #include "Fury/MeshUtil.h"
 #include "Fury/Pipeline.h"
+#include "Fury/ProbeBakeJob.h"
 #include "Fury/RenderSettings.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RHI/RHIDevice.h"
@@ -40,12 +42,14 @@
 #include "Fury/Transform.h"
 #include "Fury/Texture.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <future>
+#include <memory>
 
 namespace fury
 {
@@ -275,10 +279,22 @@ namespace fury
 
 			void TestTextureLifetime(ImGuiTestContext *ctx)
 			{
-				std::promise<bool> done;
-				auto wait = done.get_future();
+				// Texture creation is GL-thread-only and the test body runs
+				// on the test engine's thread, so the work goes through the
+				// editor's overlay-job queue: those jobs run inside the frame
+				// executor, which owns the GL context whether the render
+				// thread is running or not. The test must YIELD while it
+				// waits: single-threaded, the game thread can only advance
+				// to the next frame (and so run the job) once the test
+				// coroutine hands control back.
+				struct ProbeState
+				{
+					std::atomic<bool> done{ false };
+					std::atomic<bool> ok{ true };
+				};
+				auto state = std::make_shared<ProbeState>();
 				const auto imagePath = std::filesystem::absolute("Projects/feature/unspecified.png").string();
-				RenderThread::Get().EnqueueJob([imagePath, &done]() {
+				Editor::QueueOverlayJob([imagePath, state]() {
 					bool ok = true;
 					// A result can wait several frames before a preview consumes it.
 					// Returning a texture to the pool must not end that ownership.
@@ -316,9 +332,13 @@ namespace fury
 					ok = ok && width > 0 && height > 0 && image->GetWidth() == width
 						&& image->GetHeight() == height && image->GetFilePath() == imagePath
 						&& image->GetRHITexture() && !image->IsSRGB() && !image->GetMipmap();
-					done.set_value(ok);
+					state->ok.store(ok);
+					state->done.store(true);
 				});
-				IM_CHECK(wait.get());
+				for (int i = 0; i < 600 && !state->done.load(); ++i)
+					ctx->Yield(1);
+				IM_CHECK(state->done.load());
+				IM_CHECK(state->ok.load());
 
 				// An empty result must evict a light that stopped casting shadows.
 				auto pipeline = DeferredPipeline::Create("shadow_cache_probe");
@@ -692,6 +712,17 @@ namespace fury
 				IM_CHECK(root != nullptr);
 				auto mesh = Scene::Active->GetEntityManager()->Get<Mesh>(kMeshPath);
 				IM_CHECK(mesh != nullptr);
+
+				// Cluster LOD needs compute + storage buffers. On backends
+				// without them (e.g. macOS GL 4.1) the renderer falls back to
+				// the legacy path by design, so there is nothing to assert
+				// beyond the reported unavailability.
+				const auto &caps = GRHIDevice->GetCapabilities();
+				if (!caps.SupportsCompute || !caps.SupportsSSBO)
+				{
+					FURYI << "[uitest] cluster LOD unsupported on this backend; skipping";
+					return;
+				}
 
 				// The isolated run starts from a fresh scene: the setting
 				// must load disabled. Force the known state regardless.
@@ -1129,6 +1160,186 @@ namespace fury
 				IM_CHECK(Editor::GetSelectedSceneNode() == reloaded.get());
 			}
 
+			void TestAdaptiveProbeVolume(ImGuiTestContext *ctx)
+			{
+				auto node = FindNode(kSubjectName);
+				IM_CHECK(node != nullptr);
+				auto volume = AdaptiveProbeVolume::Create();
+				volume->SetBounds(BoxBounds(Vector4(0.0f, 0.0f, 0.0f), Vector4(300.0f, 300.0f, 300.0f)));
+				volume->SetMinSpacing(100.0f);
+				volume->SetMaxSpacing(100.0f);
+				volume->SetSamples(16);
+				volume->SetBounces(1);
+				volume->SetDilationIterations(0);
+				const std::string assetPath = s_ArtifactDir + "/editor.apv";
+				volume->SetAssetPath(assetPath);
+				node->AddComponent(volume);
+				RegisterWithSceneManager(node);
+				Editor::ClearSceneDirty();
+
+				ctx->WindowFocus("//Scene Inspector");
+				ctx->SetRef("Scene Inspector");
+				ctx->ItemClick("hier:RootNode/hier:UiTestSubject");
+				ctx->Yield(2);
+				ctx->WindowFocus("//Node Properties");
+				ctx->SetRef("Node Properties");
+				ImGui::GetStateStorage()->SetInt(ImGui::GetID("AdaptiveProbeVolume"), 1);
+				ctx->Yield(2);
+				ctx->ItemInputValue("AdaptiveProbeVolume/Min Spacing (cm)", 100.0f);
+				ctx->ItemInputValue("AdaptiveProbeVolume/Ray Samples", 32);
+				ctx->Yield(2);
+				IM_CHECK(volume->GetSamples() == 32);
+				IM_CHECK(Editor::IsSceneDirty());
+				ctx->ItemClick("AdaptiveProbeVolume/Preview Placement");
+				ctx->Yield(2);
+				auto preview = volume->GetPreviewJob();
+				IM_CHECK(preview != nullptr);
+				IM_CHECK(preview->GetStatistics().ProbeCount > 0);
+				ctx->ItemClick("AdaptiveProbeVolume/Bake");
+				for (int i = 0; i < 120 && volume->GetActiveBakeJob() != nullptr; ++i)
+					ctx->Yield(1);
+				IM_CHECK(volume->GetActiveBakeJob() == nullptr);
+				auto asset = volume->GetAsset();
+				IM_CHECK(asset != nullptr && asset->IsValid());
+				IM_CHECK(asset->GetData().Placement.UniqueProbes.size() == preview->GetStatistics().ProbeCount);
+				const std::string previousHash = asset->GetContentHash();
+				ctx->ItemClick("AdaptiveProbeVolume/Change##probeasset");
+				ctx->Yield(2);
+				ctx->WindowFocus("//ProbeVolumeAssetPicker");
+				ctx->SetRef("ProbeVolumeAssetPicker");
+				ctx->ItemClick("Cancel");
+				ctx->Yield(2);
+				IM_CHECK(volume->GetAssetPath() == assetPath);
+				ctx->SetRef("Node Properties");
+				ctx->MouseMove("AdaptiveProbeVolume/Bake");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("AdaptiveProbeVolume/Bake"));
+
+				volume->SetSamples(100000);
+				ctx->ItemClick("AdaptiveProbeVolume/Bake");
+				auto active = volume->GetActiveBakeJob();
+				IM_CHECK(active != nullptr);
+				active->Cancel();
+				ctx->Yield(3);
+				IM_CHECK(volume->GetAsset()->GetContentHash() == previousHash);
+
+				volume->SetSamples(64);
+				ctx->Yield(2);
+				IM_CHECK(volume->GetRuntimeStatus() == "stale");
+				ImGui::SetScrollY(ImGui::FindWindowByName("Node Properties"), 100000.0f);
+				ctx->Yield(2);
+				ctx->CaptureScreenshotWindow("//Node Properties", ImGuiCaptureFlags_HideMouseCursor);
+				volume->SetAssetPath("ProbeVolumes/missing.apv");
+				ctx->Yield(2);
+				IM_CHECK(volume->GetRuntimeStatus().find("missing or invalid") != std::string::npos);
+				ctx->CaptureScreenshotWindow("//Node Properties", ImGuiCaptureFlags_HideMouseCursor);
+				volume->SetAssetPath(assetPath);
+				ctx->Yield(2);
+				IM_CHECK(volume->GetRuntimeStatus() == "current");
+
+				Editor::ClearSceneDirty();
+				ctx->WindowFocus("//Viewport");
+				ctx->SetRef("Viewport");
+				IM_CHECK(!Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/GI/Bricks");
+				ctx->Yield(2);
+				IM_CHECK(volume->GetDebugMode() == 5);
+				IM_CHECK(!Editor::IsSceneDirty());
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/X-Ray");
+				ctx->Yield(2);
+				IM_CHECK(Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				IM_CHECK(volume->GetDebugMode() == 5);
+				IM_CHECK(!Editor::IsSceneDirty());
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/X-Ray");
+				ctx->Yield(2);
+				IM_CHECK(!Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/GI/Off");
+				ctx->Yield(2);
+				IM_CHECK(volume->GetDebugMode() == 0);
+				ImGui::ClosePopupToLevel(0, true);
+
+				const std::string saved = s_ArtifactDir + "/probe_editor_scene.json";
+				QueueSaveDialogResult(saved);
+				ImGuiWindow *menuBar = ImGui::FindWindowByName("##MainMenuBar");
+				IM_CHECK(menuBar != nullptr);
+				ctx->SetRef(menuBar);
+				ctx->MenuClick("File/file:save_as");
+				ctx->Yield(4);
+				IM_CHECK(!Editor::IsSceneDirty());
+				QueueOpenDialogResult(saved);
+				ctx->SetRef(menuBar);
+				ctx->MenuClick("File/file:open");
+				ctx->Yield(8);
+				auto reloaded = FindNode(kSubjectName);
+				IM_CHECK(reloaded != nullptr);
+				auto reopened = reloaded->GetComponent<AdaptiveProbeVolume>();
+				IM_CHECK(reopened != nullptr);
+				IM_CHECK(reopened->GetSamples() == 64);
+				IM_CHECK(reopened->GetAssetPath() == assetPath);
+				IM_CHECK(reopened->GetDebugMode() == 0);
+			}
+
+			void TestAdaptiveProbeResize(ImGuiTestContext *ctx)
+			{
+				QueueOpenDialogResult("Projects/sponza_gi/sponza_gi.bin");
+				ImGuiWindow *menuBar = ImGui::FindWindowByName("##MainMenuBar");
+				IM_CHECK(menuBar != nullptr);
+				ctx->SetRef(menuBar);
+				ctx->MenuClick("File/file:open");
+				ctx->Yield(30);
+				IM_CHECK(FindNode("GI") != nullptr);
+				Editor::SetSelectedSceneNode(FindNode("GI").get());
+				ctx->Yield(2);
+				IM_CHECK(Editor::GetSelectedSceneNode() == FindNode("GI").get());
+				ImGuiWindow *properties = ImGui::FindWindowByName("Node Properties");
+				IM_CHECK(properties != nullptr && properties->DockNode != nullptr);
+				ImGuiDockNode *split = properties->DockNode->ParentNode;
+				while (split != nullptr && split->SplitAxis != ImGuiAxis_X)
+					split = split->ParentNode;
+				IM_CHECK(split != nullptr && split->ChildNodes[0] != nullptr && split->ChildNodes[1] != nullptr);
+				ImGuiDockNode *left = split->ChildNodes[0];
+				ImGuiDockNode *right = split->ChildNodes[1];
+				const ImVec2 grip(left->Pos.x + left->Size.x + 1.0f, right->Pos.y + right->Size.y * 0.5f);
+				ctx->MouseMoveToPos(grip);
+				ctx->MouseDown(0);
+				ctx->Yield(1);
+				for (int i = 0; i < 120; ++i)
+				{
+					const float delta = (i & 1) ? -300.0f : 300.0f;
+					ctx->MouseMoveToPos(ImVec2(grip.x + delta, grip.y));
+					ctx->Yield(1);
+				}
+				ctx->MouseUp(0);
+				ctx->Yield(4);
+				FURYI << "[uitest] resize drag: right width " << right->Size.x;
+
+				auto volume = FindNode("GI")->GetComponent<AdaptiveProbeVolume>();
+				ctx->WindowFocus("//Viewport");
+				ctx->SetRef("Viewport");
+				IM_CHECK(!Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/GI/Original Validity");
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->Yield(30);
+				IM_CHECK(volume->GetDebugMode() == 7);
+				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/X-Ray");
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->Yield(2);
+				IM_CHECK(Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				IM_CHECK(volume->GetDebugMode() == 7);
+				IM_CHECK(!Editor::IsSceneDirty());
+				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
+			}
+
 			// Confirmation handling through the real Yes/No modal: the console
 			// queues a confirm dialog from Lua and the test answers it.
 			void TestConfirmDialog(ImGuiTestContext *ctx)
@@ -1268,6 +1479,10 @@ namespace fury
 			test->TestFunc = TestGpuGraphCapture;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "file_save_open");
 			test->TestFunc = TestFileSaveOpen;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "adaptive_probe_volume");
+			test->TestFunc = TestAdaptiveProbeVolume;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "adaptive_probe_resize");
+			test->TestFunc = TestAdaptiveProbeResize;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "confirm_dialog");
 			test->TestFunc = TestConfirmDialog;
 			// Intentional failure; only queued via --ui-test-group=perf.

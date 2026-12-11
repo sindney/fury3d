@@ -10,8 +10,8 @@
 --   ./fury exec scene.json|scene.pak ../tests/lua/pak_scene_load.lua 3 4 sky_moon.png
 --
 -- Args:
---   arg[1] expected texture count (default 11 loose; the ocean pak has 10
---   because render-time terrain textures are not visible to the cook)
+--   arg[1] expected texture count (default 11; the ocean pak enumerates the
+--   same textures as the loose scene)
 --   arg[2] expected node count    (default 267)
 --   arg[3] known texture path    (default "Engine/Trees/PalmTree2/Palm1.tga";
 --                                 path-created textures carry GetName == GetFilePath)

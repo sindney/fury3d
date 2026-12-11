@@ -14,6 +14,7 @@
 #include "Fury/Singleton.h"
 #include "Fury/Signal.h"
 #include "Fury/EnumUtil.h"
+#include "Fury/FramePacket.h"
 #include "Fury/Pass.h"
 #include "Fury/Matrix4.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -29,8 +30,6 @@ namespace fury
 	class Frustum;
 
 	class SceneNode;
-
-	struct PacketCamera;
 
 	class Shader;
 
@@ -51,6 +50,10 @@ namespace fury
 
 
 		RHIBufferRef m_LineBuffer;
+
+		std::shared_ptr<Mesh> m_DebugSphereMesh;
+
+		void DrawLineBuffer(const RHIBufferRef &buffer, unsigned int vertexCount, Color color, LineMode lineMode);
 
 		// Counters are bumped on the GL thread and read by the editor UI
 		// on the game thread (render-threaded mode).
@@ -116,7 +119,7 @@ namespace fury
 		void BeginDrawLines(const std::shared_ptr<SceneNode> &camera);
 
 		// Packet-camera overloads for the render-thread path.
-		void BeginDrawLines(const PacketCamera &camera);
+		void BeginDrawLines(const PacketCamera &camera, const RHITextureRef &sceneDepth = nullptr);
 
 		void DrawLines(const float* positions, unsigned int size, Color color, LineMode lineMode = LineMode::LINES);
 
@@ -124,10 +127,16 @@ namespace fury
 
 		void DrawFrustum(const Frustum &frustum, Color color);
 
+		// Brick bounds are drawn inside BeginDrawLines/EndDrawLines.
+		void DrawProbeBricks(const std::vector<PacketDebug::ProbeOverlay> &overlays);
+
+		void DrawProbeSpheres(const PacketCamera &camera, const std::vector<PacketDebug::ProbeOverlay> &overlays,
+			const RHITextureRef &sceneDepth);
+
 		void EndDrawLines();
 
 		void BeginDrawMeshs(const std::shared_ptr<SceneNode> &camera);
-		void BeginDrawMeshs(const PacketCamera &camera);
+		void BeginDrawMeshs(const PacketCamera &camera, const RHITextureRef &sceneDepth = nullptr);
 
 		void DrawMesh(const std::shared_ptr<Mesh> &mesh, const Matrix4 &worldMatrix, Color color);
 

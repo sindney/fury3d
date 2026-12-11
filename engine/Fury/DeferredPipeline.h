@@ -146,6 +146,9 @@ namespace fury
 
 		void ReadClusterLodStats(ClusterLodStats &out) const;
 
+		double GetLastProbePassMs() const { return m_LastProbePassMs; }
+		std::uint32_t GetLastProbeFallbackVolumes() const { return m_LastProbeFallbackVolumes; }
+
 	protected:
 
 		// lightIndex is only used by TRANSPARENT passes: -1 draws the
@@ -177,6 +180,9 @@ namespace fury
 		void UpdateClusterStats(FramePacket &packet);
 
 		void DrawQuad(const std::shared_ptr<Pass> &pass, const FramePacket &packet);
+
+		void GatherProbeVolumes(FramePacket &packet);
+		void DrawProbeVolumes(const std::shared_ptr<Pass> &pass, FramePacket &packet);
 
 		// SKY draw mode: fills far-depth pixels from the scene's enabled
 		// SkyAtmosphere (LUTs bound here); no-op when no sky is active.
@@ -265,6 +271,8 @@ namespace fury
 		std::unique_ptr<ClusterRenderer> m_GeometryClusters;
 
 		double m_LastClusterAssignMs = 0.0;
+		double m_LastProbePassMs = 0.0;
+		std::uint32_t m_LastProbeFallbackVolumes = 0;
 
 		std::unordered_map<std::uint64_t, DrawCommand> m_DrawCommandCache;
 

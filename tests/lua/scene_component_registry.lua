@@ -24,13 +24,13 @@ local registry = {
     "MeshRender", "InstancedMeshRender", "Light", "Camera", "Transform",
     "Animator", "ParticleRenderer", "BodySetup", "FreeFlyController",
     "CharacterController", "SkyAtmosphere", "Terrain", "OceanComponent",
-    "BuoyancyComponent",
+    "BuoyancyComponent", "AdaptiveProbeVolume",
 }
 
 local expected = {
     feature = {
         "MeshRender", "Light", "Camera", "Animator", "ParticleRenderer",
-        "FreeFlyController", "CharacterController", "Transform",
+        "FreeFlyController", "CharacterController", "Transform", "AdaptiveProbeVolume",
     },
     island = {
         "MeshRender", "InstancedMeshRender", "Light", "Camera",
@@ -107,6 +107,30 @@ local tf_rot = tf_node:GetLocalRoattion()
 local tf_scl = tf_node:GetLocalScale()
 tf_node:AddComponent(Transform.Create(Vector4(11.0, 22.0, 33.0), tf_rot, Vector4(2.5)))
 root:AddChild(tf_node)
+
+local probe_node = SceneNode.Create("RegistryProbeVolume")
+local probe = AdaptiveProbeVolume.Create()
+probe:SetEnabled(false)
+probe:SetBounds(Vector4(-10.0, -20.0, -30.0), Vector4(40.0, 50.0, 60.0))
+probe:SetOverlapPriority(7)
+probe:SetMinSpacing(150.0)
+probe:SetMaxSpacing(1350.0)
+probe:SetSamples(33)
+probe:SetBounces(4)
+probe:SetDilationIterations(3)
+probe:SetNormalBias(12.5)
+probe:SetSkyOcclusion(false)
+probe:SetAssetPath("ProbeVolumes/registry.apv")
+probe:SetDebugMode(9)
+probe_node:AddComponent(probe)
+root:AddChild(probe_node)
+local probe_clone_node = probe_node:Clone("RegistryProbeClone")
+local probe_clone = probe_clone_node:GetAdaptiveProbeVolume()
+if not probe_clone then fail("AdaptiveProbeVolume clone missing") end
+if probe_clone:GetSamples() ~= 33 or probe_clone:GetAssetPath() ~= "ProbeVolumes/registry.apv" then
+    fail("AdaptiveProbeVolume clone did not preserve persistent fields")
+end
+if probe_clone:GetDebugMode() ~= 0 then fail("AdaptiveProbeVolume clone shared runtime debug state") end
 
 local function mkdir(path)
     os.execute("mkdir -p '" .. path:gsub("'", "'\\''") .. "'")
@@ -188,6 +212,29 @@ if not fly2 then fail("FreeFlyController missing after bin reload") end
 if not near(fly2:GetMoveSpeed(), 1234.5) then fail("FreeFlyController move_speed changed") end
 if not near(fly2:GetMouseSensitivity(), 0.25) then fail("FreeFlyController sensitivity changed") end
 if fly2:GetCameraNodeName() ~= "RegistryCamera" then fail("FreeFlyController camera node changed") end
+
+local probe_loaded_node = bin_scene:GetRootNode():FindChildRecursively("RegistryProbeVolume")
+if not probe_loaded_node then fail("RegistryProbeVolume missing after bin reload") end
+local probe2 = probe_loaded_node:GetAdaptiveProbeVolume()
+if not probe2 then fail("AdaptiveProbeVolume missing after bin reload") end
+if probe2:GetEnabled() ~= false then fail("AdaptiveProbeVolume enabled changed") end
+if probe2:GetOverlapPriority() ~= 7 then fail("AdaptiveProbeVolume priority changed") end
+if not near(probe2:GetMinSpacing(), 150.0) or not near(probe2:GetMaxSpacing(), 1350.0) then
+    fail("AdaptiveProbeVolume spacing changed")
+end
+if probe2:GetSamples() ~= 33 or probe2:GetBounces() ~= 4 or probe2:GetDilationIterations() ~= 3 then
+    fail("AdaptiveProbeVolume quality settings changed")
+end
+if not near(probe2:GetNormalBias(), 12.5) or probe2:GetSkyOcclusion() ~= false then
+    fail("AdaptiveProbeVolume sky settings changed")
+end
+if probe2:GetAssetPath() ~= "ProbeVolumes/registry.apv" then fail("AdaptiveProbeVolume asset path changed") end
+if probe2:GetDebugMode() ~= 0 or probe2:GetStaleMask() ~= 0 then
+    fail("AdaptiveProbeVolume runtime state leaked through load: debug=" .. probe2:GetDebugMode() .. " stale=" .. probe2:GetStaleMask())
+end
+if probe2:GetRuntimeStatus():find("missing or invalid", 1, true) == nil then
+    fail("AdaptiveProbeVolume missing asset did not fail closed with diagnostics")
+end
 
 -- Malformed / strictness cases for the migrated component path. These
 -- documents go through the same Scene::Load envelope as the main
