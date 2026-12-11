@@ -1058,7 +1058,7 @@ if(BUILD_TESTING)
 		${SHA1_SRC})
 	target_include_directories(probe_volume_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	if(MSVC)
-		target_compile_definitions(probe_volume_tests PRIVATE FURY_API_EXPORT)
+		target_compile_definitions(probe_volume_tests PRIVATE FURY_STATIC)
 	endif()
 	add_test(NAME probe_volume COMMAND probe_volume_tests)
 

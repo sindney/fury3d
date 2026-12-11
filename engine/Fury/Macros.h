@@ -54,7 +54,7 @@
 	#define PLATFORM_MOBILE 0
 #endif
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(FURY_STATIC)
 
 	#ifdef FURY_API_EXPORT
 		#define FURY_API __declspec(dllexport)

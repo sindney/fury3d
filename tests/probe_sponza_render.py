@@ -60,7 +60,7 @@ def main():
         log_path = artifacts / (name + ".log")
         command = [str(binary), str(script), scenario, mode, time_mode,
                    "--rhi=" + args.backend, "--render-thread=" + args.render_thread,
-                   "--screenshot", str(output), "--screenshot-frame", "40"]
+                   "--screenshot", str(output), "--screenshot-frame", "120"]
         with open(log_path, "w", encoding="utf-8") as log:
             log.write("$ " + " ".join(command) + "\n")
             log.flush()

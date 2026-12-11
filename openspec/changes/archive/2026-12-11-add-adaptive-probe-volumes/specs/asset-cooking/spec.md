@@ -2,14 +2,13 @@
 
 ### Requirement: Cook and package SHALL include probe-volume assets and sampling shaders
 
-Scene asset discovery SHALL enumerate every valid canonical probe-asset reference from `AdaptiveProbeVolume` components as a versioned binary passthrough asset. Cook SHALL validate the asset header and payload integrity, record its content hash and schema/baker versions in the manifest, and include every probe sampling shader and define permutation in backend shader discovery and DDC keys. Probe assets SHALL NOT be generated during ordinary cook or package operations. Missing, corrupt, or unsupported referenced assets SHALL fail loudly; stale-but-valid assets SHALL be reported explicitly as stale in the cook report.
-
-Package SHALL store the validated binary payload under the same canonical path the scene references so an isolated pak boot needs no loose probe file. Runtime loading from a pak SHALL perform the same validation as loose-file loading.
+Scene asset discovery SHALL enumerate every valid canonical probe-asset reference as a versioned binary passthrough asset. Cook SHALL validate its header and payload, record content hash and schema/baker versions, and include every probe sampling shader and define permutation in backend discovery and DDC keys. Probe assets SHALL NOT be generated during cook or package. Missing, corrupt, or unsupported assets SHALL fail loudly; stale-but-valid assets SHALL be reported explicitly.
 
 #### Scenario: Packaged Sponza scene loads its probes
 
 - **WHEN** the Sponza probe scene is cooked, packaged, and booted without loose assets or a host DDC
-- **THEN** the pak contains the probe asset and all active backend sampling shader variants
+- **THEN** the pak contains the probe asset at its canonical scene-relative path and all active backend sampling shader variants
+- **AND** pak loading performs the same validation as loose-file loading
 - **AND** runtime statistics confirm that the packaged probe generation loaded and rendered without fallback
 
 #### Scenario: Missing probe payload fails package preparation

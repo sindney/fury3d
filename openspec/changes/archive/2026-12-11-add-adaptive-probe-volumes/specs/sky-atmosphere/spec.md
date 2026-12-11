@@ -2,7 +2,7 @@
 
 ### Requirement: SkyAtmosphere SHALL export the current ambient sky as RGB L2 spherical harmonics
 
-`SkyAtmosphere` SHALL derive an RGB second-order spherical-harmonic ambient probe from the same atmosphere radiance, sun direction, and viewer-height inputs used by the sky-view LUT, excluding sun/moon discs and cloud composition so direct and specialized cloud lighting are not duplicated. It SHALL expose an immutable GPU coefficient-texture snapshot to probe-volume rendering using the shared engine SH basis and direction conventions, without a per-frame CPU readback. The coefficients SHALL update when time of day or relevant atmosphere parameters change, while unchanged steady-state frames SHALL reuse the current snapshot. The visible sky, sun light, and ambient probe SHALL NOT use conflicting sun directions or color spaces.
+`SkyAtmosphere` SHALL derive an RGB L2 ambient probe from the sky-view LUT's atmosphere radiance, sun direction, and viewer height, excluding discs and clouds. It SHALL expose an immutable GPU coefficient texture to probe rendering with the shared SH basis and no per-frame CPU readback. Coefficients SHALL update on relevant input changes and be reused in steady state. Visible sky, sun light, and ambient probe SHALL use consistent directions and color spaces.
 
 #### Scenario: Time of day updates ambient coefficients
 

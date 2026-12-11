@@ -33,6 +33,19 @@ local bounds = target:GetWorldAABB()
 local center = (bounds:GetMin() + bounds:GetMax()) * 0.5
 local size = bounds:GetSize()
 local spacing = math.max(size.x, size.y, size.z, 1.0)
+local receiver_mesh = MeshUtil.CreateCube()
+receiver_mesh:SetName("ProbeReceiverMesh")
+scene:AddMesh(receiver_mesh)
+local receiver_material = Material.Create("ProbeReceiverMaterial")
+receiver_material:SetUniform("diffuse_color", { 0.8, 0.8, 0.8 })
+receiver_material:SetUniform("ambient_color", { 0.8, 0.8, 0.8 })
+scene:AddMaterial(receiver_material)
+local receiver_node = SceneNode.Create("ProbeReceiver")
+receiver_node:AddComponent(MeshRender.Create(receiver_material, receiver_mesh))
+receiver_node:SetLocalPosition(center + Vector4(0.0, spacing * 0.5, 0.0))
+receiver_node:SetLocalScale(Vector4(spacing * 0.25, spacing * 0.25, spacing * 0.25))
+scene:GetRootNode():AddChild(receiver_node)
+target = receiver_node
 local emitter_mesh = MeshUtil.CreateCube()
 emitter_mesh:SetName("ProbeEmitterMesh")
 scene:AddMesh(emitter_mesh)
@@ -71,13 +84,13 @@ for probe = 0, stats.probes - 1 do
     end
 end
 print("probe_render_smoke: max_static_sh=" .. max_sh)
+if receiver_offset ~= 0.0 then
+    target:SetLocalPosition(target:GetLocalPosition() + Vector4(0.0, spacing * receiver_offset, 0.0))
+end
 if receiver_kind == "dynamic" then
     local body = BodySetup.Create()
     body:SetMotionType(1)
     target:AddComponent(body)
-end
-if receiver_offset ~= 0.0 then
-    target:SetLocalPosition(target:GetLocalPosition() + Vector4(spacing * receiver_offset, 0.0, 0.0))
 end
 if receiver_kind == "dynamic" or receiver_offset ~= 0.0 then target:Recompose(false) end
 if time_mode then

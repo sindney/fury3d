@@ -37,6 +37,11 @@ In HDR mode a tonemapping step SHALL always run before the final sRGB composite,
 
 HDR mode MAY be toggled without any camera-component ceremony; the editor always owns a camera. (An earlier design prompted to force-add a Camera when switching to HDR; the prompt was dropped because camera-presence checks were unreliable — see the archived change's tasks.md.)
 
+#### Scenario: HDR toggles without adding a camera
+
+- **WHEN** the user toggles HDR in the editor
+- **THEN** the active pipeline switches mode without adding or requiring a Camera component
+
 ### Requirement: The PBR pipeline SHALL include a sky pass between combine and transparent
 
 `DeferredLightingPBR.json` SHALL declare a `pass_sky` pass ordered after
@@ -78,3 +83,25 @@ aerial-perspective behavior; sky atmosphere is an HDR-only feature.
 
 - **WHEN** any scene (with or without a `SkyAtmosphere`) renders through the Lambert pipeline
 - **THEN** output is identical to before this change
+
+### Requirement: The HDR PBR pipeline SHALL add probe-volume diffuse indirect lighting exactly once
+
+When a valid enabled `AdaptiveProbeVolume` covers an opaque deferred pixel, HDR PBR SHALL add its diffuse indirect irradiance, including sky occlusion. The result SHALL be multiplied by diffuse albedo exactly once and SHALL NOT modify specular, direct-light, emissive, sky, transparent, or postprocess terms. Visibility-resolved, indirect-cluster, and ordinary GBuffer pixels SHALL use the same implementation. LDR Lambert SHALL remain unchanged.
+
+#### Scenario: Probe lighting affects diffuse but not specular
+
+- **WHEN** two HDR PBR captures differ only by enabling a valid probe volume on a receiver with known albedo and specular inputs
+- **THEN** the diffuse indirect contribution changes by the evaluated probe amount
+- **AND** direct and specular-only reference terms remain unchanged
+
+#### Scenario: Visibility path receives the same probe result
+
+- **WHEN** an eligible cluster receiver is rendered with visibility mode enabled and disabled
+- **THEN** both outputs contain the same probe diffuse contribution within image-comparison tolerance
+- **AND** no second lighting model is introduced for visibility pixels
+
+#### Scenario: No-volume HDR and LDR compatibility
+
+- **WHEN** a scene has no enabled valid probe volume
+- **THEN** HDR output matches the pre-probe pipeline within image-comparison tolerance
+- **AND** the LDR Lambert pipeline remains pixel-identical with or without a probe component

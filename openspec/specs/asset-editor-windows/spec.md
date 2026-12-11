@@ -4,11 +4,7 @@
 
 Per-asset editor windows opened from the Content Browser. Provides modal editor windows for `Mesh` and `Material` assets with typed widget editors (Material) and a 3D preview pane with orbit/zoom (Mesh).
 
-## Purpose
-
-Per-asset editor windows opened from the Content Browser. Provides modal editor windows for `Mesh` and `Material` assets with typed widget editors (Material) and a 3D preview pane with orbit/zoom (Mesh).
-
-## MODIFIED Requirements
+## Requirements
 
 ### Requirement: Double-clicking a Mesh, Material, or ParticleSystem asset in the Content Browser SHALL open a per-asset editor window keyed on the asset's path
 

@@ -46,12 +46,12 @@ Timing and worker count are not serialized. To check deterministic output with a
 ```bash
 ./fury exec Projects/sponza_gi/sponza_gi.bin ../tests/lua/probe_sponza_semantic.lua
 ./fury Projects/sponza_gi/SponzaGI.lua open on noon --rhi=metal \
-  --screenshot /tmp/sponza_open_on.png --screenshot-frame 40
+  --screenshot /tmp/sponza_open_on.png --screenshot-frame 120
 ./fury Projects/sponza_gi/SponzaGI.lua open off noon --rhi=metal \
-  --screenshot /tmp/sponza_open_off.png --screenshot-frame 40
+  --screenshot /tmp/sponza_open_off.png --screenshot-frame 120
 ```
 
-Scenario names are `open`, `overview`, `covered`, `seam`, `thin_wall`, and `receivers`. Modes are `on`, `off`, `no_sky`, `level`, `validity`, `retry`, `weight`, `bricks`, `probe_sh`, `original_validity`, `dilated`, and `sky`. `no_sky` keeps the volume enabled but disables live sky occlusion without changing the baked asset. Capture after at least 40 frames so texture upload and ambient-SH generation have settled.
+Scenario names are `open`, `overview`, `covered`, `seam`, `thin_wall`, and `receivers`. Modes are `on`, `off`, `no_sky`, `level`, `validity`, `retry`, `weight`, `bricks`, `probe_sh`, `original_validity`, `dilated`, and `sky`. `no_sky` keeps the volume enabled but disables live sky occlusion without changing the baked asset. Capture after at least 120 frames so texture upload and ambient-SH generation have settled.
 
 From the repository root, the complete semantic capture matrix runs with:
 
@@ -70,9 +70,9 @@ In the editor, the probe asset reference uses the `Change` picker. Brick/probe/i
 
 ```bash
 ./fury Projects/sponza_gi/SponzaGI.lua covered on noon --rhi=metal \
-  --screenshot /tmp/sponza_noon.png --screenshot-frame 40
+  --screenshot /tmp/sponza_noon.png --screenshot-frame 120
 ./fury Projects/sponza_gi/SponzaGI.lua covered on sunset --rhi=metal \
-  --screenshot /tmp/sponza_sunset.png --screenshot-frame 40
+  --screenshot /tmp/sponza_sunset.png --screenshot-frame 120
 ```
 
 Both captures use the same `.apv` hash. This is **sky-occlusion-only relighting**: the current ambient sky SH is combined with baked directional sky visibility. Static directional and punctual bounce lighting remains the noon bake. Changing sun or punctual lights requires a rebake for fully updated indirect lighting and is not real-time GI.

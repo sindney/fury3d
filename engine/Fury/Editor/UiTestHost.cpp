@@ -1319,6 +1319,25 @@ namespace fury
 				ctx->MouseUp(0);
 				ctx->Yield(4);
 				FURYI << "[uitest] resize drag: right width " << right->Size.x;
+
+				auto volume = FindNode("GI")->GetComponent<AdaptiveProbeVolume>();
+				ctx->WindowFocus("//Viewport");
+				ctx->SetRef("Viewport");
+				IM_CHECK(!Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/GI/Original Validity");
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->Yield(30);
+				IM_CHECK(volume->GetDebugMode() == 7);
+				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
+				ctx->ItemClick("##debug_views");
+				ctx->MenuClick("//$FOCUSED/X-Ray");
+				ImGui::ClosePopupToLevel(0, true);
+				ctx->Yield(2);
+				IM_CHECK(Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
+				IM_CHECK(volume->GetDebugMode() == 7);
+				IM_CHECK(!Editor::IsSceneDirty());
+				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
 			}
 
 			// Confirmation handling through the real Yes/No modal: the console

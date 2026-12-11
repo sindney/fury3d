@@ -1,4 +1,10 @@
-## ADDED Requirements
+# animation-editor Specification
+
+## Purpose
+
+The animation editor provides clip selection, timeline scrubbing, keyframe curve editing, and playback controls for inspecting and adjusting animation assets in the editor.
+
+## Requirements
 
 ### Requirement: Vendored ImSequencer and ImCurveEdit
 

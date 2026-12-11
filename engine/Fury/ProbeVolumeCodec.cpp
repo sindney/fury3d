@@ -11,6 +11,7 @@
 #include "Fury/HashUtil.h"
 
 #if PLATFORM_WINDOWS
+#include <io.h>
 #include <process.h>
 #include <windows.h>
 #else

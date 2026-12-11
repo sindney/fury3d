@@ -1,8 +1,12 @@
+## Purpose
+
+Adaptive probe volumes provide deterministic baked diffuse indirect lighting and directional sky visibility for static scenes. They cover adaptive placement, headless baking, deferred sampling, editor diagnostics, and rebuildable assets.
+
 ## ADDED Requirements
 
 ### Requirement: Adaptive probe volumes SHALL be persistent scene components
 
-The engine SHALL register an `AdaptiveProbeVolume` component with enabled state, local bounds, overlap priority, minimum and maximum probe spacing, ray-sample count, bounce count, dilation iterations, normal bias, sky-occlusion enablement, and a canonical baked-asset path. The component SHALL implement the standard load, save, and clone contract in both JSON and compressed scene formats. The editor SHALL provide a fit-to-static-geometry action for its bounds. Scenes without the component SHALL retain their existing lighting and asset dependencies.
+The engine SHALL register an `AdaptiveProbeVolume` component with enabled state, local bounds, overlap priority, probe spacing and quality controls, normal bias, sky-occlusion enablement, and a canonical baked-asset path. It SHALL implement load, save, and clone in JSON and compressed scene formats. The editor SHALL provide fit-to-static-geometry bounds. Scenes without the component SHALL retain their existing lighting and asset dependencies.
 
 #### Scenario: Probe volume settings round-trip
 
@@ -18,9 +22,15 @@ The engine SHALL register an `AdaptiveProbeVolume` component with enabled state,
 
 ### Requirement: Probe placement SHALL be automatic, geometry-adaptive, and deterministic
 
-Placement SHALL build nested world-space levels whose adjacent probe spacings differ by a factor of three, bounded by the component's minimum and maximum spacing. Each allocated brick SHALL contain exactly 64 probes in a 4x4x4 grid. A deterministic geometry-density metric SHALL select finer bricks near eligible static surfaces and smaller features while leaving empty or simple regions coarse. Placement SHALL cover the configured bounds without overlapping same-level bricks, and neighboring same-level bricks SHALL share coincident boundary probes or values. The placement preview and the actual bake SHALL consume the same placement result.
+Placement SHALL build nested world-space levels with factor-of-three spacing between the minimum and maximum settings. Each brick SHALL contain 64 probes in a 4x4x4 grid. A deterministic geometry-density metric SHALL refine detailed surfaces while leaving empty or simple regions coarse. Bricks SHALL cover the bounds without same-level overlap, and same-level neighbors SHALL share boundary probes or values. Preview and bake SHALL use the same placement result.
 
-The baker SHALL gather full-detail static triangle geometry and world transforms independently of current render LOD and texture/mesh residency. Opaque static whole meshes, static instances, and cluster-LOD source meshes SHALL be eligible; skinned or otherwise animated geometry, editor-only nodes, sky, water, particles, transparent surfaces, and wind-deformed geometry SHALL NOT contribute to the static bake. A scene edit that changes eligible geometry, transforms, materials, lights, or placement settings SHALL mark the baked asset stale rather than silently changing its layout at runtime.
+#### Scenario: Bake snapshot uses eligible full-detail inputs
+
+- **WHEN** a bake snapshot is gathered independently of current render LOD and residency
+- **THEN** full-detail static triangles and world transforms are acquired through the synchronous asset-loading path
+- **AND** opaque static whole meshes, static instances, and cluster-LOD source meshes are eligible
+- **AND** animated, dynamic, editor-only, sky, water, particle, transparent, and wind-deformed content is excluded
+- **AND** relevant geometry, transform, material, light, or placement edits mark the asset stale rather than changing runtime layout
 
 #### Scenario: Detailed and empty regions receive different densities
 
@@ -41,9 +51,7 @@ The baker SHALL gather full-detail static triangle geometry and world transforms
 
 ### Requirement: The offline baker SHALL produce deterministic L2 diffuse indirect lighting
 
-The baker SHALL trace against an immutable CPU geometry/material/light snapshot and store RGB second-order spherical harmonics (nine coefficients per color) at each probe. It SHALL use cosine-weighted hemisphere sampling with a documented seed and sample sequence, configurable sample and bounce counts, next-event evaluation of enabled directional, point, and spot lights at hit points, surface albedo, emission, and visibility rays. Direct lighting on the receiving pixel remains the renderer's responsibility; the probe asset stores incoming indirect radiance gathered by the bake. Sky radiance SHALL NOT be accumulated into this static indirect dataset.
-
-Identical snapshots and settings SHALL produce bit-identical assets independent of bake worker count. The implementation MAY use deterministic per-probe seeds and ordered reductions to satisfy this requirement. Cancellation or failure SHALL discard the partial result and preserve any previous valid asset.
+The baker SHALL trace an immutable CPU geometry/material/light snapshot and store RGB L2 spherical-harmonic diffuse indirect radiance at each probe. It SHALL use documented deterministic sampling, configurable sample and bounce counts, next-event directional/point/spot lighting, albedo, emission, and visibility rays. Direct lighting on the receiving pixel remains the renderer's responsibility. Sky radiance SHALL NOT enter this static indirect dataset.
 
 #### Scenario: Constant environment matches the analytic SH solution
 
@@ -57,6 +65,12 @@ Identical snapshots and settings SHALL produce bit-identical assets independent 
 - **THEN** the baked indirect response contains the wall's albedo tint
 - **AND** disabling the contributing light or making its visibility ray occluded removes that response on a subsequent bake
 
+#### Scenario: Cancellation preserves the previous asset
+
+- **WHEN** a bake is cancelled or fails after a previous valid asset exists
+- **THEN** partial results are discarded
+- **AND** the previous valid asset remains intact
+
 #### Scenario: Worker count does not change output
 
 - **WHEN** the same small scene is baked with one worker and with multiple workers
@@ -64,9 +78,7 @@ Identical snapshots and settings SHALL produce bit-identical assets independent 
 
 ### Requirement: Probe validity and sampling SHALL reduce interpolation leaks safely
 
-The bake SHALL classify probes occluded or enclosed by static geometry as invalid and persist validity alongside their lighting. Optional deterministic neighbor dilation SHALL fill invalid probes from nearby valid samples without overwriting valid samples. Runtime sampling SHALL locate the eight corners of the selected brick cell, remove or attenuate invalid corners, and renormalize the remaining trilinear weights. If valid weight is insufficient, sampling SHALL retry at bounded positions offset along the receiver normal, using no more than three attempts, before falling back to a coarser valid cell or the scene's existing ambient lighting.
-
-All-invalid, degenerate, out-of-bounds, and zero-length-normal inputs SHALL produce finite fallback lighting rather than NaN, a divide-by-zero, or an out-of-bounds read. Validity handling SHALL NOT change the positions stored in the placement data.
+The bake SHALL classify occluded or enclosed probes as invalid and persist validity. Optional deterministic neighbor dilation SHALL fill invalid probes from nearby valid samples without overwriting valid samples. Runtime SHALL remove or attenuate invalid corners, renormalize valid trilinear weights, and use no more than three normal-offset retries before established ambient fallback. Validity handling SHALL NOT change probe positions.
 
 #### Scenario: Invalid wall probe cannot darken a valid receiver
 
@@ -85,9 +97,15 @@ All-invalid, degenerate, out-of-bounds, and zero-length-normal inputs SHALL prod
 - **WHEN** every candidate probe and retry is invalid
 - **THEN** the shader returns the established ambient fallback with finite RGB output
 
+#### Scenario: Degenerate sampling has finite fallback
+
+- **WHEN** sampling is out of bounds or receives a zero-length normal
+- **THEN** the result is finite fallback lighting
+- **AND** no NaN, divide-by-zero, or out-of-bounds read occurs
+
 ### Requirement: Adaptive-level transitions SHALL be continuous by construction
 
-At a face shared by bricks of different levels, the bake SHALL replace the fine-side boundary probe lighting, validity, and sky visibility with values interpolated from the adjacent coarse field before writing the asset. The nested factor-of-three grids SHALL make those values suitable for matching coarse and fine trilinear evaluation on the shared face. Runtime lookup SHALL select the finest valid brick containing the sample and SHALL NOT blend unrelated volumes or nonadjacent probes.
+At a face shared by different levels, the bake SHALL replace fine-side boundary lighting, validity, and sky visibility with values interpolated from the adjacent coarse field. Nested factor-of-three grids SHALL make those values match coarse and fine trilinear evaluation on the shared face. Runtime lookup SHALL select the finest valid containing brick and SHALL NOT blend unrelated volumes or nonadjacent probes.
 
 #### Scenario: Coarse-to-fine face has no lighting step
 
@@ -97,9 +115,13 @@ At a face shared by bricks of different levels, the bake SHALL replace the fine-
 
 ### Requirement: Baked probe assets SHALL be versioned, validated, and atomically replaceable
 
-A probe asset SHALL contain a format version and baker version, volume transform and bounds, level and brick tables, probe positions or their canonical grid reconstruction data, RGB L2 static indirect coefficients, validity, optional L2 sky visibility, bake settings, statistics, and source fingerprints. Fingerprints SHALL cover eligible source geometry and transforms, material bounce inputs, baked lights, placement and quality settings, and the SH/baker schema. The asset SHALL use canonical path identity and be replaceable through a complete temporary-file write plus rename so an interrupted bake cannot truncate the previous asset.
+A probe asset SHALL contain format and baker versions, world bounds, level and brick tables, canonical probe-grid data, RGB L2 static indirect coefficients, validity, optional L2 sky visibility, bake settings, statistics, and source fingerprints. Fingerprints SHALL cover geometry, transforms, materials, lights, placement, quality, and the SH/baker schema. The asset SHALL use canonical path identity and complete temporary-file write plus rename so interruption cannot truncate the previous asset.
 
-Loading SHALL validate sizes, counts, indices, finite values where required, version compatibility, and payload integrity before making a generation visible to rendering. Missing, corrupt, or unsupported assets SHALL disable only probe lighting and emit an actionable diagnostic. A valid asset whose source fingerprint no longer matches SHALL be identified as stale; it SHALL NOT be described as current, and automatic runtime rebaking SHALL NOT occur.
+#### Scenario: Loading validates before publication
+
+- **WHEN** a probe asset is loaded
+- **THEN** sizes, counts, indices, required finite values, versions, and payload integrity are validated before rendering sees a generation
+- **AND** missing, corrupt, or unsupported data disables only probe lighting with an actionable diagnostic
 
 #### Scenario: Unsupported asset fails closed
 
@@ -111,13 +133,12 @@ Loading SHALL validate sizes, counts, indices, finite values where required, ver
 
 - **WHEN** an eligible mesh transform, bounce material, baked light, or placement setting changes after baking
 - **THEN** the component reports the asset as stale with the changed input category
+- **AND** it is not described as current and no automatic runtime rebake occurs
 - **AND** editing only a camera or probe debug-view option does not mark it stale
 
 ### Requirement: Deferred receivers SHALL sample baked diffuse GI per pixel
 
-For each supported opaque deferred pixel inside an enabled baked volume, the renderer SHALL reconstruct world position and normal, select the containing volume and adaptive brick, interpolate the eight probes, and evaluate the RGB L2 irradiance in the surface-normal direction. The result SHALL contribute only to diffuse indirect lighting, with diffuse albedo applied exactly once; direct light, shadows, emission, specular reflection, sky pixels, and postprocessing SHALL retain their established behavior. Both static and dynamic deferred receivers SHALL use the same world-space path.
-
-Overlapping volumes SHALL be resolved deterministically by explicit priority, then by the smallest containing bounds, then by stable scene order. Samples outside every volume SHALL use the existing ambient fallback. Disabling the component or lacking a valid asset SHALL bypass probe work and preserve the previous HDR result.
+For supported opaque deferred pixels in an enabled baked volume, the renderer SHALL reconstruct world position and normal, select the volume and brick, interpolate eight probes, and evaluate RGB L2 irradiance along the normal. The result SHALL affect only diffuse indirect lighting, with albedo applied exactly once. Direct light, shadows, emission, specular reflection, sky pixels, and postprocessing SHALL retain established behavior. Static and dynamic receivers SHALL share the world-space path.
 
 #### Scenario: Static and dynamic receivers agree at the same position
 
@@ -138,15 +159,20 @@ Overlapping volumes SHALL be resolved deterministically by explicit priority, th
 
 ### Requirement: Sky occlusion SHALL relight baked visibility with the current ambient sky
 
-When sky occlusion is enabled, the baker SHALL store a separate scalar directional L2 visibility function at each probe, sampled against the same static geometry. Runtime SHALL combine this visibility with the current RGB L2 ambient sky probe and the interpolated surface sample to produce approximate diffuse skylight. This sky term SHALL replace, not add to, the sky contribution excluded from static indirect lighting. Changing time of day, ambient color, or ambient intensity SHALL update the result without modifying the probe asset or changing its placement.
-
-The feature SHALL update sky-derived diffuse lighting only; it SHALL NOT claim to update indirect light from the directional sun or punctual lights. A fully unoccluded fixture SHALL match the engine's ambient-only SH reference within the documented L2 approximation tolerance, and disabling sky occlusion SHALL restore the non-occlusion behavior without affecting the static indirect dataset.
+When sky occlusion is enabled, the baker SHALL store a separate scalar directional L2 visibility function at each probe. Runtime SHALL combine interpolated visibility with the current RGB L2 ambient sky probe to produce approximate diffuse skylight, replacing the sky contribution excluded from static indirect lighting. Time-of-day, ambient color, and ambient intensity changes SHALL update the result without modifying the asset or placement.
 
 #### Scenario: Covered courtyard responds to sunset without rebaking
 
 - **WHEN** a baked covered courtyard changes from noon to sunset ambient sky
 - **THEN** open and covered receivers preserve their relative baked sky shadowing while both adopt the sunset color and intensity
 - **AND** the probe asset content hash remains unchanged
+
+#### Scenario: Sky-only relighting and disable behavior
+
+- **WHEN** time of day changes or sky occlusion is disabled
+- **THEN** only sky-derived diffuse lighting changes and the static indirect dataset is unchanged
+- **AND** directional and punctual bounce lighting is not updated without a rebake
+- **AND** disabling sky occlusion restores the non-occlusion behavior
 
 #### Scenario: Unoccluded receiver matches ambient reference
 
@@ -155,7 +181,7 @@ The feature SHALL update sky-derived diffuse lighting only; it SHALL NOT claim t
 
 ### Requirement: Probe rendering SHALL obey backend and render-thread resource contracts
 
-Probe asset upload, immutable frame snapshots, atlas/indirection binding, replacement, and retirement SHALL use the existing RHI and render-thread ownership rules. The runtime sampling implementation SHALL use portable texture and fragment-shader facilities supported by OpenGL, Metal, and Vulkan, with every declared sampler bound on every draw. It SHALL NOT require runtime compute baking, native graphics calls outside RHI backends, or CPU readback in a normal frame. A shader or resource preparation failure SHALL disable probe lighting with a diagnostic rather than partially applying a stale generation.
+Probe upload, immutable frame snapshots, binding, replacement, and retirement SHALL follow existing RHI and render-thread ownership rules. Sampling SHALL use portable texture and fragment-shader facilities on OpenGL, Metal, and Vulkan, binding every declared sampler on every draw. It SHALL NOT require compute baking, native graphics calls outside RHI, or per-frame CPU readback. Preparation failure SHALL disable probe lighting with a diagnostic.
 
 #### Scenario: Replacing an asset during rendering is safe
 

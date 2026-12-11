@@ -2,7 +2,7 @@
 
 ### Requirement: The HDR PBR pipeline SHALL add probe-volume diffuse indirect lighting exactly once
 
-When at least one valid enabled `AdaptiveProbeVolume` covers an opaque deferred pixel, the HDR PBR lighting stage SHALL evaluate and add its diffuse indirect irradiance, including the separately controlled sky-occlusion term. The probe result SHALL be multiplied by the receiver's diffuse albedo through the same energy-conserving diffuse path as other irradiance and SHALL NOT modify metallic specular, direct-light, emissive, sky-background, transparent, or postprocess terms. Visibility-resolved, indirect-cluster, and ordinary deferred GBuffer pixels SHALL consume the same probe lighting implementation. `DeferredLightingLambert.json` and the LDR Lambert shaders SHALL remain unchanged.
+When a valid enabled `AdaptiveProbeVolume` covers an opaque deferred pixel, HDR PBR SHALL add its diffuse indirect irradiance, including sky occlusion. The result SHALL be multiplied by diffuse albedo exactly once and SHALL NOT modify specular, direct-light, emissive, sky, transparent, or postprocess terms. Visibility-resolved, indirect-cluster, and ordinary GBuffer pixels SHALL use the same implementation. LDR Lambert SHALL remain unchanged.
 
 #### Scenario: Probe lighting affects diffuse but not specular
 

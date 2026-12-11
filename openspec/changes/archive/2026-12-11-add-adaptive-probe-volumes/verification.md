@@ -83,10 +83,22 @@ Sponza overview captures on OpenGL, Metal, and Vulkan confirmed occlusion and X-
 - Revised editor UI and live sky-toggle Metal captures also pass under ASAN with the same options.
 - Rapid selected-GI dock-splitter dragging (120 alternating drags) reproduces a threaded `objc_retain` failure in Metal ImGui rendering when viewport textures are replaced. GUI snapshots now retain their referenced viewport textures until rendering completes. The same stress passes three times under ASAN with render thread enabled and also passes in the normal build; the focused APV editor workflow remains green.
 
-## Remaining acceptance items and limitations
+## Native Windows validation
 
-- Native Windows build/bake/render/pak validation was not run because no Windows host is available. MoltenVK results are not presented as native Windows evidence.
-- User visual review of the Sponza open/covered/thin-wall and noon/sunset captures remains open.
+On 2026-12-11, the Release runtime, editor, CLI, UI-test, and native-test targets built on Windows 11 x64 with MSVC. Native CTest reports 24/24 passes, including OpenGL and Vulkan SH9, probe sampling, visibility, and indirect checks. The OpenGL fine-seam fixture exposed a driver-sensitive brick-origin expression; the simplified equivalent expression passes on both backends.
+
+- Native Sponza bakes with 4 and 12 workers produce identical content SHA-1 `8619590c04bf09e7bc039aa9b7c4332e767c2829`: 678 bricks, 20,674 probes, 2,135 original invalid probes, 3.62 s and 2.06 s respectively. The checked-in macOS bake reports light-fingerprint staleness on Windows; the native rebake cooks with `stale=false`.
+- Vulkan `adaptive_probe_volume` and `adaptive_probe_resize` editor tests pass with the render thread disabled and enabled. The Vulkan validation layer emits its external `windows_read_data_files_in_registry` warning; no probe validation error occurs.
+- The real **GI -> Original Validity** viewport captures confirm scene occlusion with X-Ray off and hidden probes with X-Ray on. The off/on mean absolute delta is 7.041 levels and the captures are pixel-identical across render-thread modes.
+- Sponza captures use frame 120 because frame 40 can precede material residency on this host. Both render-thread modes then produce pixel-identical results. Open on/off, covered on/off, sky-toggle, and noon/sunset mean absolute deltas are 4.530, 6.386, 8.567, and 8.456 levels. Every scenario uses the checked-in asset hash `12cbb9dc69d895476f7651dd6729af5f125a3b84` and zero upload fallbacks.
+- Focused static/dynamic, moved-receiver, and overlap checks pass on native Vulkan and OpenGL. The controlled receiver is a dedicated untextured cube; Windows comparisons allow at most 0.05% of pixels above 8 levels while retaining mean absolute error <= 0.1 and PSNR >= 50 dB.
+- The native bake packages with 27 texture DDC hits and 283 shader DDC hits on recook. The isolated pak passes current-asset/count checks without loose project files or a host DDC, boots on Vulkan, and renders the pinned open-camera probe-lit view.
+- Review artifacts are under `test-artifacts/apv-windows/`, including `sponza-vk-rt1-settled/review-contact-sheet.png`, focused captures, UI JUnit files, the isolated pak, and `ui-final-rt1/captures/adaptive_probe_resize_0000.png` / `adaptive_probe_resize_0001.png` for X-Ray off/on.
+- The user approved the Sponza open/covered/thin-wall/noon/sunset and X-Ray captures on 2026-12-11.
+
+## Remaining limitations
+
+- Cross-platform light fingerprints can require a native rebake before cook; worker-count determinism is validated on each host.
 - CPU diffuse-texture baking requires uncompressed source images; the maintained Sponza source uses supported JPEG/PNG files. Cooked BCn inputs are rejected with an explicit error instead of being sampled incorrectly.
 - The quality fallback uses the existing ambient term when no valid probes remain; a separate coarser-brick fallback is not claimed.
 - Sky relighting updates only the ambient-sky/visibility product. Directional and punctual bounce data remains from the original bake and requires a rebake after those lights change.

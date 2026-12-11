@@ -1,4 +1,10 @@
-## ADDED Requirements
+# animation-playback Specification
+
+## Purpose
+
+Animation playback drives skinned and node-level targets through deterministic clip state, frame-rate-independent ticking, blending, and scene-graph integration.
+
+## Requirements
 
 ### Requirement: Animator component attaches to a SceneNode
 

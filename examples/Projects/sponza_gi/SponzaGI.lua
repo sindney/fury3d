@@ -75,7 +75,7 @@ local function on_update()
         io.stderr:write(string.format("SponzaGI: probe_cpu_ms=%.4f fallback_volumes=%d\n",
             Pipeline.GetLastProbePassMs(Pipeline.GetActive()), Pipeline.GetLastProbeFallbackVolumes(Pipeline.GetActive())))
     end
-    if frame >= 60 then Window.Close() end
+    if frame >= 160 then Window.Close() end
 end
 Engine.run({ on_init = on_init, on_update = on_update }, { max_fps = 0 })
 print("SponzaGI: DONE hash=" .. hash)

@@ -2,7 +2,7 @@
 
 ### Requirement: furye-cli SHALL bake adaptive probe volumes headlessly
 
-`furye-cli` SHALL provide `bake-probes <scene> [--volume <node-name>] [--output <path>] [--samples <count>] [--bounces <count>] [--jobs <count>]`. With no volume selector it SHALL bake every enabled volume in the scene; a selector SHALL choose exactly one named volume. `--output` SHALL be valid only for a single selected volume. Quality overrides SHALL affect that bake and the asset's recorded settings but SHALL NOT silently rewrite other scene settings. The command SHALL use the same placement, baker, validation, and atomic asset writer as the editor, create no window or GPU context, print progress and final statistics, and return nonzero for selection, loading, validation, cancellation, or write failures.
+`furye-cli` SHALL provide `bake-probes <scene> [--volume <name>] [--output <path>] [--samples <n>] [--bounces <n>] [--jobs <n>]`. It SHALL bake all enabled volumes or one named volume; output requires one selection, and overrides affect only that bake. It SHALL use the shared baker and atomic writer without a window or GPU context, print progress and statistics, and return nonzero on selection, loading, validation, cancellation, or write failure.
 
 #### Scenario: Headless Sponza bake
 

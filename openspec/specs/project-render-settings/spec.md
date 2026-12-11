@@ -8,6 +8,11 @@ The per-scene `renderSettings` block: the single home for project-level render c
 
 The Settings window `Render` and `Postprocess` sections (which host the render-settings widgets) SHALL start in their collapsed state on first appearance. Headers remain interactive; clicking a header toggles open/closed. See `editor-settings-collapsed-default` for the global behavior.
 
+#### Scenario: Render sections start collapsed
+
+- **WHEN** the Settings window first appears
+- **THEN** the Render and Postprocess sections are collapsed and their headers can be expanded
+
 ### Requirement: Scene owns a per-project render settings block
 
 A `Scene` SHALL persist a `renderSettings` block containing at minimum: the referenced pipeline, HDR/LDR mode, Cascaded Shadow Map (CSM) enablement, and an ordered postprocess chain. This block is the single home for project-level render configuration and SHALL NOT be stored on the Camera component or on individual nodes.
