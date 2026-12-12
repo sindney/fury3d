@@ -12,8 +12,9 @@
 // Row-layout helpers for the inspector (Node Properties + friends).
 //
 // The rule these enforce: a row never draws past the panel's content width.
-// - A row is [widget][label]. The label column is bounded; the widget takes
-//   what is left of the row, up to a preferred width.
+// - A row is [widget][label]. The label gets its full width as long as the
+//   widget keeps a usable size; the widget takes what is left of the row,
+//   up to a preferred width.
 // - Long labels are elided to the column width ("Some th...") instead of
 //   wrapping, so a row always stays on one line.
 // - Hints never render as a second text run on the row (that was the
@@ -36,8 +37,6 @@
 
 namespace EditorUi
 {
-	// Widest a trailing label may get before it is elided.
-	inline constexpr float kMaxLabelWidth = 118.0f;
 	// Narrowest a row's widget may get.
 	inline constexpr float kMinFieldWidth = 72.0f;
 	// Widest a row's widget may get before the row stops growing.
@@ -85,15 +84,15 @@ namespace EditorUi
 		return std::string(text, best) + "...";
 	}
 
-	// Width of the trailing label column for `label`. Bounded, and never so
-	// wide that the row's widget would drop below a usable size.
+	// Width of the trailing label column for `label`: its natural width,
+	// never so wide that the row's widget would drop below a usable size.
 	inline float LabelColumnWidth(const char* label)
 	{
 		if (!label || !*label)
 			return 0.0f;
 		const float avail = ImGui::GetContentRegionAvail().x;
 		const float maxByFit = std::max(0.0f, avail - LabelGap() - kMinFieldWidth);
-		return std::min(ImGui::CalcTextSize(label).x, std::min(kMaxLabelWidth, maxByFit));
+		return std::min(ImGui::CalcTextSize(label).x, maxByFit);
 	}
 
 	// Width a widget gets on a row carrying `label`.
@@ -165,7 +164,7 @@ namespace EditorUi
 		const float spacing = ImGui::GetStyle().ItemSpacing.x * (count - 1);
 		const float natural = label ? ImGui::CalcTextSize(label).x : 0.0f;
 		const float maxByFit = std::max(0.0f, avail - gap - spacing - count * kMinFieldWidth);
-		const float labelW = std::min(natural, std::min(kMaxLabelWidth, maxByFit));
+		const float labelW = std::min(natural, maxByFit);
 		const float each = std::min(kPreferredFieldWidth,
 									 std::max(1.0f, (avail - gap - labelW - spacing) / count));
 		draw(each);
@@ -191,7 +190,7 @@ namespace EditorUi
 		const float btnW = ImGui::CalcTextSize(btnLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 		const float natural = label ? ImGui::CalcTextSize(label).x : 0.0f;
 		const float maxByFit = std::max(0.0f, avail - gap - btnW - kMinFieldWidth);
-		const float labelW = std::min(natural, std::min(kMaxLabelWidth, maxByFit));
+		const float labelW = std::min(natural, maxByFit);
 		const float w = std::max(std::min(fieldWidth, avail - gap - labelW - btnW),
 								 std::min(kMinFieldWidth, std::max(0.0f, avail - gap - btnW)));
 		draw(w);
@@ -215,7 +214,7 @@ namespace EditorUi
 		const float boxW = ImGui::GetFrameHeight();
 		const float natural = label ? ImGui::CalcTextSize(label).x : 0.0f;
 		const float maxByFit = std::max(0.0f, avail - gap - boxW);
-		const float labelW = std::min(natural, std::min(kMaxLabelWidth, maxByFit));
+		const float labelW = std::min(natural, maxByFit);
 		const bool changed = ImGui::Checkbox(WidgetLabel(label, labelW).c_str(), value);
 		HintTooltip(hint);
 		return changed;
