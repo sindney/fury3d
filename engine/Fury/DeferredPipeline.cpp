@@ -3240,12 +3240,10 @@ namespace
 			shader->BindFloat("u_ap_range", packet.sky.params.apRangeKm);
 			shader->BindFloat("u_bottom_radius", packet.sky.params.bottomRadiusKm);
 			shader->BindFloat("u_view_height", packet.sky.params.viewHeightKm);
-			// moonlight: the sun light dims to zero at night, but the water
-			// should keep a cool moon glint (diffuse + a capped spec path)
-			shader->BindFloat("u_moon_dir", packet.sky.params.moonDir.x,
-				packet.sky.params.moonDir.y, packet.sky.params.moonDir.z);
-			shader->BindFloat("u_moon_intensity", packet.sky.params.moonEnabled
-				? packet.sky.params.moonIntensity : 0.0f);
+			// sky-view LUT lookups are sun-relative; at night the dominant
+			// light is the moon
+			shader->BindFloat("u_sun_dir", packet.sky.params.sunDir.x,
+				packet.sky.params.sunDir.y, packet.sky.params.sunDir.z);
 		}
 		else
 		{
@@ -3254,8 +3252,7 @@ namespace
 			shader->BindTexture("u_skyview_lut", GetDummyTexture2D());
 			shader->BindFloat("u_bottom_radius", 6360.0f);
 			shader->BindFloat("u_view_height", 0.0f);
-			shader->BindFloat("u_moon_dir", 0.0f, -1.0f, 0.0f);
-			shader->BindFloat("u_moon_intensity", 0.0f);
+			shader->BindFloat("u_sun_dir", 0.0f, 1.0f, 0.0f);
 		}
 
 		Vector4 camPos = packet.camera.worldPos;

@@ -138,12 +138,11 @@ whitecap. Crest foam fades 150-350 m (subpixel whitecaps only shimmer at
 range). One mild rotated gate (1.37x ripple) breaks the 8 m crest-to-crest
 regularity; a swell-scale gate was dropped (it painted 373 m blobs).
 Shore foam is depth-based and unaffected. Foam is lit: white * (ambient +
-sun wrap*0.9 + moon wrap*0.5) — foam shades with the sky and never glows
-at night.
+light wrap*0.9) — foam shades with the sky and never glows at night.
 
-Night: the ocean is lit by a cool moon (color ~0.85,0.92,1.05 * 0.12
-intensity, sky-driven) — wrapped diffuse + a capped glint path keep the
-surface from going pitch black. Verified at FURY_TOD=0.5.
+Night: once the sun is down, SkyAtmosphere drives the dominant directional
+light as the moon (color ~0.85,0.92,1.05 * moon intensity), so the water
+is lit through the same light path as by day.
 
 SSAO/SSR gating: water writes its true roughness to `gbuffer_normal.a`
 unconditionally; SSAO exempts low-roughness pixels

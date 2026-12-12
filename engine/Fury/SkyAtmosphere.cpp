@@ -355,7 +355,8 @@ namespace fury
 		m_SunDir.Normalize();
 
 		// moon rides the opposite side of the day cycle
-		const float moonElevRad = -elevRad;
+		const float moonElevDeg = -elevDeg;
+		const float moonElevRad = moonElevDeg * MathUtil::DegToRad;
 		const float moonAzimRad = azimRad + MathUtil::PI;
 		m_MoonDir = Vector4(cosf(moonElevRad) * sinf(moonAzimRad), sinf(moonElevRad),
 			-cosf(moonElevRad) * cosf(moonAzimRad), 0.0f);
@@ -376,10 +377,20 @@ namespace fury
 
 		if (m_SunFromTod)
 		{
-			// drive the light: world rotation mapping (0,-1,0) onto -sunDir,
+			// the light is the sun by day and the moon by night; the moon ramp
+			// starts where the daylight ramp ends, so the hand-off is dark
+			const float moonLight = std::min(1.0f, std::max(0.0f, (moonElevDeg - 2.0f) / 8.0f));
+			const bool moonUp = m_Daylight <= 0.0f;
+			Vector4 lightDir = moonUp ? m_MoonDir : m_SunDir;
+			Color lightColor = moonUp ? Color(0.85f, 0.92f, 1.05f, 1.0f) : m_SunColor;
+			float lightIntensity = moonUp
+				? (m_MoonEnabled ? m_MoonIntensity * moonLight : 0.0f)
+				: m_SunIntensityCur;
+
+			// drive the light: world rotation mapping (0,-1,0) onto -lightDir,
 			// converted to local via parent inverse + Decompose (scaled
 			// ancestors pollute the piecewise getters)
-			Vector4 lightTravel = m_SunDir * -1.0f;
+			Vector4 lightTravel = lightDir * -1.0f;
 			Vector4 from(0.0f, -1.0f, 0.0f, 0.0f);
 			Vector4 axis = from.CrossProduct(lightTravel);
 			float axisLen = axis.Length();
@@ -414,8 +425,8 @@ namespace fury
 
 			if (auto light = lightNode->GetComponent<Light>())
 			{
-				light->SetColor(m_SunColor);
-				light->SetIntensity(m_SunIntensityCur);
+				light->SetColor(lightColor);
+				light->SetIntensity(lightIntensity);
 			}
 		}
 		else

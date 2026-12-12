@@ -147,8 +147,7 @@ uniform vec3 light_color;    // color / pi
 uniform float light_intensity;
 uniform int u_light_valid;
 
-uniform vec3 u_moon_dir;     // toward the moon (sky-driven, else down)
-uniform float u_moon_intensity;
+uniform vec3 u_sun_dir;      // toward the sun (sky-driven): the light is the moon at night
 
 uniform sampler2DArray shadow_buffer_csm;
 uniform mat4 shadow_matrix_csm[4];
@@ -358,11 +357,6 @@ void main()
 	vec3 sunDir = u_light_valid != 0 ? normalize(-light_dir) : vec3(0.0, 1.0, 0.0);
 	vec3 sunCol = u_light_valid != 0 ? light_color * light_intensity : vec3(0.0);
 
-	// moonlight: the sun light dims to zero at night; the water keeps a cool
-	// moon glint (weak, capped) instead of going pitch black
-	vec3 moonDir = u_moon_intensity > 0.0001 ? normalize(u_moon_dir) : vec3(0.0, 1.0, 0.0);
-	vec3 moonCol = vec3(0.85, 0.92, 1.05) * u_moon_intensity;
-
 	float shadow = csm_shadow(v_world_pos);
 
 	// wave height term: troughs darken the body, crests glow (below)
@@ -377,10 +371,7 @@ void main()
 	// diffuse weight is low - water is reflection-dominated, not diffuse
 	float ndl = max(dot(n, sunDir), 0.0);
 	float dif = pow(ndl * 0.4 + 0.6, 6.0);
-	float ndlM = max(dot(n, moonDir), 0.0);
-	float difM = pow(ndlM * 0.4 + 0.6, 6.0);
-	vec3 col = body * (vec3(0.015, 0.03, 0.045) + dif * shadow * sunCol * 0.45
-		+ difM * moonCol * 0.45);
+	vec3 col = body * (vec3(0.015, 0.03, 0.045) + dif * shadow * sunCol * 0.45);
 
 	// sun-through-crest scatter glow, strongest looking toward the sun,
 	// distance-gated beyond ~1 km (detail normals are gone there anyway)
@@ -407,18 +398,6 @@ void main()
 	float specCap = mix(1.2, 0.35, smoothstep(0.3, 0.9, sunDir.y));
 	col += min(spec * sunCol, vec3(specCap)) * shadow;
 
-	// moon glint path: same distance-adaptive lobe, cool and capped low -
-	// a subtle shimmer at night instead of pitch black
-	if (u_moon_intensity > 0.0001)
-	{
-		vec3 hm = normalize(viewDir + moonDir);
-		float ndhm = max(dot(n, hm), 0.0);
-		float ddenm = (ndhm * ndhm * (a2 - 1.0) + 1.0);
-		float dggxm = a2 / (3.14159 * ddenm * ddenm);
-		float specm = min(dggxm * max(dot(n, viewDir), 0.0), 8.0);
-		col += min(specm * moonCol, vec3(0.3));
-	}
-
 	// sky-gradient reflection (SSR adds screen-space on top): reflect ray
 	// always looks up, fresnel capped so the body survives grazing angles.
 	// With the atmosphere up, the sky-view LUT gives the true sky color
@@ -439,7 +418,7 @@ void main()
 	vec3 fogCol = horizonCol;
 	if (u_atmosphere_enabled != 0)
 	{
-		skyCol = texture(u_skyview_lut, skyview_uv(rdir, sunDir)).rgb;
+		skyCol = texture(u_skyview_lut, skyview_uv(rdir, u_sun_dir)).rgb;
 		// fog target: the horizon glow row toward the fragment. muH + 0.05:
 		// the boundary row itself bilinearly mixes the below-horizon ground
 		// bounce (a warm band at noon)
@@ -449,14 +428,13 @@ void main()
 		float r = u_bottom_radius + u_view_height;
 		float muH = -sqrt(max(0.0, r * r - u_bottom_radius * u_bottom_radius)) / r;
 		fogCol = texture(u_skyview_lut,
-			skyview_uv(normalize(vec3(dirH.x, muH + 0.05, dirH.z)), sunDir)).rgb;
+			skyview_uv(normalize(vec3(dirH.x, muH + 0.05, dirH.z)), u_sun_dir)).rgb;
 	}
 	col += fres * skyCol * 0.4;
 
-	// foam is lit like the water: sun wrap by day, a moonlit hint at night
-	// (plain white foam glowed in the dark)
+	// foam is lit like the water: light wrap (plain white foam glowed in the dark)
 	vec3 foamLit = vec3(0.92, 0.94, 0.96)
-		* (vec3(0.015, 0.03, 0.045) + dif * shadow * sunCol * 0.9 + difM * moonCol * 0.5);
+		* (vec3(0.015, 0.03, 0.045) + dif * shadow * sunCol * 0.9);
 	col = mix(col, foamLit, foam);
 
 	// distance fog + aerial perspective. With the atmosphere up: apply AP
