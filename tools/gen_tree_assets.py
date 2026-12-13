@@ -30,7 +30,7 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(REPO, "examples")
@@ -41,9 +41,10 @@ DESCRIPTORS = os.path.join(TREES_ROOT, "Descriptors")
 
 # Foliage tone-map: kraut content textures are bright lime (Palm1 mean rgb
 # (156,186,48)); scale toward deep palm green. Applied to the leaf textures
-# AND the billboard atlas (it's baked from the same texture) so the terminal
-# tier stays color-consistent with the mesh tiers. Override via
-# FURY_FOLIAGE_TONE="r,g,b" (e.g. "1,1,1" to disable).
+# AND the foliage pixels of the billboard atlas (it's baked from the same
+# texture) so the terminal tier stays color-consistent with the mesh tiers.
+# The atlas's bark keeps its authored color -- the tone would grey it out.
+# Override via FURY_FOLIAGE_TONE="r,g,b" (e.g. "1,1,1" to disable).
 def _parse_tone():
     raw = os.environ.get("FURY_FOLIAGE_TONE")
     if raw:
@@ -108,7 +109,7 @@ def load_foliage_image(path):
 
 
 def tone_map_foliage(out_dir, name, glb_path):
-    """Darken leaf textures + the billboard atlas toward deep green
+    """Darken leaf textures + the billboard atlas's foliage toward deep green
     (FOLIAGE_TONE), in place. Foliage textures are identified by material
     name in the glb (frond/leaf/needle/...)."""
     with open(glb_path, "rb") as f:
@@ -137,8 +138,8 @@ def tone_map_foliage(out_dir, name, glb_path):
         src = gltf["textures"][tex_idx].get("source")
         if src is not None and "uri" in images[src]:
             targets.add(images[src]["uri"])
-    targets.add(f"{name}_BillboardAtlas.png")
 
+    luts = [[min(255, int(v * FOLIAGE_TONE[c])) for v in range(256)] for c in range(3)]
     for uri in targets:
         path = os.path.join(out_dir, uri)
         if not os.path.isfile(path):
@@ -146,16 +147,26 @@ def tone_map_foliage(out_dir, name, glb_path):
         im = load_foliage_image(path)
         if im.getchannel("A").getextrema()[1] == 0:
             raise ValueError(f"fully transparent foliage texture: {path}")
-        lut = []
-        for c in range(3):
-            lut += [min(255, int(v * FOLIAGE_TONE[c])) for v in range(256)]
-        lut += list(range(256))  # alpha untouched
-        im = im.point(lut)
+        im = im.point(luts[0] + luts[1] + luts[2] + list(range(256)))  # alpha untouched
         if path.lower().endswith(".tga"):
             im.save(path, compression="tga_rle")
         else:
             im.save(path)
-    print(f"gen_tree_assets: tone-mapped {len(targets)} foliage textures for {name}")
+
+    # The atlas carries the bark as well as the leaves, and the tone greys
+    # the bark out (brown * (0.55, 0.62, 0.85) is neutral). Tone the foliage
+    # pixels only so the terminal tier's trunk keeps the bark color the mesh
+    # tiers show.
+    atlas_path = os.path.join(out_dir, f"{name}_BillboardAtlas.png")
+    if os.path.isfile(atlas_path):
+        im = load_foliage_image(atlas_path)
+        r, g, b, a = im.split()
+        toned = Image.merge("RGBA", (r.point(luts[0]), g.point(luts[1]), b.point(luts[2]), a))
+        # Foliage is green-dominant; bark is brown (r >= g >= b).
+        mask = ImageChops.subtract(g, r).point(lambda v: 255 if v > 0 else 0)
+        im = Image.composite(toned, im, mask)
+        im.save(atlas_path)
+    print(f"gen_tree_assets: tone-mapped {len(targets)} foliage textures + atlas foliage for {name}")
 
 
 def bake(name, seed, trees_root):

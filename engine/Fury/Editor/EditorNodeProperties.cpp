@@ -709,9 +709,9 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	// snapped to the terrain surface. Deterministic per seed.
 	static int s_ScatterCount = 100;
 	static int s_ScatterSeed = 7;
-	static float s_ScatterRadius = 5000.0f;   // cm, half-extent of the scatter square
-	static float s_ScatterMinHeight = -1e30f; // below this terrain height instances are skipped (e.g. waterline)
-	static bool s_ScatterReplace = true;
+	static float s_ScatterRadius = 5000.0f; // cm, half-extent of the scatter square
+	static float s_ScatterMinHeight = 0.0f; // cm, below this terrain height instances are skipped (waterline)
+	static bool s_ScatterReplace = false;
 	ImGui::TextDisabled("Scatter over terrain:");
 
 	EditorUi::FieldRowN("Count / Seed", 2, [&](float w) {
@@ -729,8 +729,9 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 	EditorUi::FieldRow("Min Height", 220.0f, [&](float w) {
 		ImGui::SetNextItemWidth(w);
 		ImGui::DragFloat("##scat_minh", &s_ScatterMinHeight, 1.0f, -100000.0f, 100000.0f, "%.1f");
-	}, "skip terrain below this height (waterline)");
-	EditorUi::CheckboxRow("Replace existing instances", &s_ScatterReplace);
+	}, "skip terrain below this height (cm, world units; 0 = sea level)");
+	EditorUi::CheckboxRow("Replace existing instances", &s_ScatterReplace,
+		"clear the current instances before scattering");
 
 	Terrain* terrain = FindSceneTerrain();
 	if (!terrain) ImGui::BeginDisabled();

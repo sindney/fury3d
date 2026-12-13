@@ -65,7 +65,10 @@ local function on_init()
     local imr = InstancedMeshRender.Create(mesh, materials[1])
     for i = 2, #materials do imr:SetMaterial(materials[i], i - 1) end
     imr:SetCastShadows(false)
-    imr:SetCullDistance(8000.0) -- grass is invisible past ~80 m; don't pay for it
+    -- Past the last mesh tier the clump is a single billboard quad, so the
+    -- far field costs little to draw. 250 m covers the meadow patches
+    -- (they span ~300 m) from any camera position on the island.
+    imr:SetCullDistance(25000.0)
     for i = 1, #points, 5 do
         imr:AddInstance(Vector4(points[i], points[i + 1], points[i + 2], 1.0),
             points[i + 3], points[i + 4])
