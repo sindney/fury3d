@@ -42,6 +42,7 @@ uniform float u_moon_frame_scale;     // 1 / tan(moon angular radius)
 uniform float u_moon_intensity;
 uniform int   u_moon_enabled;
 uniform int   u_clouds_enabled;
+uniform int   u_ocean_horizon;        // 1 = an infinite ocean covers the ground to the horizon
 
 void main()
 {
@@ -63,6 +64,15 @@ void main()
 	float rayHL = length(rayH);
 	float cosAzim = (sunHL > 1e-4 && rayHL > 1e-4)
 		? clamp(dot(sunH / sunHL, rayH / rayHL), -1.0, 1.0) : 1.0;
+
+	// the ocean fogs its far skirt to the horizon glow row; drawing that row
+	// below the horizon hides the skirt edge from high cameras
+	float muH = atm_horizon_mu(u_bottom_radius + u_view_height);
+	if (u_ocean_horizon != 0 && mu < muH)
+	{
+		fragment_output = vec4(texture(u_skyview_lut, atm_skyview_uv(muH + 0.05, cosAzim)).rgb, 1.0);
+		return;
+	}
 
 	vec3 sky = texture(u_skyview_lut, atm_skyview_uv(mu, cosAzim)).rgb;
 

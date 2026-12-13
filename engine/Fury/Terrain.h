@@ -89,6 +89,8 @@ namespace fury
 		float GetWorldSizeZ() const;
 		float GetHeightScale() const;
 
+		float GetHeightBase() const;
+
 		// heights in cm (decoded from the .r16), row-major [z * N + x]
 		const std::vector<float> &GetHeights() const;
 

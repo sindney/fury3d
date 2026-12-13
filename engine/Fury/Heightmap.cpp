@@ -43,6 +43,7 @@ namespace fury
 		ar << Optional("worldSizeX", m_WorldSizeX);
 		ar << Optional("worldSizeZ", m_WorldSizeZ);
 		ar << Optional("heightScale", m_HeightScale);
+		ar << Optional("heightBase", m_HeightBase);
 
 		if (ar.IsLoading())
 		{
@@ -87,6 +88,8 @@ namespace fury
 		m_WorldSizeX = doc["worldSizeX"].GetFloat();
 		m_WorldSizeZ = doc["worldSizeZ"].GetFloat();
 		m_HeightScale = doc["heightScale"].GetFloat();
+		m_HeightBase = (doc.HasMember("heightBase") && doc["heightBase"].IsNumber())
+			? doc["heightBase"].GetFloat() : 0.0f;
 
 		if (m_Resolution < 2 || (m_Resolution & (m_Resolution - 2)) != 1)
 		{
@@ -112,10 +115,11 @@ namespace fury
 		m_Heights.resize(raw.size());
 		const float toCm = m_HeightScale / 65535.0f;
 		for (size_t i = 0; i < raw.size(); i++)
-			m_Heights[i] = raw[i] * toCm;
+			m_Heights[i] = m_HeightBase + raw[i] * toCm;
 
 		FURYD << "Heightmap: loaded " << m_FilePath << " [" << m_Resolution
-			<< "^2, " << m_WorldSizeX << "x" << m_WorldSizeZ << "cm, h " << m_HeightScale << "]";
+			<< "^2, " << m_WorldSizeX << "x" << m_WorldSizeZ << "cm, h "
+			<< m_HeightBase << ".." << m_HeightBase + m_HeightScale << "]";
 		return true;
 	}
 }

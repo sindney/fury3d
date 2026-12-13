@@ -3130,6 +3130,11 @@ namespace
 		shader->BindInt("u_moon_enabled", packet.sky.params.moonEnabled && packet.sky.owner->GetMoonTexture() ? 1 : 0);
 		shader->BindInt("u_clouds_enabled", packet.sky.params.cloudsEnabled ? 1 : 0);
 
+		bool oceanHorizon = false;
+		for (const auto &po : packet.oceans)
+			if (!po.finite) { oceanHorizon = true; break; }
+		shader->BindInt("u_ocean_horizon", oceanHorizon ? 1 : 0);
+
 		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		shader->UnBind();
@@ -3341,7 +3346,10 @@ namespace
 			// 1 km): with more rings the detailed band reaches further, and
 			// a fixed start left a hard fog band against it.
 			float fogStart = std::max(100000.0f, po.fadeRanges.w);
-			float fogEnd = std::max(po.skirtRadiusCm, fogStart * 1.01f);
+			// a far plane inside the skirt clips the water early: finish the
+			// fog there so the clipped edge still meets the sky
+			float fogEnd = std::min(std::max(po.skirtRadiusCm, fogStart * 1.01f),
+				std::max(packet.camera.farClip, fogStart * 1.01f));
 			shader->BindFloat("u_fog_start", fogStart);
 			shader->BindFloat("u_fog_end", fogEnd);
 

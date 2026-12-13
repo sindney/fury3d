@@ -833,7 +833,8 @@ namespace fury
 				"GetResolution", &Heightmap::GetResolution,
 				"GetWorldSizeX", &Heightmap::GetWorldSizeX,
 				"GetWorldSizeZ", &Heightmap::GetWorldSizeZ,
-				"GetHeightScale", &Heightmap::GetHeightScale);
+				"GetHeightScale", &Heightmap::GetHeightScale,
+				"GetHeightBase", &Heightmap::GetHeightBase);
 
 			lua.new_usertype<ProbeVolumeAsset>("ProbeVolumeAsset",
 				sol::no_constructor,

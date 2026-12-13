@@ -302,8 +302,9 @@ Re-runnable builders (never write their source):
   half dropped 1 m up. `./fury Player.lua Projects/ocean/ocean_infinite.bin`.
 - **ocean_lake.bin**: `TerrainLake` (gen_terrain_assets.py seed 12,
   `--flatten-radius 15000`: 2795 cm bed, banks 3200+) + finite ocean at 3095 cm.
-- **ocean_island.bin**: `TerrainIsland` (`--island 0.7 --height-scale 4000`:
-  18 m peak, 1 km map) + infinite ocean at 400 cm; foam rings the waterline;
+- **ocean_island.bin**: `TerrainIsland` (`--island 0.7 --height-scale 4000
+  --sea-floor-depth 6000`: 18 m peak, 1 km map, sea floor sinking to 60 m at
+  the map edge) + infinite ocean at 400 cm; foam rings the waterline;
   a crate floats in the shallows at (19500, ~420, 0).
 
 Tests: `tests/lua/ocean_waves_spec.lua` (loop/tile continuity, determinism,

@@ -363,7 +363,7 @@ void main()
 	float hN = clamp(v_height * 0.005, -1.0, 1.0);
 
 	// water body color: shallow scatter -> deep absorb, trough-darkened
-	vec3 body = mix(u_scatter_color, u_absorb_color, clamp(depthDiff / 4000.0, 0.0, 1.0));
+	vec3 body = mix(u_scatter_color, u_absorb_color, smoothstep(0.0, 4000.0, depthDiff));
 	body *= 1.0 - 0.35 * clamp(-hN, 0.0, 1.0);
 
 	// wrapped diffuse: pow-shaped ndl keeps the body mostly-base colored

@@ -187,6 +187,11 @@ namespace fury
 		return m_Heightmap ? m_Heightmap->GetHeightScale() : 0.0f;
 	}
 
+	float Terrain::GetHeightBase() const
+	{
+		return m_Heightmap ? m_Heightmap->GetHeightBase() : 0.0f;
+	}
+
 	const std::vector<float> &Terrain::GetHeights() const
 	{
 		static const std::vector<float> s_Empty;

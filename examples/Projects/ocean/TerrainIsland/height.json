@@ -1,5 +1,6 @@
 {
-  "heightScale": 4000.0,
+  "heightBase": -6000.0,
+  "heightScale": 10000.0,
   "resolution": 513,
   "worldSizeX": 102400.0,
   "worldSizeZ": 102400.0
