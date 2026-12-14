@@ -3,6 +3,7 @@
 
 Outputs (into --out):
   height.r16 / height.json / height_preview.png   16-bit heightmap + sidecar
+                                      (height = heightBase + raw/65535 * heightScale)
   splat.png                          RGBA weights: R grass, G rock, B mud, A snow
   grass.png rock.png mud.png snow.png   tileable albedo, roughness in alpha
   cloud_noise.png                    tileable: R coverage, G detail, B billow
@@ -267,7 +268,10 @@ def _terrace(v, levels):
 
 
 def build_heightmap(args, perlin):
-    """Normalized [0,1] height grid: fBm + ridged mix + terraces + flatten."""
+    """Normalized [0,1] height grid: fBm + ridged mix + terraces + flatten.
+
+    Returns (vals, drop): vals are the island heights in [0,1] (splat rules
+    read these), drop is the cm each texel sinks below height 0 (sea floor)."""
     res = args.resolution
     raw = perlin.fbm_grid(res, 6, 6)
     # ridged-ish mix sharpens crests, then stretch to full range
@@ -295,18 +299,19 @@ def build_heightmap(args, perlin):
         vals = [(v - lo2) * a_lo if v <= med else target + (v - med) * a_hi
                 for v in vals]
     flatten_disc(args, vals)
-    island_falloff(args, vals)
-    return vals
+    drop = island_falloff(args, vals)
+    return vals, drop
 
 
 def island_falloff(args, vals):
     """Radial island cone: scales heights by a smooth falloff that is 1 at
     the map center and 0 at island_frac * half-extent. Beyond the falloff the
-    height is 0 = sea floor (below any positive water level). Runs AFTER the
+    height is 0 = sea floor (below any positive water level), sinking to
+    --sea-floor-depth at the map edge when that is set. Runs AFTER the
     flatten/median shaping so the island profile dominates."""
     frac = args.island
     if frac <= 0.0:
-        return
+        return None
     res = args.resolution
     n = res - 1
     radius = min(args.world_size_x, args.world_size_z) * 0.5 * frac
@@ -320,6 +325,20 @@ def island_falloff(args, vals):
             f = 1.0 - sstep(0.0, radius, d)
             i = base + c
             vals[i] *= f * f  # f^2: steeper beach, flatter summit plateau
+    if args.sea_floor_depth <= 0.0:
+        return None
+    # cubic ease-in from the island radius (where the beach slope is already
+    # 0), full depth at the nearest map edge; the corners stay at full depth
+    edge = max(min(args.world_size_x, args.world_size_z) * 0.5, radius + 1.0)
+    drop = [0.0] * (res * res)
+    for r in range(res):
+        wz = (r / n - 0.5) * args.world_size_z
+        base = r * res
+        for c in range(res):
+            wx = (c / n - 0.5) * args.world_size_x
+            t = clamp01((math.hypot(wx, wz) - radius) / (edge - radius))
+            drop[base + c] = args.sea_floor_depth * t * t * t
+    return drop
 
 
 def flatten_disc(args, vals):
@@ -534,8 +553,14 @@ def generate(args, outdir):
     info = {"pixels": {}, "probes": {}, "times": {}}
 
     t0 = time.perf_counter()
-    hnorm = build_heightmap(args, perl_h)
-    q = [int(v * 65535.0 + 0.5) for v in hnorm]
+    hnorm, drop = build_heightmap(args, perl_h)
+    # 16-bit range covers [base, base + span] cm; the sidecar's heightScale
+    # is the span, heightBase the cm at raw 0
+    base = -max(drop) if drop else 0.0
+    span = args.height_scale - base
+    enc = [(v * args.height_scale - (drop[i] if drop else 0.0) - base) / span
+           for i, v in enumerate(hnorm)]
+    q = [int(v * 65535.0 + 0.5) for v in enc]
     arr = array.array("H", q)
     if sys.byteorder == "big":
         arr.byteswap()
@@ -545,11 +570,13 @@ def generate(args, outdir):
         "resolution": res,
         "worldSizeX": args.world_size_x,
         "worldSizeZ": args.world_size_z,
-        "heightScale": args.height_scale,
+        "heightScale": span,
+        "heightBase": base,
     }
     with open(os.path.join(outdir, "height.json"), "w", newline="\n") as f:
         f.write(json.dumps(sidecar, indent=2, sort_keys=True) + "\n")
-    gray = bytes(int(v * 255.0 + 0.5) for v in hnorm)
+    info["height"] = {"base": base, "scale": span}
+    gray = bytes(int(v * 255.0 + 0.5) for v in enc)
     write_png(os.path.join(outdir, "height_preview.png"), res, res, 0, gray)
     info["pixels"]["height_preview.png"] = gray
     info["times"]["heightmap"] = time.perf_counter() - t0
@@ -641,10 +668,27 @@ def run_checks(args, info):
         ok = (sc["resolution"] == res
               and sc["worldSizeX"] == args.world_size_x
               and sc["worldSizeZ"] == args.world_size_z
-              and sc["heightScale"] == args.height_scale)
+              and sc["heightScale"] == info["height"]["scale"]
+              and sc["heightBase"] == info["height"]["base"])
         record("height.json sidecar", "PASS" if ok else "FAIL", json.dumps(sc, sort_keys=True))
     except Exception as exc:
         record("height.json sidecar", "FAIL", str(exc))
+
+    # 1b. island sea floor: every border texel sits at the base height
+    if args.sea_floor_depth > 0.0:
+        raw = array.array("H")
+        with open(r16, "rb") as f:
+            raw.frombytes(f.read())
+        if sys.byteorder == "big":
+            raw.byteswap()
+        step = info["height"]["scale"] / 65535.0
+        border = [raw[c] for c in range(res)]
+        border += [raw[(res - 1) * res + c] for c in range(res)]
+        border += [raw[r * res] for r in range(res)]
+        border += [raw[r * res + res - 1] for r in range(res)]
+        worst = max(v * step for v in border)
+        record("sea floor at map edge", "PASS" if worst <= step else "FAIL",
+               "worst border height %.2f cm above base (step %.3f)" % (worst, step))
 
     # 2. splat.png round-trips through a fresh zlib parse, sums to 255
     try:
@@ -733,6 +777,10 @@ def parse_args(argv=None):
                     help="0 = off; else radial island cone: fBm * smooth "
                          "falloff, 1 at the map center -> 0 at this fraction "
                          "of the half-extent (ocean demo island scenes)")
+    ap.add_argument("--sea-floor-depth", type=float, default=0.0,
+                    help="cm; island mode: the sea floor beyond the island "
+                         "radius sinks to this depth below height 0 at the "
+                         "map edge")
     ap.add_argument("--out", default="examples/Projects/outdoor/Terrain")
     ap.add_argument("--skip-checks", action="store_true",
                     help="skip the self-verification pass")

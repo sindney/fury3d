@@ -86,10 +86,11 @@ namespace fury
 
 							if (terrain->HasHeights())
 							{
-								ImGui::Text("%d x %d texels, %.0f x %.0f cm, height %.0f cm",
+								ImGui::Text("%d x %d texels, %.0f x %.0f cm, height %.0f..%.0f cm",
 									terrain->GetResolution(), terrain->GetResolution(),
 									terrain->GetWorldSizeX(), terrain->GetWorldSizeZ(),
-									terrain->GetHeightScale());
+									terrain->GetHeightBase(),
+									terrain->GetHeightBase() + terrain->GetHeightScale());
 							}
 
 							ImGui::Separator();

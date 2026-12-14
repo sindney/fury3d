@@ -9,9 +9,7 @@
 --      FURY_SUN_PITCH=<rad> FURY_SUN_YAW=<rad> override the sun rotation.
 --      FURY_FORCE_LOD=<k> forces LOD tier k: k=0 clears the chain (renders
 --      tier 0 at any distance); k>=1 crafts thresholds so PickLodForCoverage
---      always lands on tier k (2.0 up to and including tier k, 0.0 deeper --
---      under the corrected deep->shallow walk the pick lands one tier above
---      the shallowest matched threshold).
+--      always lands on tier k (2.0 up to and including tier k, 0.0 deeper).
 --      FURY_BB_BIAS=<0..1> overrides the billboard shading-normal up bias
 --      (u_billboard_up_bias) on the billboard material.
 --

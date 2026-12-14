@@ -138,12 +138,11 @@ whitecap. Crest foam fades 150-350 m (subpixel whitecaps only shimmer at
 range). One mild rotated gate (1.37x ripple) breaks the 8 m crest-to-crest
 regularity; a swell-scale gate was dropped (it painted 373 m blobs).
 Shore foam is depth-based and unaffected. Foam is lit: white * (ambient +
-sun wrap*0.9 + moon wrap*0.5) — foam shades with the sky and never glows
-at night.
+light wrap*0.9) — foam shades with the sky and never glows at night.
 
-Night: the ocean is lit by a cool moon (color ~0.85,0.92,1.05 * 0.12
-intensity, sky-driven) — wrapped diffuse + a capped glint path keep the
-surface from going pitch black. Verified at FURY_TOD=0.5.
+Night: once the sun is down, SkyAtmosphere drives the dominant directional
+light as the moon (color ~0.85,0.92,1.05 * moon intensity), so the water
+is lit through the same light path as by day.
 
 SSAO/SSR gating: water writes its true roughness to `gbuffer_normal.a`
 unconditionally; SSAO exempts low-roughness pixels
@@ -303,8 +302,9 @@ Re-runnable builders (never write their source):
   half dropped 1 m up. `./fury Player.lua Projects/ocean/ocean_infinite.bin`.
 - **ocean_lake.bin**: `TerrainLake` (gen_terrain_assets.py seed 12,
   `--flatten-radius 15000`: 2795 cm bed, banks 3200+) + finite ocean at 3095 cm.
-- **ocean_island.bin**: `TerrainIsland` (`--island 0.7 --height-scale 4000`:
-  18 m peak, 1 km map) + infinite ocean at 400 cm; foam rings the waterline;
+- **ocean_island.bin**: `TerrainIsland` (`--island 0.7 --height-scale 4000
+  --sea-floor-depth 6000`: 18 m peak, 1 km map, sea floor sinking to 60 m at
+  the map edge) + infinite ocean at 400 cm; foam rings the waterline;
   a crate floats in the shallows at (19500, ~420, 0).
 
 Tests: `tests/lua/ocean_waves_spec.lua` (loop/tile continuity, determinism,

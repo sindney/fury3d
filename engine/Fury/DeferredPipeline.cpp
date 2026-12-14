@@ -3141,6 +3141,11 @@ namespace
 		shader->BindInt("u_moon_enabled", packet.sky.params.moonEnabled && packet.sky.owner->GetMoonTexture() ? 1 : 0);
 		shader->BindInt("u_clouds_enabled", packet.sky.params.cloudsEnabled ? 1 : 0);
 
+		bool oceanHorizon = false;
+		for (const auto &po : packet.oceans)
+			if (!po.finite) { oceanHorizon = true; break; }
+		shader->BindInt("u_ocean_horizon", oceanHorizon ? 1 : 0);
+
 		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		shader->UnBind();
@@ -3252,12 +3257,10 @@ namespace
 			shader->BindFloat("u_ap_range", packet.sky.params.apRangeKm);
 			shader->BindFloat("u_bottom_radius", packet.sky.params.bottomRadiusKm);
 			shader->BindFloat("u_view_height", packet.sky.params.viewHeightKm);
-			// moonlight: the sun light dims to zero at night, but the water
-			// should keep a cool moon glint (diffuse + a capped spec path)
-			shader->BindFloat("u_moon_dir", packet.sky.params.moonDir.x,
-				packet.sky.params.moonDir.y, packet.sky.params.moonDir.z);
-			shader->BindFloat("u_moon_intensity", packet.sky.params.moonEnabled
-				? packet.sky.params.moonIntensity : 0.0f);
+			// sky-view LUT lookups are sun-relative; at night the dominant
+			// light is the moon
+			shader->BindFloat("u_sun_dir", packet.sky.params.sunDir.x,
+				packet.sky.params.sunDir.y, packet.sky.params.sunDir.z);
 		}
 		else
 		{
@@ -3266,8 +3269,7 @@ namespace
 			shader->BindTexture("u_skyview_lut", GetDummyTexture2D());
 			shader->BindFloat("u_bottom_radius", 6360.0f);
 			shader->BindFloat("u_view_height", 0.0f);
-			shader->BindFloat("u_moon_dir", 0.0f, -1.0f, 0.0f);
-			shader->BindFloat("u_moon_intensity", 0.0f);
+			shader->BindFloat("u_sun_dir", 0.0f, 1.0f, 0.0f);
 		}
 
 		Vector4 camPos = packet.camera.worldPos;
@@ -3356,7 +3358,10 @@ namespace
 			// 1 km): with more rings the detailed band reaches further, and
 			// a fixed start left a hard fog band against it.
 			float fogStart = std::max(100000.0f, po.fadeRanges.w);
-			float fogEnd = std::max(po.skirtRadiusCm, fogStart * 1.01f);
+			// a far plane inside the skirt clips the water early: finish the
+			// fog there so the clipped edge still meets the sky
+			float fogEnd = std::min(std::max(po.skirtRadiusCm, fogStart * 1.01f),
+				std::max(packet.camera.farClip, fogStart * 1.01f));
 			shader->BindFloat("u_fog_start", fogStart);
 			shader->BindFloat("u_fog_end", fogEnd);
 

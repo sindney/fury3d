@@ -10,7 +10,7 @@
 namespace fury
 {
 	// Heightmap asset: a 16-bit .r16 height field + JSON sidecar (resolution,
-	// world size in cm, height scale), registered in the scene's
+	// world size in cm, height scale, height base), registered in the scene's
 	// EntityManager and referenced by name from Terrain components. The scene
 	// file stores only the path + params; heights re-decode from the .r16 on
 	// load (never serialized inline). Pure CPU data - no GL needed.
@@ -50,6 +50,9 @@ namespace fury
 		float GetWorldSizeZ() const { return m_WorldSizeZ; }
 		float GetHeightScale() const { return m_HeightScale; }
 
+		// cm at raw value 0; height = base + raw / 65535 * scale
+		float GetHeightBase() const { return m_HeightBase; }
+
 		// heights in cm, row-major [z * N + x]
 		const std::vector<float> &GetHeights() const { return m_Heights; }
 
@@ -64,6 +67,8 @@ namespace fury
 		float m_WorldSizeZ = 0.0f;
 
 		float m_HeightScale = 0.0f;
+
+		float m_HeightBase = 0.0f;
 
 		std::vector<float> m_Heights;
 	};

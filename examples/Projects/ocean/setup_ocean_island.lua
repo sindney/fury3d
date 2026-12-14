@@ -5,8 +5,9 @@
 --   ./fury exec Projects/ocean/ocean_base.bin Projects/ocean/setup_ocean_island.lua
 --
 -- Result: Projects/ocean/ocean_island.bin - TerrainIsland heightmap
--- (tools/gen_terrain_assets.py --island 0.7 --height-scale 4000: 18 m peak,
--- beach falling to sea floor at the map edge) with a static heightfield
+-- (tools/gen_terrain_assets.py --island 0.7 --height-scale 4000
+-- --sea-floor-depth 6000: 18 m peak, beach falling to a sea floor that keeps
+-- dropping to 60 m at the map edge) with a static heightfield
 -- body, the base infinite ocean raised to 400 cm so the island shoreline
 -- cuts a foam ring, a PlayerSpawn marker on the island peak, and a buoyant
 -- cube on the beach shallows.
@@ -34,7 +35,7 @@ terrain:SetLayer(3, "snow",  "TerrainIsland/snow.png",  1000.0)
 root:AddChild(terrain_node)
 terrain_node:AddComponent(terrain)
 if not terrain:HasHeights() then
-    fail("TerrainIsland heightmap did not load (run gen_terrain_assets.py --island 0.7 --height-scale 4000 --world-size-x 102400 --world-size-z 102400 --out examples/Projects/ocean/TerrainIsland)")
+    fail("TerrainIsland heightmap did not load (run gen_terrain_assets.py --island 0.7 --height-scale 4000 --sea-floor-depth 6000 --world-size-x 102400 --world-size-z 102400 --out examples/Projects/ocean/TerrainIsland)")
 end
 
 local terrain_body = BodySetup.Create()

@@ -3,15 +3,17 @@
 ocean_island (change: add-kraut-vegetation, task 10.6).
 
 Reads the island's heightmap + splatmap (TerrainIsland/height.r16,
-splat.png -- both 513x513 over a 102400cm square, heightScale 4000) and
-writes examples/Projects/ocean/grass_points.lua: a flat {x,y,z,yaw,scale}
-tuple list consumed by Projects/ocean/populate_island_grass.lua.
+splat.png -- both 513x513 over a 102400cm square, heights decoded with the
+height.json sidecar) and writes examples/Projects/ocean/grass_points.lua: a
+flat {x,y,z,yaw,scale} tuple list consumed by
+Projects/ocean/populate_island_grass.lua.
 
 Accept rule: grass is the dominant splat channel (R of R=grass,G=rock,
 B=mud,A=snow), slope < ~31 deg, height > 30cm (above the waterline).
 Seeded and deterministic.
 """
 
+import json
 import math
 import os
 import random
@@ -26,18 +28,21 @@ OUT_LUA = os.path.join(REPO, "examples", "Projects", "ocean", "grass_points.lua"
 
 RES = 513
 WORLD = 102400.0      # cm
-HEIGHT_SCALE = 4000.0
 TARGET = 15000
 MAX_SLOPE = 0.6       # rise/run
 MIN_HEIGHT = 30.0     # cm above y=0 (water)
 
 
 def load_heights():
+    with open(os.path.join(TERRAIN_DIR, "height.json")) as f:
+        sidecar = json.load(f)
+    base = sidecar.get("heightBase", 0.0)
+    scale = sidecar["heightScale"]
     with open(os.path.join(TERRAIN_DIR, "height.r16"), "rb") as f:
         raw = f.read()
     assert len(raw) == RES * RES * 2, "unexpected heightmap size"
     vals = struct.unpack("<%dH" % (RES * RES), raw)
-    return [v * (HEIGHT_SCALE / 65535.0) for v in vals]
+    return [base + v * (scale / 65535.0) for v in vals]
 
 
 def main():

@@ -283,7 +283,8 @@ namespace fury
 		// plus the additional levels). GetLodMesh(0) returns this
 		// mesh; GetLodMesh(i) for i > 0 returns m_LodMeshes[i-1].
 		// GetLodThreshold(0) is always 1.0 (LOD 0 is the highest
-		// detail and is active whenever the model is on-screen).
+		// detail; it is active while the coverage stays above
+		// GetLodThreshold(1)).
 		unsigned int GetLodCount() const;
 		std::shared_ptr<Mesh> GetLodMesh(unsigned int i) const;
 		float GetLodThreshold(unsigned int i) const;

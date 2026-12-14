@@ -356,10 +356,17 @@ namespace fury
 		if (coverage < 0.0f)
 			return count - 1;
 
-		for (unsigned int i = 0; i < count; ++i)
+		// threshold(i) is the coverage below which tier i activates
+		// (Mesh.h contract); tier 0 owns coverage >= threshold(1). Walk
+		// deep->shallow: each tier whose threshold the coverage still
+		// meets promotes the pick one slot shallower.
+		unsigned int picked = count - 1;
+		for (unsigned int i = count - 1; i >= 1; --i)
+		{
 			if (coverage >= mesh.GetLodThreshold(i))
-				return i;
-		return count - 1;
+				picked = i - 1;
+		}
+		return picked;
 	}
 
 	float MeshRender::ComputeLodJitter(const Vector4 &worldPos)

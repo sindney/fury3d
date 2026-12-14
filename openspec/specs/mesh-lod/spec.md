@@ -43,11 +43,11 @@ LOD-aware mesh data model and runtime LOD selection. A `Mesh` may carry an inlin
 
 ### Requirement: The runtime SHALL pick the active LOD each frame from the camera's screen-coverage of the mesh's AABB
 
-`MeshRender` SHALL cache a desired LOD and an `m_ActiveLod` (per-instance), updated by `UpdateActiveLod(cameraNode)` on each visible instance. The desired LOD is the **first** `i` walking `i = 0..count-1` such that `coverage >= Mesh::GetLodThreshold(i)`; when no threshold is met, the desired LOD is the deepest LOD (`count - 1`). `coverage` is the fraction of the viewport occupied by the mesh's AABB projected through the active camera, and it SHALL be computed from the mesh's **world-space** AABB - the owning `SceneNode`'s world transform (translation, rotation, scale) SHALL be applied to the model-space AABB before projection, so a mesh that is not at the world origin or not at unit scale still yields correct coverage. When the bound mesh has no chain (`GetLodCount() <= 1`), the desired LOD is always `0` and the bound mesh is drawn after its base is resident.
+`MeshRender` SHALL cache a desired LOD and an `m_ActiveLod` (per-instance), updated by `UpdateActiveLod(cameraNode)` on each visible instance. `Mesh::GetLodThreshold(i)` (for `i > 0`) is the screen-coverage **below which** tier `i` activates: tier `0` owns `coverage >= threshold(1)`, tier `i` owns `threshold(i+1) <= coverage < threshold(i)`, and the deepest tier (`count - 1`) owns `coverage < threshold(count-1)`. The desired LOD is therefore the deepest tier index whose threshold the coverage still meets. `coverage` is the fraction of the viewport occupied by the mesh's AABB projected through the active camera, and it SHALL be computed from the mesh's **world-space** AABB - the owning `SceneNode`'s world transform (translation, rotation, scale) SHALL be applied to the model-space AABB before projection, so a mesh that is not at the world origin or not at unit scale still yields correct coverage. When the bound mesh has no chain (`GetLodCount() <= 1`), the desired LOD is always `0` and the bound mesh is drawn after its base is resident.
 
 With streaming disabled or the desired LOD resident, `m_ActiveLod` SHALL equal the desired LOD. With streaming enabled and the desired LOD unavailable, `m_ActiveLod` SHALL identify the best valid resident fallback selected by the streaming service. Fallback selection SHALL prefer the desired LOD, then the nearest resident coarser LOD, then the finest resident base-capable LOD. It SHALL NOT rewrite the desired LOD, thresholds, or residency request. `GetActiveLod()` SHALL continue to report the LOD actually drawn, while a separate const accessor SHALL report the desired LOD for streaming diagnostics.
 
-The previous comparison (`Mesh::GetLodThreshold(i) >= coverage`) was inverted: because `GetLodThreshold(0)` is fixed at `1.0` and `coverage` is clamped to `<= 1.0`, the first iteration was always true, pinning every mesh to LOD 0 regardless of camera distance. The corrected predicate is `coverage >= Mesh::GetLodThreshold(i)`.
+`GetLodThreshold(0)` is fixed at `1.0` and is not part of the selection walk: the walk starts at tier 1, so tier `0` is reachable whenever the coverage reaches `threshold(1)` - including thresholds above `1.0`, which an asset may author when the model is expected to fill more than the viewport before it drops to the next tier.
 
 #### Scenario: Active LOD follows screen-coverage
 
@@ -55,6 +55,12 @@ The previous comparison (`Mesh::GetLodThreshold(i) >= coverage`) was inverted: b
 - **AND** the camera's screen-coverage of the mesh is `0.6`
 - **THEN** the desired LOD is `1` (`0.6 < 1.0` so LOD 0 is skipped; `0.6 >= 0.5` so LOD 1 is picked)
 - **AND** `m_ActiveLod` is `1` when LOD 1 is resident
+
+#### Scenario: A threshold above one keeps tier 0 reachable
+
+- **WHEN** a `MeshRender` references a mesh with chain thresholds `{1.5, 0.75, 0.4, 0.12}`
+- **AND** the camera's screen-coverage of the mesh is `1.2`
+- **THEN** the desired LOD is `1` (`1.2 < 1.5` so LOD 0 is skipped; `1.2 >= 0.75` so LOD 1 is picked)
 
 #### Scenario: Active LOD is deepest when coverage is below the lowest threshold
 

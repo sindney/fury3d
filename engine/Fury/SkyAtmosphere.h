@@ -87,7 +87,7 @@ namespace fury
 
 		float moonAngularRadius = 0.0047f;
 
-		float moonIntensity = 0.12f;
+		float moonIntensity = 1.0f;
 
 		bool cloudsEnabled = false;
 
@@ -430,7 +430,7 @@ namespace fury
 
 		bool m_MoonEnabled = true;
 		float m_MoonAngularRadius = 0.0047f;
-		float m_MoonIntensity = 0.12f;
+		float m_MoonIntensity = 1.0f;
 		std::string m_MoonTexturePath = "Engine/Texture/Sky/moon.png";
 
 		bool m_CloudsEnabled = false;
