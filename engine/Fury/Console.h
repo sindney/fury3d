@@ -12,6 +12,7 @@ namespace fury
 	namespace Console
 	{
 		FURY_API ConsoleResult Execute(const std::string& line);
+		FURY_API std::vector<ConsoleDescriptor> Complete(const std::string& query, std::size_t maxResults = 8);
 		FURY_API void Submit(const std::string& line);
 		FURY_API std::vector<ConsoleResult> Drain();
 		FURY_API void AppendOutput(const std::string& text);

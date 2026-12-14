@@ -15,6 +15,8 @@
 
 #include "Fury/Gui.h"
 #include "Fury/Console.h"
+#include "Fury/ConsoleInput.h"
+#include "Fury/Editor/Editor.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Texture.h"
@@ -53,46 +55,7 @@ namespace fury
 		static bool s_ConsoleOpen = false;
 		static bool s_FocusConsole = false;
 		static bool s_SuppressGraveText = false;
-		static std::vector<std::string> s_ConsoleHistory;
-		static int s_ConsoleHistoryIndex = 0;
-
-		int ConsoleInputCallback(ImGuiInputTextCallbackData* data)
-		{
-			if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory)
-			{
-				if (s_ConsoleHistory.empty()) return 0;
-				if (data->EventKey == ImGuiKey_UpArrow)
-					s_ConsoleHistoryIndex = std::max(0, s_ConsoleHistoryIndex - 1);
-				else if (data->EventKey == ImGuiKey_DownArrow)
-					s_ConsoleHistoryIndex = std::min(static_cast<int>(s_ConsoleHistory.size()), s_ConsoleHistoryIndex + 1);
-				std::string value = s_ConsoleHistoryIndex == static_cast<int>(s_ConsoleHistory.size()) ? "" :
-					s_ConsoleHistory[s_ConsoleHistoryIndex];
-				data->DeleteChars(0, data->BufTextLen);
-				data->InsertChars(0, value.c_str());
-				return 0;
-			}
-			if (data->EventFlag != ImGuiInputTextFlags_CallbackCompletion) return 0;
-			std::string prefix(data->Buf, static_cast<size_t>(data->CursorPos));
-			if (prefix.find_first_of(" \t") != std::string::npos) return 0;
-			prefix = ConsoleManager::CanonicalName(prefix);
-			std::vector<std::string> candidates;
-			for (const ConsoleDescriptor& descriptor : ConsoleManager::Instance().Enumerate())
-				if (descriptor.name.compare(0, prefix.size(), prefix) == 0) candidates.push_back(descriptor.name);
-			std::sort(candidates.begin(), candidates.end());
-			candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
-			if (candidates.size() == 1)
-			{
-				data->DeleteChars(0, data->BufTextLen);
-				data->InsertChars(0, (candidates[0] + " ").c_str());
-			}
-			else if (candidates.size() > 1)
-			{
-				std::string output = "Candidates:";
-				for (const std::string& candidate : candidates) output += " " + candidate;
-				Console::AppendOutput(output);
-			}
-			return 0;
-		}
+		static ConsoleInputState s_ConsoleInput;
 
 		// Submits one frame of ImGui draw data with the active renderer.
 		static void SubmitDrawData(ImDrawData *drawData)
@@ -204,11 +167,20 @@ namespace fury
 			s_ConsoleOpen = false;
 			s_FocusConsole = false;
 			s_SuppressGraveText = false;
+			s_ConsoleInput = ConsoleInputState();
 		}
 
 		void HandleEvent(sf::Event &event)
 		{
 			if (ImGui::GetCurrentContext() == nullptr) return;
+			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			{
+				if (s_SuppressGraveText)
+				{
+					s_SuppressGraveText = false;
+					if (text->unicode == '`' || text->unicode == '~') return;
+				}
+			}
 			ImGui_ImplSFML3_ProcessEvent(event);
 		}
 
@@ -219,11 +191,18 @@ namespace fury
 			{
 				if (key->code == sf::Keyboard::Key::Grave)
 				{
+#if WITH_EDITOR
+					if (ImGui::GetActiveID() != 0) return false;
+					Editor::FocusConsoleInput();
+					s_SuppressGraveText = true;
+					return true;
+#else
 					if (!s_ConsoleOpen && ImGui::GetActiveID() != 0) return false;
 					s_ConsoleOpen = !s_ConsoleOpen;
 					s_FocusConsole = s_ConsoleOpen;
 					s_SuppressGraveText = true;
 					return true;
+#endif
 				}
 				if (s_ConsoleOpen && key->code == sf::Keyboard::Key::Escape)
 				{
@@ -234,10 +213,7 @@ namespace fury
 			if (const auto* text = event.getIf<sf::Event::TextEntered>())
 			{
 				if (s_SuppressGraveText && (text->unicode == '`' || text->unicode == '~'))
-				{
-					s_SuppressGraveText = false;
 					return true;
-				}
 			}
 			return s_ConsoleOpen && (event.is<sf::Event::KeyPressed>() || event.is<sf::Event::KeyReleased>() ||
 				event.is<sf::Event::TextEntered>());
@@ -250,6 +226,9 @@ namespace fury
 
 		void TickConsole()
 		{
+#if WITH_EDITOR
+			return;
+#else
 			if (!s_ConsoleOpen || ImGui::GetCurrentContext() == nullptr) return;
 			const ImGuiIO& io = ImGui::GetIO();
 			const float height = std::min(260.0f * m_GlobalScale, io.DisplaySize.y * 0.45f);
@@ -268,28 +247,15 @@ namespace fury
 			ImGui::EndChild();
 
 			static char input[512] = {};
-			bool reclaim_focus = false;
 			if (s_FocusConsole) ImGui::SetKeyboardFocusHere();
 			ImGui::PushItemWidth(-FLT_MIN);
-			if (ImGui::InputText("##DeveloperConsoleInput", input, sizeof(input),
-				ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion |
-				ImGuiInputTextFlags_CallbackHistory, ConsoleInputCallback))
-			{
-				if (input[0] != '\0')
-				{
-					std::string line = input;
-					Console::Submit(line);
-					s_ConsoleHistory.push_back(line);
-					if (s_ConsoleHistory.size() > 100) s_ConsoleHistory.erase(s_ConsoleHistory.begin());
-					s_ConsoleHistoryIndex = static_cast<int>(s_ConsoleHistory.size());
-					input[0] = '\0';
-				}
-				reclaim_focus = true;
-			}
+			std::string submitted;
+			if (ConsoleInputText("##DeveloperConsoleInput", input, sizeof(input), s_ConsoleInput, submitted))
+				Console::Submit(submitted);
 			ImGui::PopItemWidth();
-			if (reclaim_focus) ImGui::SetKeyboardFocusHere(-1);
 			s_FocusConsole = false;
 			ImGui::End();
+#endif
 		}
 
 		void NewFrame(float frameTime)

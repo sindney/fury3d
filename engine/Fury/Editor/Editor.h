@@ -102,6 +102,8 @@ namespace fury
 		// "ContentBrowser", "Settings". Unknown names are silently ignored.
 		void FURY_API SetWindowVisible(const char* name, bool visible);
 
+		void FURY_API FocusConsoleInput();
+
 		bool FURY_API GetWindowVisible(const char* name);
 
 		// ----- gizmo controls --------------------------------------------

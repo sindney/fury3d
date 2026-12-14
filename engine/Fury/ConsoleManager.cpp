@@ -19,6 +19,31 @@ namespace fury
 			std::string right = Lower(rhs);
 			return left == right ? lhs < rhs : left < right;
 		}
+
+		int CompletionScore(const std::string& query, const std::string& candidate)
+		{
+			if (candidate == query) return 0;
+			if (candidate.compare(0, query.size(), query) == 0)
+				return 100 + static_cast<int>(candidate.size() - query.size());
+			const std::size_t substring = candidate.find(query);
+			if (substring != std::string::npos)
+				return 1000 + static_cast<int>(substring * 4 + candidate.size() - query.size());
+
+			std::size_t cursor = 0;
+			std::size_t first = std::string::npos;
+			std::size_t previous = std::string::npos;
+			int gaps = 0;
+			for (char c : query)
+			{
+				const std::size_t position = candidate.find(c, cursor);
+				if (position == std::string::npos) return std::numeric_limits<int>::max();
+				if (first == std::string::npos) first = position;
+				else gaps += static_cast<int>(position - previous - 1);
+				previous = position;
+				cursor = position + 1;
+			}
+			return 10000 + static_cast<int>(first * 4 + gaps * 8 + candidate.size() - query.size());
+		}
 	}
 
 	ConsoleResult ConsoleResult::Unhandled(const std::string& message)
@@ -203,6 +228,28 @@ namespace fury
 			return CaseInsensitiveLess(left.name, right.name);
 		});
 		return snapshot;
+	}
+
+	std::vector<ConsoleDescriptor> ConsoleManager::Complete(const std::string& query, std::size_t maxResults) const
+	{
+		std::vector<ConsoleDescriptor> results;
+		if (query.empty() || maxResults == 0) return results;
+		const std::string canonicalQuery = CanonicalName(query);
+		std::vector<std::pair<int, ConsoleDescriptor>> matches;
+		for (const ConsoleDescriptor& descriptor : Enumerate())
+		{
+			const int score = CompletionScore(canonicalQuery, descriptor.name);
+			if (score != std::numeric_limits<int>::max()) matches.emplace_back(score, descriptor);
+		}
+		std::sort(matches.begin(), matches.end(), [](const auto& left, const auto& right)
+		{
+			if (left.first != right.first) return left.first < right.first;
+			return CaseInsensitiveLess(left.second.name, right.second.name);
+		});
+		const std::size_t count = std::min(maxResults, matches.size());
+		results.reserve(count);
+		for (std::size_t i = 0; i < count; ++i) results.push_back(std::move(matches[i].second));
+		return results;
 	}
 
 	ConsoleManager::Snapshot ConsoleManager::EnumerateEntries() const

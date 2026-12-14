@@ -102,6 +102,7 @@ extern bool g_ShowProfiler;
 extern bool g_ShowSceneInspector;
 extern bool g_ShowNodeProperties;
 extern bool g_ShowConsole;
+extern bool g_FocusConsoleInput;
 extern bool g_ShowContentBrowser;
 extern bool g_ShowViewport;
 extern bool g_ShowAnimation;
@@ -1322,6 +1323,11 @@ void SetWindowVisible(const char* name, bool visible) {
 		g_ShowContentBrowser = visible;
 	else if (std::strcmp(name, "Animation") == 0)
 		g_ShowAnimation = visible;
+}
+
+void FocusConsoleInput() {
+	g_ShowConsole = true;
+	g_FocusConsoleInput = true;
 }
 
 bool GetWindowVisible(const char* name) {

@@ -36,6 +36,12 @@ namespace fury
 			return ConsoleManager::Instance().Execute(line);
 		}
 
+		std::vector<ConsoleDescriptor> Complete(const std::string& query, std::size_t maxResults)
+		{
+			ConsoleFeatures::EnsureRegistered();
+			return ConsoleManager::Instance().Complete(query, maxResults);
+		}
+
 		void Submit(const std::string& line)
 		{
 			if (line.empty()) return;

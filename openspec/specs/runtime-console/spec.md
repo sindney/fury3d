@@ -2,7 +2,7 @@
 
 ## Purpose
 
-UE-inspired typed console variable and command registry shared by `fury` and `furye`: case-insensitive namespaced registration, get/set/help/command execution semantics, deterministic grouped listing, the `~` bottom overlay and headless `Console.Execute` dispatch, frame-safe-point application, live rendering/streaming/adaptive-probe-GI controls, and deterministic checked-in console documentation.
+UE-inspired typed console variable and command registry shared by `fury` and `furye`: case-insensitive namespaced registration, get/set/help/command execution semantics, deterministic grouped listing, the `~` game overlay and editor Console focus routing, shared fuzzy completion, headless `Console.Execute` dispatch, frame-safe-point application, live rendering/streaming/adaptive-probe-GI controls, and deterministic checked-in console documentation.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ Duplicate registration SHALL be rejected. Typed parsing SHALL reject malformed a
 
 The dispatcher SHALL implement `name` as get, `name value` as set-and-echo, `name ?` and `help name` as help, and `command args...` as action execution. Help output SHALL include name, kind, group, type where applicable, default, current value where available, compact description, and flags.
 
-The supported set-source priorities SHALL be constructor, environment, command line, code, and console, in ascending order. Lower-priority writes SHALL be rejected, and a programmatic set-with-current-priority operation SHALL preserve the current source. Unknown native input SHALL return `Unhandled`. The existing editor Console SHALL attempt native dispatch before falling back to its Lua command handler; the shared `~` overlay SHALL NOT evaluate fallback Lua.
+The supported set-source priorities SHALL be constructor, environment, command line, code, and console, in ascending order. Lower-priority writes SHALL be rejected, and a programmatic set-with-current-priority operation SHALL preserve the current source. Unknown native input SHALL return `Unhandled`. The existing editor Console SHALL attempt native dispatch before falling back to its Lua command handler; the game `~` overlay SHALL NOT evaluate fallback Lua.
 
 #### Scenario: Get and set round trip
 
@@ -52,7 +52,7 @@ The supported set-source priorities SHALL be constructor, environment, command l
 
 - **WHEN** the native dispatcher returns `Unhandled` for text entered in the existing editor Console
 - **THEN** the registered Lua command handler receives the text
-- **AND** the same text entered in the `~` overlay reports an unknown command without evaluating Lua
+- **AND** the same text entered in the game `~` overlay reports an unknown command without evaluating Lua
 
 ### Requirement: Commands and variables SHALL be listable in deterministic sorted groups
 
@@ -70,11 +70,13 @@ A built-in `console.list [filter] [group]` command SHALL list matching variables
 - **THEN** only matching shadow-group entries are shown
 - **AND** each entry includes its compact description
 
-### Requirement: Both executables SHALL provide a focused bottom console overlay by default
+### Requirement: Both executables SHALL provide focused console input with fuzzy completion
 
-With GUI support enabled, `fury` and `furye` SHALL open the developer console when grave-accent (`~`/backtick) is pressed. Opening SHALL display a focused single-line input at the bottom of the screen with a compact recent-output region above it. Enter SHALL submit and clear the input, Escape SHALL close the overlay, Up/Down SHALL navigate session history, and Tab SHALL complete a unique command name or list candidates. Closing SHALL restore normal game/editor keyboard routing. Existing text fields SHALL retain priority while the overlay is closed.
+With GUI support enabled, grave-accent (`~`/backtick) SHALL open the developer console overlay in `fury` and focus the existing Console window input in `furye` without opening a second overlay. The game overlay SHALL display a single-line input at the bottom of the screen with a compact recent-output region above it. Escape SHALL close the game overlay, and closing SHALL restore normal gameplay keyboard routing. Existing text fields SHALL retain priority while the overlay is closed.
 
-The overlay SHALL be independent of `WITH_EDITOR`. Headless runs SHALL expose the same dispatcher through `Console.Execute` in Lua without requiring the overlay.
+Both input locations SHALL maintain session history and display ranked fuzzy command suggestions while a command name is typed. Exact, prefix, substring, and subsequence matches SHALL be ranked in that order. Up/Down SHALL navigate visible suggestions and otherwise navigate history. Enter or Tab SHALL accept the highlighted suggestion, mouse selection SHALL accept a clicked suggestion, and Enter SHALL submit a completed command line. Accepting a suggestion SHALL preserve input focus.
+
+Headless runs SHALL expose the same dispatcher through `Console.Execute` in Lua without requiring the overlay.
 
 #### Scenario: Runtime console opens without editor
 
@@ -82,11 +84,23 @@ The overlay SHALL be independent of `WITH_EDITOR`. Headless runs SHALL expose th
 - **THEN** the bottom input appears and receives keyboard focus
 - **AND** entering `r.csm 0` executes on the next game-thread safe point
 
+#### Scenario: Editor console focuses existing log input
+
+- **WHEN** the user presses grave-accent in `furye`
+- **THEN** the existing Console window is visible and its command input receives keyboard focus
+- **AND** no developer console overlay is created
+
+#### Scenario: Fuzzy suggestion accepts keyboard and mouse selection
+
+- **WHEN** the user types a subsequence matching a registered command in either console input
+- **THEN** ranked matching commands are displayed
+- **AND** arrow+Enter or a mouse click inserts the selected command and preserves input focus
+
 #### Scenario: Console closes without stealing gameplay input
 
 - **WHEN** the user presses Escape
 - **THEN** the overlay closes
-- **AND** subsequent keyboard input returns to the game or editor
+- **AND** subsequent keyboard input returns to the game
 
 #### Scenario: Headless command execution
 

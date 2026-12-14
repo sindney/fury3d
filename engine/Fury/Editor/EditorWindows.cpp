@@ -13,6 +13,7 @@
 #include "Fury/ClusterRenderer.h"
 #include "Fury/Console.h"
 #include "Fury/ConsoleFeatures.h"
+#include "Fury/ConsoleInput.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/EditorRenderJobs.h"
@@ -112,6 +113,7 @@ extern float g_SnapScale;
 // applied to the pipeline switch per frame from the viewport
 // toolbar so pipeline recreation (scene reload) keeps the choice.
 bool g_ShowGrid = true;
+bool g_FocusConsoleInput = false;
 int g_SelectedShadowLightIndex = 0;
 
 // Tracy profiler toggle (persisted via the FuryEditor settings handler,
@@ -1796,6 +1798,7 @@ ImVec4 ColorForLevel(LogLevel l) {
 
 void RenderConsoleWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 320), ImGuiCond_FirstUseEver);
+	if (g_FocusConsoleInput) ImGui::SetNextWindowFocus();
 	if (!ImGui::Begin("Console", open)) {
 		ImGui::End();
 		return;
@@ -1839,30 +1842,27 @@ void RenderConsoleWindow(bool* open) {
 	ImGui::EndChild();
 
 	static char buf[512] = {};
+	static ConsoleInputState inputState;
 	ImGui::PushItemWidth(-FLT_MIN);
-	bool reclaim_focus = false;
-	if (ImGui::InputText("##cmd", buf, sizeof(buf),
-						 ImGuiInputTextFlags_EnterReturnsTrue)) {
-		if (buf[0] != '\0') {
-			std::string line = buf;
-			GlobalLogBuffer().Push(LogLevel::Info, std::string("> ") + line);
-			ConsoleResult nativeResult = Console::Execute(line);
-			if (nativeResult.status != ConsoleStatus::Unhandled) {
-				if (!nativeResult.text.empty())
-					GlobalLogBuffer().Push(nativeResult.status == ConsoleStatus::Error ? LogLevel::Error : LogLevel::Info,
-						nativeResult.text);
-			} else if (g_CommandHandler) {
-				try {
-					g_CommandHandler(line);
-				} catch (...) {}
-			}
+	if (g_FocusConsoleInput) {
+		ImGui::SetKeyboardFocusHere();
+		g_FocusConsoleInput = false;
+	}
+	std::string submitted;
+	if (ConsoleInputText("##cmd", buf, sizeof(buf), inputState, submitted)) {
+		GlobalLogBuffer().Push(LogLevel::Info, std::string("> ") + submitted);
+		ConsoleResult nativeResult = Console::Execute(submitted);
+		if (nativeResult.status != ConsoleStatus::Unhandled) {
+			if (!nativeResult.text.empty())
+				GlobalLogBuffer().Push(nativeResult.status == ConsoleStatus::Error ? LogLevel::Error : LogLevel::Info,
+					nativeResult.text);
+		} else if (g_CommandHandler) {
+			try {
+				g_CommandHandler(submitted);
+			} catch (...) {}
 		}
-		buf[0] = '\0';
-		reclaim_focus = true;
 	}
 	ImGui::PopItemWidth();
-	ImGui::SetItemDefaultFocus();
-	if (reclaim_focus) ImGui::SetKeyboardFocusHere(-1);
 
 	ImGui::End();
 }

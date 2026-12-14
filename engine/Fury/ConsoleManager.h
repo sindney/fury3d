@@ -143,6 +143,7 @@ namespace fury
 		void Unregister(const std::string& name, const ConsoleEntry* entry);
 		std::shared_ptr<ConsoleEntry> Find(const std::string& name) const;
 		std::vector<ConsoleDescriptor> Enumerate() const;
+		std::vector<ConsoleDescriptor> Complete(const std::string& query, std::size_t maxResults = 8) const;
 
 		ConsoleResult Execute(const std::string& line, ConsoleSetBy source = ConsoleSetBy::Console);
 		ConsoleResult Set(const std::string& name, const std::string& value,

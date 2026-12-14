@@ -176,7 +176,7 @@ If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the I
 | **Content Browser** | In-scene tiles (Mesh, Material, Texture, AnimationClip), type filter, fuzzy search, F2 / right-click rename, double-click opens the asset editor. |
 | **Settings**        | RenderSettings (HDR toggle, CSM, postprocess chain per-effect enabled + Edit dialog for uniform overrides), Camera controls, import flags (auto-scale, normal gen, mesh weld). |
 | **Profiler**        | Perf, Streaming, and GBuffer tabs: FPS plot, copyable metric/asset tables, pool-utilization bars, streaming diagnostics, and GBuffer/per-light shadow previews. CSM remains in Settings. |
-| **Developer Console** | Grave-accent bottom overlay in `fury`/`furye` with typed native rendering/streaming/GI commands and `gpucapture`; generated reference in `docs/CONSOLE_API.md`. |
+| **Developer Console** | Grave-accent opens the bottom overlay in `fury` and focuses the existing Console input in `furye`; typed native rendering/streaming/GI commands and `gpucapture`, with fuzzy completion and history. Generated reference in `docs/CONSOLE_API.md`. |
 | **Console**         | `FURY_INFO`/`WARN`/`ERROR` log buffer + native command dispatch with Lua fallback for unknown input. |
 
 ## CLI

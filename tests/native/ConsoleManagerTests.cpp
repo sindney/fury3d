@@ -181,6 +181,35 @@ namespace
 		CHECK(Contains(filtered, "CSM help"));
 		CHECK(manager.Execute("console.list a b c").status == ConsoleStatus::Error);
 	}
+
+	void TestFuzzyCompletion()
+	{
+		ConsoleManager manager;
+		ConsoleVariable<bool> csm("r.csm", true, "CSM", "shadow", ConsoleFlags::Runtime, &manager);
+		ConsoleVariable<int> split("r.csm.split", 4, "Split count", "shadow", ConsoleFlags::Runtime, &manager);
+		ConsoleVariable<float> blend("r.csm.splitBlend", 0.5f, "Split blend", "shadow", ConsoleFlags::Runtime, &manager);
+		ConsoleCommand capture("gpucapture", "", "Capture", "gpu", [](const std::vector<std::string>&) {
+			return ConsoleResult::Success();
+		}, ConsoleFlags::Runtime, &manager);
+		ConsoleCommand captureStatus("gpucapture.status", "", "Capture status", "gpu", [](const std::vector<std::string>&) {
+			return ConsoleResult::Success();
+		}, ConsoleFlags::Runtime, &manager);
+
+		auto matches = manager.Complete("CSM");
+		CHECK(matches.size() == 3);
+		CHECK(matches[0].name == "r.csm");
+		CHECK(matches[1].name == "r.csm.split");
+		CHECK(matches[2].name == "r.csm.splitblend");
+		matches = manager.Complete("csb");
+		CHECK(matches.size() == 1);
+		CHECK(matches[0].name == "r.csm.splitblend");
+		matches = manager.Complete("gpu", 1);
+		CHECK(matches.size() == 1);
+		CHECK(matches[0].name == "gpucapture");
+		CHECK(manager.Complete("does-not-match").empty());
+		CHECK(manager.Complete("").empty());
+		CHECK(manager.Complete("csm", 0).empty());
+	}
 }
 
 int main()
@@ -190,6 +219,7 @@ int main()
 	TestPrioritiesAndFlags();
 	TestAccessorsAndCommands();
 	TestDeterministicList();
+	TestFuzzyCompletion();
 	if (failures != 0)
 	{
 		std::cerr << failures << " console checks failed" << std::endl;

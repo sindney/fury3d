@@ -185,7 +185,7 @@ before the engine exits). True offscreen rendering is out of scope for v1.
 
 ## Console and GPU capture
 
-Both `fury` and `furye` open a native developer console with grave-accent (`~`/backtick). Enter executes a command, Escape closes it, Up/Down navigate history, and Tab completes a unique name or lists candidates. The existing editor Console tries native dispatch first and falls back to Lua for unknown input; the bottom overlay is native-only. See `docs/CONSOLE_API.md` for generated command metadata and `docs/GFXRECON.md` for `gpucapture` workflows.
+Grave-accent (`~`/backtick) opens the native developer console overlay in `fury` and focuses the existing Console window input in `furye`. Both inputs provide session history and ranked fuzzy command suggestions. Up/Down navigates visible suggestions, or history when no suggestions are shown; Enter or Tab accepts the highlighted suggestion, and suggestions can also be clicked. Enter submits a completed command line. Escape closes the game overlay. The editor Console tries native dispatch first and falls back to Lua for unknown input; the game overlay is native-only. See `docs/CONSOLE_API.md` for generated command metadata and `docs/GFXRECON.md` for `gpucapture` workflows.
 
 ```text
 console.list [filter] [group]

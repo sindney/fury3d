@@ -536,6 +536,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Component.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Console.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleFeatures.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConsoleInput.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp
 	${PROJECT_SOURCE_DIR}/Fury/CookPipeline.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Engine.cpp

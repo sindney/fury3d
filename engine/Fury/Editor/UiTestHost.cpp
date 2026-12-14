@@ -46,6 +46,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -1394,6 +1395,90 @@ namespace fury
 				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
 			}
 
+			void TestConsoleAutocomplete(ImGuiTestContext *ctx)
+			{
+				Editor::SetWindowVisible("Console", false);
+				ctx->WindowFocus("//Viewport");
+				ctx->Yield(2);
+				sf::Event grave(sf::Event::KeyPressed{sf::Keyboard::Key::Grave});
+				IM_CHECK(Gui::HandleConsoleEvent(grave));
+				ctx->Yield(2);
+				IM_CHECK(Editor::GetWindowVisible("Console"));
+				ctx->SetRef("Console");
+				IM_CHECK(ImGui::GetActiveID() == ctx->GetID("##cmd"));
+
+				// ItemReadAsString presses Enter and would submit the command being checked.
+				auto inputValue = [&]() {
+					const ImGuiInputTextState* inputState = ImGui::GetInputTextState(ctx->GetID("##cmd"));
+					return inputState && inputState->TextA.Data ? std::string(inputState->TextA.Data) : std::string();
+				};
+				sf::Event graveText(sf::Event::TextEntered{U'`'});
+				IM_CHECK(Gui::HandleConsoleEvent(graveText));
+				Gui::HandleEvent(graveText);
+				ctx->Yield(1);
+				IM_CHECK(inputValue().empty());
+
+				auto settings = Scene::Active ? Scene::Active->GetRenderSettings() : nullptr;
+				IM_CHECK(settings != nullptr);
+				const float originalBlend = settings->GetCsmSplitBlend();
+				ctx->ItemInput("##cmd");
+				ctx->KeyCharsReplace("r.csm.sp");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("//Console Suggestions/r.csm.split"));
+				IM_CHECK(ctx->ItemExists("//Console Suggestions/r.csm.splitblend"));
+				ctx->KeyPress(ImGuiKey_DownArrow);
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(1);
+				IM_CHECK(inputValue() == "r.csm.splitblend ");
+				IM_CHECK(ImGui::GetActiveID() == ctx->GetID("##cmd"));
+				ctx->KeyChars("0.65");
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(2);
+				IM_CHECK(std::abs(settings->GetCsmSplitBlend() - 0.65f) < 0.0001f);
+
+				ctx->KeyPress(ImGuiKey_UpArrow);
+				ctx->Yield(1);
+				IM_CHECK(inputValue() == "r.csm.splitblend 0.65");
+				ctx->KeyPress(ImGuiKey_DownArrow);
+				ctx->Yield(1);
+				IM_CHECK(inputValue().empty());
+
+				ctx->KeyCharsReplace("csb");
+				ctx->Yield(2);
+				ctx->ItemClick("//Console Suggestions/r.csm.splitblend");
+				ctx->Yield(2);
+				ctx->SetRef("Console");
+				IM_CHECK(inputValue() == "r.csm.splitblend ");
+				IM_CHECK(ImGui::GetActiveID() == ctx->GetID("##cmd"));
+
+				ctx->ItemInput("##cmd");
+				ctx->KeyCharsReplace("r.csm");
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(1);
+				IM_CHECK(inputValue().empty());
+				ctx->KeyPress(ImGuiKey_UpArrow);
+				ctx->Yield(1);
+				IM_CHECK(inputValue() == "r.csm");
+
+				ctx->ItemInput("##cmd");
+				ctx->KeyCharsReplace("r.csm.sp");
+				ctx->Yield(2);
+				ctx->WindowFocus("//Viewport");
+				ctx->Yield(2);
+				Editor::FocusConsoleInput();
+				ctx->Yield(2);
+				ImGuiWindow* suggestions = ImGui::FindWindowByName("Console Suggestions");
+				IM_CHECK(suggestions != nullptr);
+				IM_CHECK(ImGui::GetCurrentContext()->Windows.back() == suggestions);
+				ImGui::BringWindowToDisplayBack(suggestions);
+				ctx->Yield(1);
+				IM_CHECK(ImGui::GetCurrentContext()->Windows.back() == suggestions);
+
+				char restore[128];
+				std::snprintf(restore, sizeof(restore), "r.csm.splitBlend %.9g", originalBlend);
+				Console::Execute(restore);
+			}
+
 			// Confirmation handling through the real Yes/No modal: the console
 			// queues a confirm dialog from Lua and the test answers it.
 			void TestConfirmDialog(ImGuiTestContext *ctx)
@@ -1537,6 +1622,8 @@ namespace fury
 			test->TestFunc = TestAdaptiveProbeVolume;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "adaptive_probe_resize");
 			test->TestFunc = TestAdaptiveProbeResize;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "console_autocomplete");
+			test->TestFunc = TestConsoleAutocomplete;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "confirm_dialog");
 			test->TestFunc = TestConfirmDialog;
 			// Intentional failure; only queued via --ui-test-group=perf.
