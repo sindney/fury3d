@@ -247,6 +247,30 @@ scene and `Player.lua` with Metal and Vulkan shaders, and checks frame-30
 cluster statistics, cooked shader hits, and screenshots. Existing output
 directories are preserved unless `PACKAGED_TEST_REPLACE=1` is set.
 
+## Console and gfxrecon verification
+
+Build and run the native registry/protocol tests with:
+
+```bash
+cmake --build build --target console_manager_tests gpu_capture_client_tests
+ctest --test-dir build -R '^(console_manager|gpu_capture_client)$' --output-on-failure
+python3 -I tests/tools/test_gfxrecon_session.py
+```
+
+The headless manifest includes `console_smoke`, `console_render_smoke`, and `console_streaming_smoke`. `tests/lua/console_live_render.lua` checks CSM, postprocess, and debug changes in both thread modes:
+
+```bash
+cd examples
+./fury ../tests/lua/console_live_render.lua --render-thread=0
+./fury ../tests/lua/console_live_render.lua --render-thread=1
+```
+
+Editor automation includes `capture_session` for conditional Capture placement, duplicate prevention, completion/failure dialogs, and Play independence, plus `profiler_tabs` for tab order, table copies, all-asset virtualization, and GBuffer/shadow selection. These use fake sessions/controllers and do not execute gfxrecon. Ordinary-launch checks assert that no controller or Capture UI appears without `FURY_GPU_CAPTURE_SESSION`.
+
+For real acceptance, start `fury` and `furye` through `tools/gfxrecon_session.py` as shown in `docs/GFXRECON.md`. The macOS OpenGL smoke requires two captures, app survival after stop, frame replay, selected-draw replay, and direct GUI open. Native Windows OpenGL and Vulkan acceptance repeats those checks on Windows. Keep JSON and PNG evidence with each run; do not treat macOS results as Windows validation. Capture is off by default and OpenGL history is capped at 4 GiB.
+
+The legacy `gpu_graph_capture` UI test and `gpu_dump_min` viewer fixture were removed with the editor-only `--gpu-profiler` surface. Cluster lanes continue to consume `--gpu-dump` diagnostics directly.
+
 ## Retained standalone harnesses
 
 These cover manual visual inspection or performance and are not functional

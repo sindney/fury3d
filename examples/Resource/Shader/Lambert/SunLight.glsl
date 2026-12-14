@@ -58,6 +58,7 @@ uniform sampler2DArray shadow_buffer;
 
 const float bias = 0.002;
 uniform vec4 shadow_far;
+uniform int u_csm_count;
 
 #endif
 
@@ -172,7 +173,7 @@ void main()
 	
 	vec4 pos = projection_matrix * vec4(vs_surface_pos, 1.0);
 
-	int index = 3;
+	int index = u_csm_count - 1;
 	if (pos.z < shadow_far.x)
 		index = 0;
 	else if(pos.z < shadow_far.y)

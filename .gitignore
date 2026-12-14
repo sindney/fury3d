@@ -53,6 +53,11 @@ compile_commands.json
 /examples/KrautPreview
 /examples/tracy-profiler
 /examples/tracy-capture
+/examples/gfxrecon-cli
+/examples/gfxrecon-cli.exe
+/examples/gfxrecon-gui.app
+/examples/gfxrecon-gui.exe
+/examples/gfxrecon-gui/
 /examples/FBX2glTF-darwin-x64
 /examples/FBX2glTF-windows-x64.exe
 /examples/FBX2glTF-linux-x64
@@ -77,6 +82,7 @@ compile_commands.json
 # The platform payload dirs are ignored; this README stays tracked.
 /engine/ThirdParty/slang/*/
 /engine/ThirdParty/MoltenVK/*/
+/engine/ThirdParty/gfxrecon-gui/*/
 /examples/libMoltenVK.dylib
 /examples/MoltenVK_icd.json
 

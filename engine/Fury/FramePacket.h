@@ -459,6 +459,8 @@ namespace fury
 
 		std::array<float, 4> csmSplits = { 0.0f, 0.0f, 0.0f, 0.0f };
 
+		int csmSplitCount = 4;
+
 		int csmMapSize = 1024;
 
 		float engineTime = 0.0f;   // WIND u_time

@@ -18,6 +18,7 @@
 #include "Fury/Engine.h"
 #include "Fury/Macros.h"
 #include "Fury/Camera.h"
+#include "Fury/Console.h"
 #include "Fury/GLLoader.h"
 #include "Fury/GameUI.h"
 #include "Fury/GpuDump.h"
@@ -362,6 +363,16 @@ namespace fury
 	void Engine::HandleEvent(sf::Event &event, sf::Window &window)
 	{
 		auto &inputMgr = InputUtil::Instance();
+
+#ifdef _FURY_GUI_IMP_
+		const bool consoleWasOpen = Gui::ConsoleOpen();
+		if (Gui::HandleConsoleEvent(event))
+		{
+			if (consoleWasOpen != Gui::ConsoleOpen()) inputMgr->ResetTransientInputState();
+			Gui::HandleEvent(event);
+			return;
+		}
+#endif
 
 		if (event.is<sf::Event::Closed>())
 		{
@@ -917,6 +928,7 @@ namespace fury
 		}
 		{
 			FURY_ZONE_NAMED("Lua+Render");
+			Console::Drain();
 			if (cb.OnUpdate) cb.OnUpdate(dt);
 		}
 		{
@@ -935,6 +947,9 @@ namespace fury
 			FURY_ZONE_NAMED("Editor::TickPostRender");
 			Editor::TickPostRender();
 		}
+#ifdef _FURY_GUI_IMP_
+		Gui::TickConsole();
+#endif
 
 #if defined(FURY_UI_TEST_HOST)
 		// Game-thread pump: after editor/Lua UI submission, before the

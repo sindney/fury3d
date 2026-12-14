@@ -116,6 +116,17 @@ local function on_init()
         fail("instanced read/upload failure")
     end
 
+    local console_status, console_text = Console.Execute("r.streaming 0")
+    if console_status ~= "success" then fail("streaming disable: " .. tostring(console_text)) end
+    if Streaming.GetConfig().enabled or mesh:IsStreamed() or not mesh:IsStreamPinned() then fail("live streaming disable") end
+    console_status, console_text = Console.Execute("r.streaming 1")
+    if console_status ~= "success" then fail("streaming re-enable: " .. tostring(console_text)) end
+    if not Streaming.GetConfig().enabled or not mesh:IsStreamed() then fail("live streaming re-enable") end
+    Streaming.Flush(true)
+    if Streaming.GetCounters().failures ~= 0 or Streaming.GetCounters().upload_failures ~= 0 then
+        fail("re-enabled instanced read/upload failure")
+    end
+
     local old_generation = Streaming.GetMeshResidency(mesh).generation
     local stale_before = Streaming.GetCounters().stale_results
     local cancellations_before = Streaming.GetCounters().cancellations

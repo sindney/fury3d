@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "ImGui/backends/imgui_impl_sfml3.h"
 
 #include "Fury/Gui.h"
+#include "Fury/Console.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Texture.h"
@@ -47,6 +49,50 @@ namespace fury
 		// Optional Lua-supplied callback invoked inside the main menu bar.
 		// Cleared by the launcher before sol::state destruction.
 		static std::function<void()> m_MenuBarCallback;
+
+		static bool s_ConsoleOpen = false;
+		static bool s_FocusConsole = false;
+		static bool s_SuppressGraveText = false;
+		static std::vector<std::string> s_ConsoleHistory;
+		static int s_ConsoleHistoryIndex = 0;
+
+		int ConsoleInputCallback(ImGuiInputTextCallbackData* data)
+		{
+			if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory)
+			{
+				if (s_ConsoleHistory.empty()) return 0;
+				if (data->EventKey == ImGuiKey_UpArrow)
+					s_ConsoleHistoryIndex = std::max(0, s_ConsoleHistoryIndex - 1);
+				else if (data->EventKey == ImGuiKey_DownArrow)
+					s_ConsoleHistoryIndex = std::min(static_cast<int>(s_ConsoleHistory.size()), s_ConsoleHistoryIndex + 1);
+				std::string value = s_ConsoleHistoryIndex == static_cast<int>(s_ConsoleHistory.size()) ? "" :
+					s_ConsoleHistory[s_ConsoleHistoryIndex];
+				data->DeleteChars(0, data->BufTextLen);
+				data->InsertChars(0, value.c_str());
+				return 0;
+			}
+			if (data->EventFlag != ImGuiInputTextFlags_CallbackCompletion) return 0;
+			std::string prefix(data->Buf, static_cast<size_t>(data->CursorPos));
+			if (prefix.find_first_of(" \t") != std::string::npos) return 0;
+			prefix = ConsoleManager::CanonicalName(prefix);
+			std::vector<std::string> candidates;
+			for (const ConsoleDescriptor& descriptor : ConsoleManager::Instance().Enumerate())
+				if (descriptor.name.compare(0, prefix.size(), prefix) == 0) candidates.push_back(descriptor.name);
+			std::sort(candidates.begin(), candidates.end());
+			candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+			if (candidates.size() == 1)
+			{
+				data->DeleteChars(0, data->BufTextLen);
+				data->InsertChars(0, (candidates[0] + " ").c_str());
+			}
+			else if (candidates.size() > 1)
+			{
+				std::string output = "Candidates:";
+				for (const std::string& candidate : candidates) output += " " + candidate;
+				Console::AppendOutput(output);
+			}
+			return 0;
+		}
 
 		// Submits one frame of ImGui draw data with the active renderer.
 		static void SubmitDrawData(ImDrawData *drawData)
@@ -155,12 +201,95 @@ namespace fury
 			ImGui_ImplSFML3_Shutdown();
 			ImGui::DestroyContext();
 			m_Window = nullptr;
+			s_ConsoleOpen = false;
+			s_FocusConsole = false;
+			s_SuppressGraveText = false;
 		}
 
 		void HandleEvent(sf::Event &event)
 		{
 			if (ImGui::GetCurrentContext() == nullptr) return;
 			ImGui_ImplSFML3_ProcessEvent(event);
+		}
+
+		bool HandleConsoleEvent(const sf::Event &event)
+		{
+			if (ImGui::GetCurrentContext() == nullptr) return false;
+			if (const auto* key = event.getIf<sf::Event::KeyPressed>())
+			{
+				if (key->code == sf::Keyboard::Key::Grave)
+				{
+					if (!s_ConsoleOpen && ImGui::GetActiveID() != 0) return false;
+					s_ConsoleOpen = !s_ConsoleOpen;
+					s_FocusConsole = s_ConsoleOpen;
+					s_SuppressGraveText = true;
+					return true;
+				}
+				if (s_ConsoleOpen && key->code == sf::Keyboard::Key::Escape)
+				{
+					s_ConsoleOpen = false;
+					return true;
+				}
+			}
+			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			{
+				if (s_SuppressGraveText && (text->unicode == '`' || text->unicode == '~'))
+				{
+					s_SuppressGraveText = false;
+					return true;
+				}
+			}
+			return s_ConsoleOpen && (event.is<sf::Event::KeyPressed>() || event.is<sf::Event::KeyReleased>() ||
+				event.is<sf::Event::TextEntered>());
+		}
+
+		bool ConsoleOpen()
+		{
+			return s_ConsoleOpen;
+		}
+
+		void TickConsole()
+		{
+			if (!s_ConsoleOpen || ImGui::GetCurrentContext() == nullptr) return;
+			const ImGuiIO& io = ImGui::GetIO();
+			const float height = std::min(260.0f * m_GlobalScale, io.DisplaySize.y * 0.45f);
+			ImGui::SetNextWindowPos(ImVec2(0.0f, io.DisplaySize.y - height));
+			ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, height));
+			if (s_FocusConsole) ImGui::SetNextWindowFocus();
+			ImGui::Begin("Developer Console", nullptr,
+				ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+				ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+			const float input_height = ImGui::GetFrameHeightWithSpacing();
+			ImGui::BeginChild("##ConsoleOutput", ImVec2(0.0f, -input_height), false,
+				ImGuiWindowFlags_HorizontalScrollbar);
+			for (const std::string& entry : Console::RecentOutput())
+				ImGui::TextUnformatted(entry.c_str());
+			if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f) ImGui::SetScrollHereY(1.0f);
+			ImGui::EndChild();
+
+			static char input[512] = {};
+			bool reclaim_focus = false;
+			if (s_FocusConsole) ImGui::SetKeyboardFocusHere();
+			ImGui::PushItemWidth(-FLT_MIN);
+			if (ImGui::InputText("##DeveloperConsoleInput", input, sizeof(input),
+				ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion |
+				ImGuiInputTextFlags_CallbackHistory, ConsoleInputCallback))
+			{
+				if (input[0] != '\0')
+				{
+					std::string line = input;
+					Console::Submit(line);
+					s_ConsoleHistory.push_back(line);
+					if (s_ConsoleHistory.size() > 100) s_ConsoleHistory.erase(s_ConsoleHistory.begin());
+					s_ConsoleHistoryIndex = static_cast<int>(s_ConsoleHistory.size());
+					input[0] = '\0';
+				}
+				reclaim_focus = true;
+			}
+			ImGui::PopItemWidth();
+			if (reclaim_focus) ImGui::SetKeyboardFocusHere(-1);
+			s_FocusConsole = false;
+			ImGui::End();
 		}
 
 		void NewFrame(float frameTime)
@@ -183,6 +312,7 @@ namespace fury
 
 		bool WantCaptureKeyboard()
 		{
+			if (s_ConsoleOpen) return true;
 			if (ImGui::GetCurrentContext() == nullptr) return false;
 			return ImGui::GetIO().WantCaptureKeyboard;
 		}

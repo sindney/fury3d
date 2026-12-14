@@ -20,6 +20,7 @@ namespace fury
 	public:
 
 		static void Configure(const AssetStreamingConfig& config);
+		static bool ApplyConfiguration(const AssetStreamingConfig& config, std::string& error);
 		static void Shutdown();
 		static bool Enabled();
 		static const AssetStreamingConfig& Configuration();

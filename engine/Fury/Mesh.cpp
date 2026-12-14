@@ -406,6 +406,7 @@ namespace fury
 		const std::vector<MeshStreamSubmesh>& submeshes)
 	{
 		m_Streamed = true;
+		m_StreamPinned = false;
 		m_StreamRegistration = registration;
 		m_StreamDetail = detail;
 		m_StreamVertexLayout = layout;

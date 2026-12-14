@@ -39,6 +39,7 @@ namespace fury
 		ar << Optional("visibility_buffer", m_VisibilityBufferEnabled);
 		ar << Optional("visibility_software_threshold", m_VisibilitySoftwareThreshold);
 		ar << Optional("cascaded_shadow_map", m_CascadedShadowMap);
+		ar << Optional("csm_split_count", m_CsmSplitCount);
 		ar << Optional("vegetation_prez", m_VegetationPreZ);
 		ar << Optional("csm_map_size", m_CsmMapSize);
 		ar << Optional("shadow_far", m_ShadowFar);
@@ -238,13 +239,15 @@ namespace fury
 			? std::min(m_ShadowFar, cameraFar) : cameraFar;
 		const float range = farCap - nearPlane;
 		const float lambda = GetCsmSplitBlend();
-		for (int i = 1; i <= 4; i++)
+		for (int i = 1; i <= m_CsmSplitCount; i++)
 		{
-			const float f = static_cast<float>(i) / 4.0f;
+			const float f = static_cast<float>(i) / static_cast<float>(m_CsmSplitCount);
 			const float lin = nearPlane + range * f;
 			const float log = nearPlane * powf((nearPlane + range) / nearPlane, f);
 			outSplits4[i - 1] = lin * (1.0f - lambda) + log * lambda;
 		}
+		for (int i = m_CsmSplitCount; i < 4; ++i)
+			outSplits4[i] = outSplits4[m_CsmSplitCount - 1];
 	}
 
 	const std::vector<RenderChainEntry> &RenderSettings::GetChain() const

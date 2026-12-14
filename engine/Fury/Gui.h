@@ -27,6 +27,12 @@ namespace fury
 
 		void FURY_API HandleEvent(sf::Event &event);
 
+		bool FURY_API HandleConsoleEvent(const sf::Event &event);
+
+		bool FURY_API ConsoleOpen();
+
+		void FURY_API TickConsole();
+
 		void FURY_API NewFrame(float frameTime);
 
 		void FURY_API ShowDefault(float dt);

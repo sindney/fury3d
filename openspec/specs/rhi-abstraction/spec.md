@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The backend-agnostic rendering hardware interface that all engine and editor rendering goes through: device/resource/command-list abstractions, name-based uniform binding via reflection, render-thread confinement, GPU readbacks, editor GPU capture visualization, and per-backend capability reporting.
+The backend-agnostic rendering hardware interface that all engine and editor rendering goes through: device/resource/command-list abstractions, name-based uniform binding via reflection, render-thread confinement, GPU readbacks, and per-backend capability reporting.
 
 ## Requirements
 
@@ -93,15 +93,6 @@ The RHI SHALL expose a readback API that copies a render target or texture regio
 
 - **WHEN** the editor performs a viewport pick on any backend
 - **THEN** the pixel data comes from the RHI readback API and picking behaves identically across backends
-
-### Requirement: The editor SHALL visualize GPU frame captures
-
-The editor SHALL open `--gpu-dump` capture directories in a GPU Capture Profiler window, showing an interactive pass/postprocess node graph, pass details, and per-texture previews and statistics. The window SHALL also open from `furye Editor.lua --gpu-profiler <dir>`.
-
-#### Scenario: Open a capture from the command line
-
-- **WHEN** the editor starts with `--gpu-profiler` naming a directory containing `rendergraph.json`
-- **THEN** the GPU Capture Profiler displays its pass graph and texture inventory without re-running the capture
 
 ### Requirement: The RHI SHALL report per-backend capabilities and conventions
 

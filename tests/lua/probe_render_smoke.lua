@@ -84,6 +84,21 @@ for probe = 0, stats.probes - 1 do
     end
 end
 print("probe_render_smoke: max_static_sh=" .. max_sh)
+local original_sky_occlusion = volume:GetSkyOcclusion()
+local original_debug_mode = volume:GetDebugMode()
+local function console(line)
+    local status, text = Console.Execute(line)
+    if status ~= "success" then fail("console " .. line .. ": " .. tostring(text)) end
+end
+console("r.gi 0")
+console("r.gi.skyOcclusion " .. (original_sky_occlusion and "0" or "1"))
+console("r.gi.debug 5")
+if volume:GetSkyOcclusion() ~= original_sky_occlusion or volume:GetDebugMode() ~= original_debug_mode then
+    fail("GI console overrides mutated the volume component")
+end
+console("r.gi 1")
+console("r.gi.skyOcclusion " .. (original_sky_occlusion and "1" or "0"))
+console("r.gi.debug " .. tostring(original_debug_mode))
 if receiver_offset ~= 0.0 then
     target:SetLocalPosition(target:GetLocalPosition() + Vector4(0.0, spacing * receiver_offset, 0.0))
 end

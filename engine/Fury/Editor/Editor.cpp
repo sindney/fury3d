@@ -5,10 +5,12 @@
 #include "Fury/Editor/EditorAssetWindows.h"
 #include "Fury/Editor/EditorConfirmDialog.h"
 #include "Fury/Editor/EditorLog.h"
-#include "Fury/Editor/EditorGpuProfilerWindow.h"
 #include "Fury/Editor/EditorPackageDialog.h"
 #include "Fury/Editor/EditorPicking.hpp"
 #include "Fury/Editor/EditorThemes.h"
+#include "Fury/ConsoleFeatures.h"
+#include "Fury/Console.h"
+#include "Fury/GpuCapture.h"
 #include "Fury/Engine.h"
 #include "Fury/FileUtil.h"
 #include "Fury/Gui.h"
@@ -48,6 +50,10 @@
 
 namespace fury {
 namespace Editor {
+bool g_CaptureButtonVisible = false;
+ImRect g_CaptureButtonRect;
+ImRect g_PlayButtonRect;
+
 // Forward declarations of window-rendering functions (defined in
 // EditorWindows.cpp / EditorNodeProperties.cpp).
 void RenderSettingsWindow(bool* open);
@@ -243,6 +249,7 @@ void SettingsHandler_ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const
 	int grid = -1;
 	if (std::sscanf(line, "ShowGrid=%d", &grid) == 1 && (grid == 0 || grid == 1)) {
 		g_ShowGrid = (grid != 0);
+		ConsoleFeatures::SetEditorGrid(g_ShowGrid);
 		return;
 	}
 
@@ -684,10 +691,68 @@ std::string CurrentSceneBasename() {
 	return std::filesystem::path(g_CurrentScenePath).filename().string();
 }
 
+bool g_CaptureDialogVisible = false;
+bool g_CaptureDialogFailed = false;
+std::string g_CaptureDialogText;
+std::string g_CaptureSeenArtifact;
+std::string g_CaptureSeenError;
+
+void UpdateCaptureDialog() {
+	auto* capture = GpuCapture::Client();
+	if (!capture) return;
+	capture->Poll();
+	if (!capture->LatestArtifact().empty() && capture->LatestArtifact() != g_CaptureSeenArtifact) {
+		g_CaptureSeenArtifact = capture->LatestArtifact();
+		g_CaptureDialogFailed = false;
+		g_CaptureDialogText = capture->LatestArtifact();
+		g_CaptureDialogVisible = true;
+	}
+	if (!capture->LatestError().empty() && capture->LatestError() != g_CaptureSeenError) {
+		g_CaptureSeenError = capture->LatestError();
+		g_CaptureDialogFailed = true;
+		g_CaptureDialogText = capture->LatestError();
+		g_CaptureDialogVisible = true;
+	}
+}
+
+void RenderCaptureDialog() {
+	auto* capture = GpuCapture::Client();
+	const char* title = g_CaptureDialogFailed ? "GPU Capture Failed" : "GPU Capture Complete";
+	if (g_CaptureDialogVisible && !ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (ImGui::BeginPopupModal(title, &g_CaptureDialogVisible, ImGuiWindowFlags_AlwaysAutoResize)) {
+		ImGui::TextWrapped("%s", g_CaptureDialogText.c_str());
+		ImGui::Separator();
+		if (!g_CaptureDialogFailed && capture) {
+			if (ImGui::Button("Open Folder")) {
+				std::string error;
+				if (!capture->RevealCapture("", error)) g_CaptureDialogText = error;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Open in gfxrecon-gui")) {
+				std::string error;
+				if (!capture->OpenCapture("", error)) g_CaptureDialogText = error;
+			}
+			ImGui::SameLine();
+		}
+		if (ImGui::Button("Close")) {
+			g_CaptureDialogVisible = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
 void RenderMenuBar() {
 	if (!ImGui::BeginMainMenuBar()) return;
 
 	const bool has_scene = (Scene::Active != nullptr);
+	g_CaptureButtonVisible = false;
+	g_CaptureButtonRect = ImRect();
+	g_PlayButtonRect = ImRect();
+	UpdateCaptureDialog();
+	auto* capture = GpuCapture::Client();
+	const bool show_capture = capture && capture->IsArmed() && capture->Compatible();
 
 	if (ImGui::BeginMenu("File")) {
 		if (ImGui::MenuItem("New###file:new", PlatformShortcut("Cmd+N", "Ctrl+N"))) {
@@ -769,8 +834,6 @@ void RenderMenuBar() {
 	if (ImGui::BeginMenu("Window")) {
 		ImGui::MenuItem("Viewport", nullptr, &g_ShowViewport);
 		ImGui::MenuItem("Profiler", nullptr, &g_ShowProfiler);
-		if (ImGui::MenuItem("GPU Capture Profiler"))
-			OpenGpuProfilerWindow("");
 		ImGui::MenuItem("Scene Inspector", nullptr, &g_ShowSceneInspector);
 		ImGui::MenuItem("Node Properties", nullptr, &g_ShowNodeProperties);
 		ImGui::MenuItem("Console", nullptr, &g_ShowConsole);
@@ -814,11 +877,34 @@ void RenderMenuBar() {
 		const char* play_label = "Play";
 		const float play_w = ImGui::CalcTextSize(play_label).x +
 			ImGui::GetStyle().FramePadding.x * 2.0f;
+		const std::string captureLabel = capture && !capture->CanCapture() ? "Capturing..." : "Capture";
+		const float capture_w = show_capture ? ImGui::CalcTextSize(captureLabel.c_str()).x +
+			ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f : 0.0f;
 		const float text_w = ImGui::CalcTextSize(status.c_str()).x;
 		const float avail = ImGui::GetContentRegionAvail().x;
-		const float total_w = play_w + 8.0f + text_w + 8.0f;
+		const float total_w = play_w + capture_w + 8.0f + text_w + 8.0f;
 		if (avail > total_w) {
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - total_w));
+		}
+
+		if (show_capture) {
+			if (capture->CanCapture()) {
+				if (ImGui::SmallButton(captureLabel.c_str())) {
+					ConsoleResult result = Console::Execute("gpucapture");
+					if (result.status == ConsoleStatus::Error) {
+						g_CaptureDialogFailed = true;
+						g_CaptureDialogText = result.text;
+						g_CaptureDialogVisible = true;
+					}
+				}
+			} else {
+				ImGui::BeginDisabled();
+				ImGui::SmallButton(captureLabel.c_str());
+				ImGui::EndDisabled();
+			}
+			g_CaptureButtonVisible = true;
+			g_CaptureButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+			ImGui::SameLine(0.0f, 8.0f);
 		}
 
 		const bool can_play = (Scene::Active != nullptr);
@@ -826,6 +912,7 @@ void RenderMenuBar() {
 		if (ImGui::SmallButton(play_label)) {
 			TriggerPlay();
 		}
+		g_PlayButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 		if (!can_play) ImGui::EndDisabled();
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 			ImGui::SetTooltip("Play in fury (F5) - saves the scene to a temp file first");
@@ -839,6 +926,7 @@ void RenderMenuBar() {
 	}
 
 	ImGui::EndMainMenuBar();
+	RenderCaptureDialog();
 }
 
 void HandleShortcuts() {
@@ -943,7 +1031,6 @@ void Tick() {
 	// Content Browser so a double-click this frame opens the
 	// editor modal on the same frame.
 	RenderAllOpenAssetEditors();
-	RenderGpuProfilerWindow();
 
 	// Mesh thumbnail refresh poll (mesh-thumbnail-disk-cache).
 	// Re-checks live mesh tiles against the disk cache every
@@ -1037,7 +1124,6 @@ void Tick() {
 }
 
 void Shutdown() {
-	ShutdownGpuProfilerWindow();
 	UnhookEngineLog();
 	ClearSceneIO();
 	ClearSceneTreeProvider();

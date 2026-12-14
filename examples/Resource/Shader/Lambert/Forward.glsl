@@ -102,6 +102,7 @@ uniform int u_shadow_type = 0;
 uniform mat4 shadow_matrix;
 uniform mat4 shadow_matrix_csm[4];
 uniform vec4 shadow_far;
+uniform int u_csm_count;
 #endif
 
 uniform vec3 light_pos;
@@ -255,7 +256,7 @@ void main()
 		// near -> far (the deferred shader's sign is flipped because
 		// it compares projected clip-z instead).
 		float vz = vs_pos.z;
-		int index = 3;
+		int index = u_csm_count - 1;
 		if (vz > shadow_far.x) index = 0;
 		else if (vz > shadow_far.y) index = 1;
 		else if (vz > shadow_far.z) index = 2;

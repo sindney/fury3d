@@ -153,6 +153,7 @@ uniform float u_moon_intensity;
 uniform sampler2DArray shadow_buffer_csm;
 uniform mat4 shadow_matrix_csm[4];
 uniform vec4 shadow_far;
+uniform int u_csm_count;
 uniform int u_shadow_type;   // 0 none, 3 CSM
 
 uniform sampler3D u_ap_volume;
@@ -236,7 +237,7 @@ float csm_shadow(vec3 worldPos)
 		return 1.0;
 	vec4 vp = invert_view_matrix * vec4(worldPos, 1.0);
 	float vz = vp.z;
-	int index = 3;
+	int index = u_csm_count - 1;
 	if (vz > shadow_far.x) index = 0;
 	else if (vz > shadow_far.y) index = 1;
 	else if (vz > shadow_far.z) index = 2;

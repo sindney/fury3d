@@ -229,51 +229,68 @@ The selected theme SHALL be persisted via an ImGui custom settings handler (`ImG
 - **WHEN** the user picks `Dracula` and restarts the engine
 - **THEN** the next launch starts up rendered with the Dracula palette before any window draws
 
-### Requirement: The editor SHALL ship a Profiler window combining FPS, GBuffer, and shadow-buffer debug
+### Requirement: The editor SHALL ship a table-based Profiler with Perf, Streaming, and combined GBuffer/shadow debug
 
-The standalone `Profiler`, `GBuffer`, and `Shadow Buffers` windows previously emitted by `Gui::ShowDefault` SHALL be consolidated into one editor-owned **Profiler** window with three tabs (`ImGui::BeginTabBar` + `BeginTabItem`):
+The standalone `Profiler`, `GBuffer`, and `Shadow Buffers` windows previously emitted by `Gui::ShowDefault` SHALL be consolidated into one editor-owned **Profiler** window with three tabs (`ImGui::BeginTabBar` + `BeginTabItem`) in this order:
 
-- **Perf** — the existing `PlotVar`-based FPS graph plus CPU/GPU memory readouts plus drawcall / triangle / mesh / light counts plus the **LOD Debug** section (added by the `mesh-lod-debug-view` capability: live histogram of `MeshRender::GetActiveLod()` counts) plus the OcTree Spatial readout (added by the `octree-spatial` capability). The tab is named `Perf` (not `FPS`) because it carries performance counters and debug sections well beyond the FPS graph. The **Debug Overlay multi-select combo formerly in this tab is removed** — it now lives in the Viewport top toolbar (see the `editor-viewport-window` capability); the `LOD Debug Colors` toggle moves with it.
-- **GBuffer** — the depth/normal/diffuse/light texture previews currently in `Gui.cpp`.
-- **Shadows** — the **Use Cascaded Shadow Maps** checkbox plus one preview section **per shadow-casting light** in the active scene, populated by iterating every `Light` with `GetCastShadows() == true` and pulling the per-frame shadow texture via `Pipeline::GetLastShadowTexture(*lightNode)`. When more than one shadow-casting light exists, a `BeginCombo` dropdown at the top of the tab lets the user focus on one light (the first shadow-casting light is selected by default; there is no "All lights" entry). See the `shadow-debug-per-light` capability for full behavior.
+- **Perf** - the existing FPS graph followed by a two-column Metric/Value table containing CPU/GPU memory, drawcall/triangle/mesh/skinned-mesh/light counts, camera position/rotation, the live per-LOD histogram, and the OcTree Spatial readout. Streaming controls and diagnostics SHALL NOT appear here. The Debug Overlay multi-select combo and LOD Debug Colors toggle remain in the Viewport toolbar, not this tab.
+- **Streaming** - pause/resume, force-full-detail, and flush controls above texture/mesh pool-utilization progress bars, followed by a two-column summary table for texture/mesh pool, budget, transfer, promotion/eviction/failure, and stale-work metrics. A separate virtualized asset table SHALL list all reported streaming assets with type, name, residency/LOD, and byte counts rather than stopping at the former fixed display cap.
+- **GBuffer** - the existing depth/normal/diffuse/light and current SSAO/SSR previews, followed by the shadow-debug section defined by `shadow-debug-per-light`. There SHALL NOT be a standalone Shadows tab.
 
-The window SHALL be hidden by default and toggled from `Window → Profiler`.
+Every scalar Perf and streaming-summary row SHALL copy a stable `Metric: Value` string to the OS clipboard when clicked. Every streaming-asset row SHALL copy its displayed fields in a stable tab-separated representation. Copied rows SHALL show brief non-modal feedback and SHALL NOT become editable controls.
+
+The window SHALL be hidden by default and toggled from `Window -> Profiler`.
 
 #### Scenario: Profiler window has three tabs
 
-- **WHEN** the user clicks `Window → Profiler`
+- **WHEN** the user clicks `Window -> Profiler`
 - **THEN** a window titled `Profiler` is visible
-- **AND** the window contains a tab bar with `Perf`, `GBuffer`, and `Shadows` tabs in that order
+- **AND** the window contains `Perf`, `Streaming`, and `GBuffer` tabs in that order
+- **AND** no `Shadows` tab is present
 
-#### Scenario: GBuffer tab shows the deferred render targets
+#### Scenario: Perf metrics use a table
 
-- **WHEN** the Profiler window is visible and the user clicks the `GBuffer` tab
-- **THEN** the depth, normal, diffuse, and light buffers render as ImGui images
-- **AND** the textures match what `View → GBuffer` showed in the prior implementation
+- **WHEN** the Perf tab is visible
+- **THEN** the FPS plot remains visible
+- **AND** memory, renderer counters, camera values, LOD counts, and octree counters appear in aligned Metric/Value rows
+- **AND** no streaming pool or streaming-asset controls appear in the tab
 
-#### Scenario: Shadows tab iterates every shadow-casting light
+#### Scenario: Clicking a Perf row copies it
 
-- **WHEN** the Profiler window is visible and the user clicks the `Shadows` tab
-- **AND** the active scene contains two shadow-casting lights (one directional `Sun`, one point `Lamp`)
-- **THEN** the tab renders two sections — `Shadow — DIRECTIONAL Sun` and `Shadow — POINT Lamp`
-- **AND** each section renders the live shadow texture returned by `Pipeline::Active->GetLastShadowTexture(*lightNode)`
+- **GIVEN** the Perf table contains a `DrawCall` row with value `42`
+- **WHEN** the user clicks that row
+- **THEN** the clipboard contains `DrawCall: 42`
+- **AND** the row value and renderer state are unchanged
 
-#### Scenario: Shadows tab dropdown filters to one light
+#### Scenario: Streaming diagnostics use tables
 
-- **WHEN** the Shadows tab is visible and the user picks `POINT — Lamp` from the dropdown
-- **THEN** only the `Lamp` section renders
-- **AND** the `Sun` section does not render
+- **WHEN** the Streaming tab is visible with active texture and mesh streaming
+- **THEN** summary metrics and all reported assets appear in separate aligned tables
+- **AND** pause, force-full-detail, and flush controls remain available above the tables
 
-#### Scenario: Shadows tab handles no shadow-casting lights
+#### Scenario: Streaming asset rows copy their fields
 
-- **WHEN** the Profiler window is visible, the user opens the Shadows tab, and the active scene has no shadow-casting lights
-- **THEN** the tab renders the placeholder `"(no shadow-casting lights)"`
+- **WHEN** the user clicks a streaming texture row
+- **THEN** the clipboard contains its displayed type, name, residency/LOD, and byte fields in stable column order
+- **AND** no streaming operation is triggered by the copy
 
-#### Scenario: Perf tab shows the LOD Debug section without the overlays combo
+#### Scenario: GBuffer tab shows deferred targets and shadows
 
-- **WHEN** the Profiler window is visible and the user clicks the `Perf` tab
-- **THEN** the LOD Debug section renders after the Spatial section with its per-LOD histogram
-- **AND** no `Debug Overlays` combo is rendered in the tab
+- **WHEN** the GBuffer tab is visible with deferred render targets and shadow-casting lights
+- **THEN** the existing depth, normal, diffuse, and light previews render in the GBuffer section
+- **AND** the shadow selector and selected light's live shadow texture render in the shadow section
+
+#### Scenario: Shadow debug handles no casters
+
+- **WHEN** the GBuffer tab is visible and the active scene has no shadow-casting lights
+- **THEN** the GBuffer previews remain available
+- **AND** the shadow section renders `(no shadow-casting lights)`
+
+#### Scenario: Perf retains LOD debug without overlays
+
+- **WHEN** the Perf tab is visible
+- **THEN** the LOD histogram appears with the other metrics after the spatial counters
+- **AND** no Debug Overlays combo is rendered in the tab
 
 ### Requirement: The editor SHALL ship a Scene Inspector window rendering the active scene as a tree
 

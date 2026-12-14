@@ -5,6 +5,7 @@
 
 #include "Fury/AssetBackend.h"
 #include "Fury/FramePacket.h"
+#include "Fury/Engine.h"
 #include "Fury/Ktx2Loader.h"
 #include "Fury/Mesh.h"
 #include "Fury/MeshStreamPayloadStore.h"
@@ -26,6 +27,16 @@ namespace
 	std::map<std::string, std::weak_ptr<fury::Mesh>> s_Meshes;
 	std::map<std::string, std::pair<const void*, bool>> s_TextureStates;
 	std::map<std::string, std::pair<const void*, bool>> s_MeshStates;
+	struct TextureReactivation
+	{
+		std::weak_ptr<fury::Texture> texture;
+		std::string filePath;
+		bool srgb = false;
+		bool mipMap = false;
+		const void* scene = nullptr;
+	};
+	std::vector<TextureReactivation> s_ReactivationTextures;
+	std::vector<std::pair<std::weak_ptr<fury::Mesh>, const void*>> s_ReactivationMeshes;
 	thread_local const fury::FramePacket* s_ActiveFrame = nullptr;
 
 	uint32_t ReadU32(const unsigned char* bytes)
@@ -119,13 +130,72 @@ namespace fury
 
 	void AssetStreamingRuntime::Configure(const AssetStreamingConfig& config)
 	{
+		if (!s_Textures.empty() || !s_Meshes.empty())
+		{
+			s_ReactivationTextures.clear();
+			s_ReactivationMeshes.clear();
+			for (const auto& [key, weak] : s_Textures)
+			{
+				auto texture = weak.lock();
+				if (texture)
+					s_ReactivationTextures.push_back({ texture, texture->GetPath(),
+						texture->GetFormat() == TextureFormat::SRGB8_ALPHA8, texture->GetMipmap(), Scene::Active.get() });
+			}
+			for (const auto& [key, weak] : s_Meshes)
+				if (auto mesh = weak.lock()) s_ReactivationMeshes.push_back({ mesh, Scene::Active.get() });
+		}
+
+		RenderThread::Get().Flush();
+		std::vector<std::shared_ptr<Texture>> textures;
+		for (const auto& [key, weak] : s_Textures)
+			if (auto texture = weak.lock()) textures.push_back(texture);
+		for (const auto& texture : textures) texture->ConvertStreamToPinned();
+		std::vector<std::shared_ptr<Mesh>> meshes;
+		for (const auto& [key, weak] : s_Meshes)
+			if (auto mesh = weak.lock()) meshes.push_back(mesh);
+		for (const auto& mesh : meshes) MaterializeMesh(mesh, true);
+
 		Shutdown();
+		AssetLoader::Limits limits;
+		limits.maxRequests = config.queue_requests;
+		limits.maxPendingBytes = config.queue_mib * 1024ull * 1024;
+		limits.maxCacheBytes = limits.maxPendingBytes;
+		AssetLoader::Get().Initialize(limits);
 		s_Config = config;
 		s_Enabled = config.enabled;
 		s_Manager = std::make_unique<AssetStreamingManager>();
 		s_Manager->Configure(config);
 		if (s_Enabled)
+		{
 			s_Uploads = std::make_unique<StreamedRHIUploadService>(*s_Manager);
+			for (const TextureReactivation& source : s_ReactivationTextures)
+			{
+				auto texture = source.texture.lock();
+				if (texture && source.scene == Scene::Active.get())
+					RegisterTexture(texture, source.filePath, source.srgb, source.mipMap);
+			}
+			for (const auto& [weak, scene] : s_ReactivationMeshes)
+			{
+				auto mesh = weak.lock();
+				if (mesh && scene == Scene::Active.get()) RegisterMesh(mesh);
+			}
+			s_ReactivationTextures.clear();
+			s_ReactivationMeshes.clear();
+		}
+	}
+
+	bool AssetStreamingRuntime::ApplyConfiguration(const AssetStreamingConfig& config, std::string& error)
+	{
+		if (!config.Validate(error)) return false;
+		if (!s_Manager || config.enabled != Enabled())
+		{
+			Configure(config);
+			return true;
+		}
+		s_Manager->Pump(Engine::GetTime());
+		s_Manager->ApplyConfiguration(config);
+		s_Config = config;
+		return true;
 	}
 
 	void AssetStreamingRuntime::Shutdown()
@@ -281,7 +351,7 @@ namespace fury
 
 	bool AssetStreamingRuntime::RegisterMesh(const std::shared_ptr<Mesh>& mesh)
 	{
-		if (!mesh || mesh->IsStreamPinned() || mesh->GetStreamContentKey().empty())
+		if (!mesh || mesh->GetStreamContentKey().empty())
 			return false;
 		DdcStore ddc(DdcStore::ResolveRoot());
 		std::string error;

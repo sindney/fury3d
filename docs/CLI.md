@@ -183,33 +183,26 @@ before the engine exits). True offscreen rendering is out of scope for v1.
   particle:FireEmber,mesh:Feu --screenshot /tmp/editors.png --screenshot-frame 90
 ```
 
-## GPU capture profiler (furye)
+## Console and GPU capture
 
-`furye` ships a **GPU Capture Profiler** window (editor `Window` menu) that
-views a `--gpu-dump <dir>` capture: the render graph plus every render-target
-texture of the captured frame with per-texture min/max/mean stats and PNG
-previews. Launch the editor straight into a capture with:
+Both `fury` and `furye` open a native developer console with grave-accent (`~`/backtick). Enter executes a command, Escape closes it, Up/Down navigate history, and Tab completes a unique name or lists candidates. The existing editor Console tries native dispatch first and falls back to Lua for unknown input; the bottom overlay is native-only. See `docs/CONSOLE_API.md` for generated command metadata and `docs/GFXRECON.md` for `gpucapture` workflows.
 
+```text
+console.list [filter] [group]
+r.csm 0
+r.csm.split 3
+r.effect FXAA 0
+r.streaming.pause 1
+r.gi 0
 ```
-./furye Editor.lua --gpu-profiler /tmp/dump
-./furye Editor.lua --gpu-profiler=/tmp/dump   # same, = form
-```
 
-`--gpu-profiler <dir>` is consumed by `Editor.lua` (it does not reach the
-script's `arg` as a startup scene). An empty or missing dir opens the window
-without a capture loaded. **Load...** opens a native file dialog; choose a
-capture's `rendergraph.json` to load its directory. The capture itself is produced by any launcher
-run (see "Screenshot mode" above): `./fury Editor.lua --gpu-dump /tmp/dump
-[--gpu-dump-frame N]`.
+`fury --console-doc <path>` regenerates the Markdown registry reference without creating a window. Repeated generation on one build is byte-identical. The existing `FURY_DOCGEN` post-build flow also updates `docs/CONSOLE_API.md`.
 
-The window has a **Render Graph** tab and a **Textures** tab. The graph lays
-the passes out in columns by dependency depth and the post-process chain
-after them; **Format graph** re-runs that layout and brings the graph back
-into view. Clicking a node shows its state and its input/output textures;
-clicking a link or a texture shows that texture. The preview has a right-click
-menu to switch between the **Raw** values (as dumped) and the **Display**
-values (the sRGB encode of the linear values, so they read the way they do
-in the viewport). The stats line under the format shows both.
+The editor Profiler has Perf, Streaming, and GBuffer tabs. Perf keeps the FPS plot and copyable Metric/Value rows. Streaming has controls, pool-utilization progress bars, summary metrics, and a virtualized all-asset table. GBuffer combines render-target and per-light shadow previews with a persistent light selector; CSM remains controlled from Settings and `r.csm`.
+
+API capture is opt-in at launch through `tools/gfxrecon_session.py`; ordinary launches install no capture layer and show no Capture button. gfxrecon-gui v0.1.3 supports OpenGL on macOS arm64 and Windows x64, and Vulkan on Windows x64. OpenGL history is limited to 4 GiB. See `docs/GFXRECON.md` for startup examples, repeated captures, replay, GUI opening, tool overrides, and acceptance tests.
+
+The editor-only `--gpu-profiler` arguments and GPU Capture Profiler window have been removed. Continue using `--gpu-dump <dir> [--gpu-dump-frame N]` for PNG/readback and render-graph diagnostics, and gfxrecon for replayable capture.
 
 ## RHI backend selection
 

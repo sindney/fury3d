@@ -1,0 +1,23 @@
+local status, text = Console.Execute("help console.list")
+assert(status == "success", text)
+assert(text:find("kind: command", 1, true), text)
+assert(text:find("group: console", 1, true), text)
+
+local first_status, first = Console.Execute("console.list")
+local second_status, second = Console.Execute("console.list")
+assert(first_status == "success", first)
+assert(second_status == "success", second)
+assert(first == second, "console.list output is not deterministic")
+assert(first:find("console.list", 1, true), first)
+
+local unknown = Console.Execute("not.a.native.command")
+assert(unknown == "unhandled", unknown)
+local capture_status, capture_text = Console.Execute("gpucapture")
+assert(capture_status == "error", capture_text)
+assert(capture_text:find("gfxrecon_session.py", 1, true), capture_text)
+local status_text
+capture_status, status_text = Console.Execute("gpucapture.status")
+assert(capture_status == "success", status_text)
+assert(status_text:find("capture unavailable", 1, true), status_text)
+print("OK: native console Lua dispatch and deterministic listing")
+os.exit(0)

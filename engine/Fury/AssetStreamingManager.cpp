@@ -637,6 +637,12 @@ namespace fury
 		}
 	}
 
+	void AssetStreamingManager::ApplyConfiguration(const AssetStreamingConfig& config)
+	{
+		ResizePools(config.separate_pools, config.pool_mib, config.texture_pool_mib, config.mesh_pool_mib);
+		m_Config = config;
+	}
+
 	void AssetStreamingManager::ResizePools(bool separate, uint64_t sharedMiB, uint64_t textureMiB, uint64_t meshMiB)
 	{
 		m_Config.separate_pools = separate;

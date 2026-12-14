@@ -17,10 +17,12 @@
 #include "Fury/Camera.h"
 #include "Fury/ClusterLodImport.h"
 #include "Fury/ClusterRenderer.h"
+#include "Fury/Console.h"
+#include "Fury/ConsoleFeatures.h"
+#include "Fury/GpuCapture.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/Editor3DPreview.h"
-#include "Fury/Editor/EditorGpuProfilerWindow.h"
 #include "Fury/Editor/EditorRenderJobs.h"
 #include "Fury/EntityManager.h"
 #include "Fury/Gui.h"
@@ -48,6 +50,7 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
 
@@ -57,6 +60,10 @@ namespace fury
 	{
 		extern ImVec2 g_ViewportContentMin;
 		extern ImVec2 g_ViewportContentSize;
+		extern bool g_CaptureButtonVisible;
+		extern ImRect g_CaptureButtonRect;
+		extern ImRect g_PlayButtonRect;
+		extern int g_SelectedShadowLightIndex;
 	}
 
 	namespace UiTestHost
@@ -986,108 +993,152 @@ namespace fury
 			// graph fixture; asserts populated data, never timings.
 			void TestProfilerTabs(ImGuiTestContext *ctx)
 			{
+				std::vector<std::shared_ptr<Mesh>> streamingRows;
+				for (int i = 0; i < 70; ++i) {
+					auto mesh = Mesh::Create("stream_row_" + std::to_string(i));
+					AssetStreamRegistration registration{ "ui_test_stream_" + std::to_string(i), 1 };
+					mesh->InitializeStreamMetadata(registration, 0, 0, 0, 0, std::array<float, 6>{}, {});
+					Scene::Active->GetEntityManager()->Add<Mesh>(mesh);
+					streamingRows.push_back(mesh);
+				}
 				Editor::SetWindowVisible("Profiler", true);
-				ctx->Yield(2); // window is closed by default; let it appear
+				ctx->Yield(2);
 				ctx->WindowFocus("//Profiler");
 				ctx->Yield(1);
 				ImGuiWindow *profWin = ImGui::FindWindowByName("Profiler");
 				IM_CHECK(profWin != nullptr);
-				// Tab items live under the tab-bar scope, which item path
-				// refs cannot traverse; address them by computed ID.
+				ImGui::SetWindowSize(profWin, ImVec2(700, 900));
+				ctx->Yield(2);
 				const ImGuiID barId = profWin->GetID("ProfilerTabs");
 				const ImGuiID tabPerf = ImHashStr("prof:perf", 0, barId);
+				const ImGuiID tabStreaming = ImHashStr("prof:streaming", 0, barId);
 				const ImGuiID tabGBuffer = ImHashStr("prof:gbuffer", 0, barId);
 				const ImGuiID tabShadows = ImHashStr("prof:shadows", 0, barId);
 				ctx->SetRef(profWin);
+				IM_CHECK(ctx->ItemInfo(ImGuiTestRef(tabPerf)).RectFull.Min.x < ctx->ItemInfo(ImGuiTestRef(tabStreaming)).RectFull.Min.x);
+				IM_CHECK(ctx->ItemInfo(ImGuiTestRef(tabStreaming)).RectFull.Min.x < ctx->ItemInfo(ImGuiTestRef(tabGBuffer)).RectFull.Min.x);
+				IM_CHECK(!ctx->ItemExists(ImGuiTestRef(tabShadows)));
 
-				// Perf: the camera-readout Copy button and the per-run
-				// counters are populated (PlotLines is draw-only, no item).
 				ctx->ItemClick(ImGuiTestRef(tabPerf));
 				ctx->Yield(2);
-				IM_CHECK(ctx->ItemExists("**/Copy"));
-				IM_CHECK(RenderUtil::Instance()->GetDrawCall() > 0);
+				IM_CHECK(ctx->ItemExists("**/DrawCall"));
+				ctx->ItemClick("**/DrawCall");
+				ctx->Yield(1);
+				IM_CHECK(std::string(ImGui::GetClipboardText()).find("DrawCall: ") == 0);
+				IM_CHECK(!ctx->ItemExists("**/Texture Pool Budget"));
 
-				// GBuffer: the LDR pipeline's named targets render preview
-				// blits onto published editor surfaces. Image widgets use
-				// id 0 (invisible to the test engine), so verify the
-				// published preview texture instead of an item.
+				ctx->ItemClick(ImGuiTestRef(tabStreaming));
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("**/Texture Pool Budget"));
+				ImGuiWindow *assetTable = FindChildWindow("Profiler", "StreamingAssets");
+				IM_CHECK(assetTable != nullptr);
+				if (assetTable) ctx->SetRef(assetTable);
+				ctx->ItemClick("**/Mesh - stream_row_0");
+				ctx->Yield(1);
+				IM_CHECK(std::string(ImGui::GetClipboardText()).find("Mesh\tstream_row_0\t") == 0);
+				if (assetTable) {
+					ImGui::SetScrollY(assetTable, 100000.0f);
+					ctx->Yield(2);
+					ctx->SetRef(assetTable);
+					IM_CHECK(ctx->ItemExists("**/Mesh - stream_row_69"));
+					ctx->SetRef(profWin);
+				}
+
 				ctx->ItemClick(ImGuiTestRef(tabGBuffer));
 				ctx->Yield(5);
 				IM_CHECK(Editor::DisplayTextureId("GBufferPreview:gbuffer_depth") != 0);
 				IM_CHECK(Editor::DisplayTextureId("GBufferPreview:gbuffer_normal") != 0);
-
-				// Shadows: two fixture point lights cast, so the light picker
-				// and shadow map sections render.
-				ctx->ItemClick(ImGuiTestRef(tabShadows));
-				ctx->Yield(3);
-				IM_CHECK(Scene::Active && Scene::Active->GetRootNode());
-				const ImGuiID shadowPicker = ImHashStr("##shadow_light_picker", 0, tabShadows);
+				IM_CHECK(!ctx->ItemExists("**/Use Cascaded Shadow Maps"));
+				const ImGuiID shadowPicker = ImHashStr("##shadow_light_picker", 0, tabGBuffer);
 				IM_CHECK(ctx->ItemExists(ImGuiTestRef(shadowPicker)));
+				IM_CHECK(Editor::g_SelectedShadowLightIndex == 0);
+				ctx->ItemClick(ImGuiTestRef(shadowPicker));
+				ctx->Yield(1);
+				ctx->ItemClick("**/POINT - UiTestSubject");
+				ctx->Yield(2);
+				IM_CHECK(Editor::g_SelectedShadowLightIndex == 1);
+				ctx->ItemClick(ImGuiTestRef(tabPerf));
+				ctx->Yield(1);
+				ctx->ItemClick(ImGuiTestRef(tabGBuffer));
+				ctx->Yield(2);
+				IM_CHECK(Editor::g_SelectedShadowLightIndex == 1);
 
 				Editor::SetWindowVisible("Profiler", false);
+				for (const auto& mesh : streamingRows) Scene::Active->GetEntityManager()->Remove<Mesh>(mesh->GetName());
 			}
 
-			// Opens the GPU capture viewer on the checked-in minimal fixture
-			// and verifies render-graph + texture-window content.
-			void TestGpuGraphCapture(ImGuiTestContext *ctx)
+			void TestCaptureSession(ImGuiTestContext *ctx)
 			{
-				std::error_code ec;
-				const std::filesystem::path fixture =
-					std::filesystem::absolute(std::filesystem::path("../tests/lua/_fixtures/gpu_dump_min"), ec);
-				IM_CHECK(!ec && std::filesystem::exists(fixture / "rendergraph.json", ec));
+				const std::filesystem::path session = std::filesystem::absolute(s_ArtifactDir + "/fake_capture_session");
+				std::filesystem::remove_all(session);
+				std::filesystem::create_directories(session / "requests");
+				GpuCapture::SetClientForTesting(std::make_unique<GpuCaptureClient>(session));
+				ctx->Yield(2);
+				IM_CHECK(!Editor::g_CaptureButtonVisible);
+				IM_CHECK(Editor::g_PlayButtonRect.GetWidth() > 0.0f);
+				const std::string scenePath = Editor::GetCurrentScenePath();
+				auto clickRect = [&](const ImRect& rect) {
+					ctx->MouseTeleportToPos(rect.GetCenter());
+					ctx->Yield(1);
+					ctx->MouseClick(0);
+					ctx->Yield(1);
+				};
+				auto escape = [](const std::string& value) {
+					std::string out;
+					for (char c : value) { if (c == '\\' || c == '"') out += '\\'; out += c; }
+					return out;
+				};
+				auto event = [&](const std::string& name, const std::string& extra = "") {
+					std::ofstream output(session / "events.jsonl", std::ios::app | std::ios::binary);
+					output << "{\"schema\":\"gfxrecon-desktop-session/1\",\"event\":\"" << name
+						<< "\",\"api\":\"opengl\",\"status\":\"ok\"" << (extra.empty() ? "" : "," + extra) << "}\n";
+				};
+				event("armed", "\"requests\":\"" + escape((session / "requests").string()) +
+					"\",\"stop_file\":\"" + escape((session / "stop").string()) + "\"");
+				ctx->Yield(3);
+				IM_CHECK(Editor::g_CaptureButtonVisible);
+				IM_CHECK(Editor::g_CaptureButtonRect.Min.x < Editor::g_PlayButtonRect.Min.x);
+				IM_CHECK(Editor::g_CaptureButtonRect.Min.y == Editor::g_PlayButtonRect.Min.y);
+				clickRect(Editor::g_CaptureButtonRect);
+				IM_CHECK(!GpuCapture::Client()->CanCapture());
+				clickRect(Editor::g_CaptureButtonRect);
+				size_t requestCount = 0;
+				for (const auto& entry : std::filesystem::directory_iterator(session / "requests")) ++requestCount;
+				IM_CHECK(requestCount == 1);
 
-				Editor::OpenGpuProfilerWindow(fixture.lexically_normal().string());
-				ctx->Yield(8); // node editor layout settle frames
-				ImGuiWindow *gpuWin = ImGui::FindWindowByName("GPU Profiler");
-				IM_CHECK(gpuWin != nullptr);
-				ctx->SetRef(gpuWin);
-				// Tab items live under the tab-bar scope; address by ID.
-				const ImGuiID barId = gpuWin->GetID("gpu_profiler_tabs");
-				const ImGuiID tabGraph = ImHashStr("Render Graph", 0, barId);
-				const ImGuiID tabTex = ImHashStr("Textures", 0, barId);
+				const std::filesystem::path trace = session / "capture.trace";
+				{ std::ofstream output(trace, std::ios::binary); output << "trace"; }
+				std::filesystem::create_directories(trace.string() + ".assets");
+				{ std::ofstream output(trace.string() + ".assets/manifest.json"); output << "{}"; }
+				const std::string request = GpuCapture::Client()->ActiveRequest();
+				event("capture_complete", "\"request_id\":\"" + request + "\",\"capture_path\":\"" +
+					escape(trace.string()) + "\",\"frame_range\":{\"first\":1,\"last\":3,\"count\":3}");
+				ctx->Yield(4);
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture Complete") != nullptr);
+				ctx->SetRef("GPU Capture Complete");
+				IM_CHECK(ctx->ItemExists("Open Folder"));
+				IM_CHECK(ctx->ItemExists("Open in gfxrecon-gui"));
+				ctx->ItemClick("Close");
+				ctx->Yield(2);
+				IM_CHECK(Editor::g_PlayButtonRect.GetWidth() > 0.0f);
+				IM_CHECK(Editor::GetCurrentScenePath() == scenePath);
 
-				// Render Graph tab (default): details pane content from the
-				// capture; formatting exercises the graph layout path.
-				ctx->ItemClick(ImGuiTestRef(tabGraph));
-				ctx->Yield(1);
-				ImGuiWindow *graphDetails = FindChildWindow("GPU Profiler", "gpu_profiler_details");
-				IM_CHECK(graphDetails != nullptr);
-				ctx->SetRef(graphDetails);
-				IM_CHECK(ctx->ItemExists("Format graph"));
-				ctx->ItemClick("Format graph");
+				clickRect(Editor::g_CaptureButtonRect);
+				const std::string failedRequest = GpuCapture::Client()->ActiveRequest();
+				IM_CHECK(!failedRequest.empty());
+				event("capture_failed", "\"request_id\":\"" + failedRequest +
+					"\",\"error\":{\"code\":\"fake_failure\",\"message\":\"injected failure\"}");
+				ctx->Yield(4);
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture Failed") != nullptr);
+				ctx->SetRef("GPU Capture Failed");
+				IM_CHECK(!ctx->ItemExists("Open Folder"));
+				ctx->ItemClick("Close");
 				ctx->Yield(2);
-				ctx->SetRef(gpuWin);
-
-				// Textures tab: rows live in the ScrollY table's child window (rows
-				// are PushID(index) + Selectable, i.e. "$$N/Name"); six-slice
-				// SkyLut exposes a slice slider, single-slice GBufferA does not.
-				ctx->ItemClick(ImGuiTestRef(tabTex));
-				ctx->Yield(2);
-				ImGuiWindow *texTable = FindChildWindow("GPU Profiler", "gpu_profiler_textures");
-				IM_CHECK(texTable != nullptr);
-				// Table columns add scope levels, so address rows by the
-				// stable texture-name label wildcard.
-				ctx->SetRef(texTable);
-				IM_CHECK(ctx->ItemExists("**/GBufferA"));
-				IM_CHECK(ctx->ItemExists("**/ShadowMap"));
-				IM_CHECK(ctx->ItemExists("**/SkyLut"));
-				ctx->ItemClick("**/SkyLut");
-				ctx->Yield(2);
-				ImGuiWindow *texDetails = FindChildWindow("GPU Profiler", "gpu_profiler_tex_details");
-				IM_CHECK(texDetails != nullptr);
-				ctx->SetRef(texDetails);
-				IM_CHECK(ctx->ItemExists("$$3/slice"));
-				ctx->SetRef(texTable);
-				ctx->ItemClick("**/GBufferA");
-				ctx->Yield(2);
-				ctx->SetRef(texDetails);
-				IM_CHECK(!ctx->ItemExists("$$0/slice"));
-				ctx->SetRef(gpuWin);
-
-				// Per-test cleanup: close the capture viewer.
-				if (ImGuiWindow *gp = ImGui::FindWindowByName("GPU Profiler"))
-					ctx->ItemClick(ImGuiTestRef(gp->GetID("#CLOSE")));
-				ctx->Yield(2);
+				event("session_ended", "\"game_running\":true,\"close_app\":false");
+				ctx->Yield(3);
+				IM_CHECK(!Editor::g_CaptureButtonVisible);
+				IM_CHECK(Editor::g_PlayButtonRect.GetWidth() > 0.0f);
+				GpuCapture::SetClientForTesting(nullptr);
 			}
 
 			// File menu + shortcut open/save against injected dialog paths, then
@@ -1244,14 +1295,16 @@ namespace fury
 				ctx->ItemClick("##debug_views");
 				ctx->MenuClick("//$FOCUSED/GI/Bricks");
 				ctx->Yield(2);
-				IM_CHECK(volume->GetDebugMode() == 5);
+				IM_CHECK(ConsoleFeatures::GIDebugMode() == 5);
+				IM_CHECK(volume->GetDebugMode() == 0);
 				IM_CHECK(!Editor::IsSceneDirty());
 				ImGui::ClosePopupToLevel(0, true);
 				ctx->ItemClick("##debug_views");
 				ctx->MenuClick("//$FOCUSED/X-Ray");
 				ctx->Yield(2);
 				IM_CHECK(Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
-				IM_CHECK(volume->GetDebugMode() == 5);
+				IM_CHECK(ConsoleFeatures::GIDebugMode() == 5);
+				IM_CHECK(volume->GetDebugMode() == 0);
 				IM_CHECK(!Editor::IsSceneDirty());
 				ImGui::ClosePopupToLevel(0, true);
 				ctx->ItemClick("##debug_views");
@@ -1262,6 +1315,7 @@ namespace fury
 				ctx->ItemClick("##debug_views");
 				ctx->MenuClick("//$FOCUSED/GI/Off");
 				ctx->Yield(2);
+				IM_CHECK(ConsoleFeatures::GIDebugMode() == 0);
 				IM_CHECK(volume->GetDebugMode() == 0);
 				ImGui::ClosePopupToLevel(0, true);
 
@@ -1328,14 +1382,14 @@ namespace fury
 				ctx->MenuClick("//$FOCUSED/GI/Original Validity");
 				ImGui::ClosePopupToLevel(0, true);
 				ctx->Yield(30);
-				IM_CHECK(volume->GetDebugMode() == 7);
+				IM_CHECK(ConsoleFeatures::GIDebugMode() == 7);
 				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
 				ctx->ItemClick("##debug_views");
 				ctx->MenuClick("//$FOCUSED/X-Ray");
 				ImGui::ClosePopupToLevel(0, true);
 				ctx->Yield(2);
 				IM_CHECK(Pipeline::Active->IsSwitchOn(PipelineSwitch::DEBUG_XRAY));
-				IM_CHECK(volume->GetDebugMode() == 7);
+				IM_CHECK(ConsoleFeatures::GIDebugMode() == 7);
 				IM_CHECK(!Editor::IsSceneDirty());
 				ctx->CaptureScreenshotWindow("//Viewport", ImGuiCaptureFlags_HideMouseCursor);
 			}
@@ -1475,8 +1529,8 @@ namespace fury
 			test->TestFunc = TestContentBrowserMeshPreview;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "profiler_tabs");
 			test->TestFunc = TestProfilerTabs;
-			test = IM_REGISTER_TEST(s_Engine, "editor", "gpu_graph_capture");
-			test->TestFunc = TestGpuGraphCapture;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "capture_session");
+			test->TestFunc = TestCaptureSession;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "file_save_open");
 			test->TestFunc = TestFileSaveOpen;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "adaptive_probe_volume");
