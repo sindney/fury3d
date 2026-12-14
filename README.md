@@ -148,7 +148,7 @@ Editor.lua picks the startup scene by argv:
 
 * No argv -> starts with an empty scene; open one via File -> Open... or pass a path.
 * `./furye Editor.lua Projects/ocean/ocean_island.bin` -> loads that scene at startup (the literal path, or its `Projects/`, `Resource/Scene/` prefixed variants).
-* `./furye Editor.lua --gpu-profiler /tmp/dump` -> opens the GPU Capture Profiler on a `--gpu-dump /tmp/dump` capture at startup.
+* `python3 tools/gfxrecon_session.py --api opengl -- examples/furye Editor.lua --rhi=opengl` -> starts an opt-in gfxrecon capture session; use `gpucapture` or the Capture button.
 
 If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the ImGui editor windows are absent — drop the `.lua` to run your own script.
 
@@ -175,9 +175,9 @@ If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the I
 | **Node Properties** | Mode switch (Local/World), transform (the root node is locked to identity — non-identity there shrinks the gizmo), MeshRender material slots, Animator state inspector. |
 | **Content Browser** | In-scene tiles (Mesh, Material, Texture, AnimationClip), type filter, fuzzy search, F2 / right-click rename, double-click opens the asset editor. |
 | **Settings**        | RenderSettings (HDR toggle, CSM, postprocess chain per-effect enabled + Edit dialog for uniform overrides), Camera controls, import flags (auto-scale, normal gen, mesh weld). |
-| **Profiler**        | FPS sparkline, draw-call / triangle counts, cascaded-light shadow map viewer, GBuffer texture previews. |
-| **GPU Capture Profiler** | Views a `--gpu-dump <dir>` capture: every render-target texture of one frame with min/max/mean stats, PNG previews, and the pass/texture render graph. Open via `Window` menu or `--gpu-profiler <dir>`. |
-| **Console**         | `FURY_INFO`/`WARN`/`ERROR` log buffer + ad-hoc Lua eval (errors caught inline). |
+| **Profiler**        | Perf, Streaming, and GBuffer tabs: FPS plot, copyable metric/asset tables, pool-utilization bars, streaming diagnostics, and GBuffer/per-light shadow previews. CSM remains in Settings. |
+| **Developer Console** | Grave-accent opens the bottom overlay in `fury` and focuses the existing Console input in `furye`; typed native rendering/streaming/GI commands and `gpucapture`, with fuzzy completion and history. Generated reference in `docs/CONSOLE_API.md`. |
+| **Console**         | `FURY_INFO`/`WARN`/`ERROR` log buffer + native command dispatch with Lua fallback for unknown input. |
 
 ## CLI
 

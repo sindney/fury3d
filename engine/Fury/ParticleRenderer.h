@@ -52,6 +52,7 @@ namespace fury
 		// CSM (type=3) -- populated but unused for types 1/2/4.
 		Matrix4 csmMatrices[4];
 		Vector4 shadowFar;
+		int csmCount = 4;
 	};
 	// Companion to a ParticleSystem asset. The ParticleSystem lives in
 	// the active Scene's EntityManager (just like Mesh / Material) and

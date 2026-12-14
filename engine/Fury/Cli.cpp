@@ -18,6 +18,7 @@
 #include "Fury/Camera.h"
 #include "Fury/ClusterLodImport.h"
 #include "Fury/CookPipeline.h"
+#include "Fury/Console.h"
 #include "Fury/DdcStore.h"
 #include "Fury/BoxBounds.h"
 #include "Fury/BufferManager.h"
@@ -519,6 +520,22 @@ namespace fury
 		{
 			(void)argc; (void)argv;
 			std::cout << kProgName << " " << kVersionString;
+			return 0;
+		}
+
+		int DoConsoleDoc(int argc, char **argv)
+		{
+			if (argc != 3)
+			{
+				std::cerr << "usage: " << kProgName << " --console-doc <path>\n";
+				return 1;
+			}
+			std::string error;
+			if (!Console::WriteDocumentation(argv[2], error))
+			{
+				std::cerr << kProgName << " --console-doc: " << error << "\n";
+				return 1;
+			}
 			return 0;
 		}
 
@@ -2095,7 +2112,7 @@ namespace fury
 		if (!arg0) return false;
 		const char *tokens[] = {
 			// fury (player): scene/asset inspection + play only.
-			"convert", "info", "exec", "help", "--help", "-h", "version", "--version",
+			"convert", "info", "exec", "help", "--help", "-h", "version", "--version", "--console-doc",
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
 			// furye-cli: editor-side tooling joins the dispatch.
 			"cook", "package", "exec-script", "kraut", "shaderc", "migrate-cluster-lod", "bake-probes",
@@ -2317,6 +2334,7 @@ namespace fury
 			const std::string sub = cli_argv_ptr[1];
 			if (sub == "help" || sub == "--help" || sub == "-h")   return DoHelp(cli_argc, cli_argv_ptr);
 			if (sub == "version" || sub == "--version")            return DoVersion(cli_argc, cli_argv_ptr);
+			if (sub == "--console-doc")                            return DoConsoleDoc(cli_argc, cli_argv_ptr);
 			if (sub == "convert")                                  return DoConvert(cli_argc, cli_argv_ptr);
 			if (sub == "info")                                     return DoInfo(cli_argc, cli_argv_ptr);
 			if (sub == "exec")                                     return DoExec(cli_argc, cli_argv_ptr);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -13,6 +14,9 @@
 #include "ImGui/backends/imgui_impl_sfml3.h"
 
 #include "Fury/Gui.h"
+#include "Fury/Console.h"
+#include "Fury/ConsoleInput.h"
+#include "Fury/Editor/Editor.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Texture.h"
@@ -47,6 +51,11 @@ namespace fury
 		// Optional Lua-supplied callback invoked inside the main menu bar.
 		// Cleared by the launcher before sol::state destruction.
 		static std::function<void()> m_MenuBarCallback;
+
+		static bool s_ConsoleOpen = false;
+		static bool s_FocusConsole = false;
+		static bool s_SuppressGraveText = false;
+		static ConsoleInputState s_ConsoleInput;
 
 		// Submits one frame of ImGui draw data with the active renderer.
 		static void SubmitDrawData(ImDrawData *drawData)
@@ -155,12 +164,98 @@ namespace fury
 			ImGui_ImplSFML3_Shutdown();
 			ImGui::DestroyContext();
 			m_Window = nullptr;
+			s_ConsoleOpen = false;
+			s_FocusConsole = false;
+			s_SuppressGraveText = false;
+			s_ConsoleInput = ConsoleInputState();
 		}
 
 		void HandleEvent(sf::Event &event)
 		{
 			if (ImGui::GetCurrentContext() == nullptr) return;
+			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			{
+				if (s_SuppressGraveText)
+				{
+					s_SuppressGraveText = false;
+					if (text->unicode == '`' || text->unicode == '~') return;
+				}
+			}
 			ImGui_ImplSFML3_ProcessEvent(event);
+		}
+
+		bool HandleConsoleEvent(const sf::Event &event)
+		{
+			if (ImGui::GetCurrentContext() == nullptr) return false;
+			if (const auto* key = event.getIf<sf::Event::KeyPressed>())
+			{
+				if (key->code == sf::Keyboard::Key::Grave)
+				{
+#if WITH_EDITOR
+					if (ImGui::GetActiveID() != 0) return false;
+					Editor::FocusConsoleInput();
+					s_SuppressGraveText = true;
+					return true;
+#else
+					if (!s_ConsoleOpen && ImGui::GetActiveID() != 0) return false;
+					s_ConsoleOpen = !s_ConsoleOpen;
+					s_FocusConsole = s_ConsoleOpen;
+					s_SuppressGraveText = true;
+					return true;
+#endif
+				}
+				if (s_ConsoleOpen && key->code == sf::Keyboard::Key::Escape)
+				{
+					s_ConsoleOpen = false;
+					return true;
+				}
+			}
+			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			{
+				if (s_SuppressGraveText && (text->unicode == '`' || text->unicode == '~'))
+					return true;
+			}
+			return s_ConsoleOpen && (event.is<sf::Event::KeyPressed>() || event.is<sf::Event::KeyReleased>() ||
+				event.is<sf::Event::TextEntered>());
+		}
+
+		bool ConsoleOpen()
+		{
+			return s_ConsoleOpen;
+		}
+
+		void TickConsole()
+		{
+#if WITH_EDITOR
+			return;
+#else
+			if (!s_ConsoleOpen || ImGui::GetCurrentContext() == nullptr) return;
+			const ImGuiIO& io = ImGui::GetIO();
+			const float height = std::min(260.0f * m_GlobalScale, io.DisplaySize.y * 0.45f);
+			ImGui::SetNextWindowPos(ImVec2(0.0f, io.DisplaySize.y - height));
+			ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, height));
+			if (s_FocusConsole) ImGui::SetNextWindowFocus();
+			ImGui::Begin("Developer Console", nullptr,
+				ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+				ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+			const float input_height = ImGui::GetFrameHeightWithSpacing();
+			ImGui::BeginChild("##ConsoleOutput", ImVec2(0.0f, -input_height), false,
+				ImGuiWindowFlags_HorizontalScrollbar);
+			for (const std::string& entry : Console::RecentOutput())
+				ImGui::TextUnformatted(entry.c_str());
+			if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f) ImGui::SetScrollHereY(1.0f);
+			ImGui::EndChild();
+
+			static char input[512] = {};
+			if (s_FocusConsole) ImGui::SetKeyboardFocusHere();
+			ImGui::PushItemWidth(-FLT_MIN);
+			std::string submitted;
+			if (ConsoleInputText("##DeveloperConsoleInput", input, sizeof(input), s_ConsoleInput, submitted))
+				Console::Submit(submitted);
+			ImGui::PopItemWidth();
+			s_FocusConsole = false;
+			ImGui::End();
+#endif
 		}
 
 		void NewFrame(float frameTime)
@@ -183,6 +278,7 @@ namespace fury
 
 		bool WantCaptureKeyboard()
 		{
+			if (s_ConsoleOpen) return true;
 			if (ImGui::GetCurrentContext() == nullptr) return false;
 			return ImGui::GetIO().WantCaptureKeyboard;
 		}

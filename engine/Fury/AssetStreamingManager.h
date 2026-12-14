@@ -174,6 +174,7 @@ namespace fury
 		~AssetStreamingManager();
 
 		void Configure(const AssetStreamingConfig& config);
+		void ApplyConfiguration(const AssetStreamingConfig& config);
 		const AssetStreamingConfig& Configuration() const { return m_Config; }
 		void SetUploadHandler(UploadHandler handler, WaitUploads wait = {});
 		void SetResidencyHandlers(ReleaseResidencyHandler release, ReleaseAssetHandler releaseAsset);

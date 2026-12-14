@@ -534,6 +534,10 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ClusterLodValidation.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Color.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Component.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Console.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConsoleFeatures.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConsoleInput.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp
 	${PROJECT_SOURCE_DIR}/Fury/CookPipeline.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Engine.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Entity.cpp
@@ -550,6 +554,8 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/GameUI.cpp
 	${PROJECT_SOURCE_DIR}/Fury/GameUIRenderer.cpp
 	${PROJECT_SOURCE_DIR}/Fury/GpuDump.cpp
+	${PROJECT_SOURCE_DIR}/Fury/GpuCapture.cpp
+	${PROJECT_SOURCE_DIR}/Fury/GpuCaptureClient.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Gui.cpp
 	${PROJECT_SOURCE_DIR}/Fury/InputUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/InstancedMeshRender.cpp
@@ -678,7 +684,6 @@ set(FURY_EDITOR_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorPackageDialog.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorFolderTree.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorGizmo.cpp
-	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorGpuProfilerWindow.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorLog.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorNodeProperties.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorParticleWindow.cpp
@@ -690,10 +695,6 @@ set(FURY_EDITOR_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorTerrainWindow.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorThemes.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorWindows.cpp
-	${PROJECT_SOURCE_DIR}/ThirdParty/imgui-node-editor/imgui_node_editor.cpp
-	${PROJECT_SOURCE_DIR}/ThirdParty/imgui-node-editor/imgui_node_editor_api.cpp
-	${PROJECT_SOURCE_DIR}/ThirdParty/imgui-node-editor/imgui_canvas.cpp
-	${PROJECT_SOURCE_DIR}/ThirdParty/imgui-node-editor/crude_json.cpp
 	${PROJECT_SOURCE_DIR}/ThirdParty/ImGuizmo/ImGuizmo.cpp
 	${PROJECT_SOURCE_DIR}/ThirdParty/ImGuizmo/ImSequencer.cpp
 	${PROJECT_SOURCE_DIR}/ThirdParty/ImGuizmo/ImCurveEdit.cpp)
@@ -787,6 +788,49 @@ set(FBX2GLTF_SRC_BINARY "${PROJECT_SOURCE_DIR}/ThirdParty/FBX2glTF/${FBX2GLTF_BI
 # Runtime output next to example content by default; isolated builds can override it.
 set(FURY_RUNTIME_OUTPUT_DIR "${PROJECT_SOURCE_DIR}/../examples" CACHE PATH "Runtime output directory for fury executables")
 
+option(FURY_WITH_GFXRECON "Stage pinned gfxrecon-gui capture tools" ON)
+set(FURY_GFXRECON_HOME "" CACHE PATH "Explicit gfxrecon-gui home override")
+set(FURY_GFXRECON_CLI "" CACHE FILEPATH "Explicit gfxrecon-cli path override")
+set(FURY_GFXRECON_GUI "" CACHE PATH "Explicit gfxrecon-gui path override")
+set(FURY_GFXRECON_VERSION "v0.1.3")
+set(FURY_GFXRECON_STAGE OFF)
+if(FURY_WITH_GFXRECON AND ((OS_MACOSX AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64") OR (OS_WINDOWS AND CMAKE_SIZEOF_VOID_P EQUAL 8)))
+	if(NOT FURY_GFXRECON_HOME)
+		if(OS_MACOSX)
+			set(FURY_GFXRECON_PLATFORM "macos-arm64")
+			set(FURY_GFXRECON_HASH "9cc2974e769740656220c0bb12f889c459932aa4d8cc6cf58425f4bfb7945366")
+		else()
+			set(FURY_GFXRECON_PLATFORM "windows-x64")
+			set(FURY_GFXRECON_HASH "53150bfef74c9948b2a8ca1d6d6fa1186a58ff4d680bf097dd5bbbbab8ea2155")
+		endif()
+		set(FURY_GFXRECON_HOME "${PROJECT_SOURCE_DIR}/ThirdParty/gfxrecon-gui/${FURY_GFXRECON_VERSION}/${FURY_GFXRECON_PLATFORM}")
+		include("${PROJECT_SOURCE_DIR}/../tools/cmake/FetchPinnedArchive.cmake")
+		fetch_pinned_archive(
+			DEST_DIR "${FURY_GFXRECON_HOME}"
+			VERSION "${FURY_GFXRECON_VERSION}"
+			URL "https://github.com/sindney/gfxrecon-gui/releases/download/${FURY_GFXRECON_VERSION}/gfxrecon-gui-${FURY_GFXRECON_PLATFORM}.zip"
+			ARCHIVE ZIP
+			HASH "${FURY_GFXRECON_HASH}"
+			SUBPATH "gfxrecon-gui")
+	endif()
+	if(OS_MACOSX)
+		set(FURY_GFXRECON_CLI_NAME "gfxrecon-cli")
+		set(FURY_GFXRECON_GUI_NAME "gfxrecon-gui.app")
+	else()
+		set(FURY_GFXRECON_CLI_NAME "gfxrecon-cli.exe")
+		set(FURY_GFXRECON_GUI_NAME "gfxrecon-gui.exe")
+	endif()
+	if(NOT FURY_GFXRECON_CLI)
+		set(FURY_GFXRECON_CLI "${FURY_GFXRECON_HOME}/${FURY_GFXRECON_CLI_NAME}")
+	endif()
+	if(NOT FURY_GFXRECON_GUI)
+		set(FURY_GFXRECON_GUI "${FURY_GFXRECON_HOME}/${FURY_GFXRECON_GUI_NAME}")
+	endif()
+	if(EXISTS "${FURY_GFXRECON_CLI}" AND EXISTS "${FURY_GFXRECON_GUI}")
+		set(FURY_GFXRECON_STAGE ON)
+	endif()
+endif()
+
 # Staging the vendored tool payloads (ktx CLI, slang compiler) into the
 # shared runtime output dir. One target, one pass: a per-target copy step
 # would have three concurrent copies writing the same directory and the
@@ -797,9 +841,9 @@ set(FURY_RUNTIME_OUTPUT_DIR "${PROJECT_SOURCE_DIR}/../examples" CACHE PATH "Runt
 #   - Slang compiler + modules (see ThirdParty/slang/README.md): the vendored
 #     package layout is staged under <exe dir>/slang/ so libslang and its GLSL
 #     modules resolve at runtime.
-if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN))
+if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN) OR FURY_GFXRECON_STAGE)
 	add_custom_target(fury_stage_tools
-		COMMENT "Staging ktx, slang, and MoltenVK next to the engine binaries")
+		COMMENT "Staging ktx, slang, MoltenVK, and gfxrecon next to the engine binaries")
 	if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}")
 		add_custom_command(TARGET fury_stage_tools POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -826,6 +870,13 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 			COMMAND ${CMAKE_COMMAND} -E copy_directory
 				"${FURY_MOLTENVK_DIR}"
 				"${FURY_RUNTIME_OUTPUT_DIR}"
+			VERBATIM)
+	endif()
+	if(FURY_GFXRECON_STAGE)
+		add_custom_command(TARGET fury_stage_tools POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_directory
+				"${FURY_GFXRECON_HOME}"
+				"${FURY_RUNTIME_OUTPUT_DIR}/gfxrecon-gui"
 			VERBATIM)
 	endif()
 endif()
@@ -929,6 +980,12 @@ function(fury_add_target NAME)
 	# is skipped with a status message when no Python interpreter is on
 	# PATH, so the build still succeeds.
 	if(FURY_DOCGEN)
+		if(NAME STREQUAL "fury")
+			add_custom_command(TARGET ${NAME} POST_BUILD
+				COMMAND $<TARGET_FILE:${NAME}> --console-doc "${PROJECT_SOURCE_DIR}/../docs/CONSOLE_API.md"
+				COMMENT "Regenerating docs/CONSOLE_API.md from the console registry"
+				VERBATIM)
+		endif()
 		if(NOT COMMAND find_package OR 1)
 			find_package(Python3 COMPONENTS Interpreter QUIET)
 		endif()
@@ -1041,6 +1098,24 @@ else()
 endif()
 
 if(BUILD_TESTING)
+	add_executable(console_manager_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ConsoleManagerTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp)
+	target_include_directories(console_manager_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(console_manager_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME console_manager COMMAND console_manager_tests)
+
+	add_executable(gpu_capture_client_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/GpuCaptureClientTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/GpuCaptureClient.cpp)
+	target_include_directories(gpu_capture_client_tests PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
+	if(MSVC)
+		target_compile_definitions(gpu_capture_client_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME gpu_capture_client COMMAND gpu_capture_client_tests)
+
 	add_executable(vegetation_math_tests ${PROJECT_SOURCE_DIR}/../tests/native/VegetationMathTests.cpp)
 	target_include_directories(vegetation_math_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME vegetation_math COMMAND vegetation_math_tests)

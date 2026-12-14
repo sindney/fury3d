@@ -1,0 +1,33 @@
+#ifndef _FURY_CONSOLE_FEATURES_H_
+#define _FURY_CONSOLE_FEATURES_H_
+
+#include <string>
+
+#include "Macros.h"
+#include "Pipeline.h"
+
+namespace fury
+{
+	namespace ConsoleFeatures
+	{
+		FURY_API void EnsureRegistered();
+
+		FURY_API bool SetHDR(bool value, std::string& error);
+		FURY_API bool SetCascadedShadowMap(bool value, std::string& error);
+		FURY_API bool SetDebugSwitch(PipelineSwitch key, bool value);
+		FURY_API bool GetDebugSwitch(PipelineSwitch key);
+		FURY_API void SetEditorGrid(bool value);
+		FURY_API bool GetEditorGrid();
+
+		FURY_API bool GIEnabled();
+		FURY_API void SetGIEnabled(bool value);
+		FURY_API bool GISkyOcclusion();
+		FURY_API void SetGISkyOcclusion(bool value);
+		FURY_API bool GISkyOcclusionOverride(bool& value);
+		FURY_API int GIDebugMode();
+		FURY_API void SetGIDebugMode(int value);
+		FURY_API bool GIDebugModeOverride(int& value);
+	}
+}
+
+#endif // _FURY_CONSOLE_FEATURES_H_

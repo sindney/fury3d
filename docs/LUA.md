@@ -110,11 +110,20 @@ after the script path: `--screenshot <path>` / `--screenshot-frame <N>` /
 `--screenshot-series <path,N,interval>` drive debug PNG capture, `--gpu-dump
 <dir>` / `--gpu-dump-frame <N>` write a full GPU frame dump, and `--rhi=<name>`
 selects the render backend (see `docs/CLI.md`). All are stripped from `arg`
-before the script sees it; scripts run identically with or without them. The
-editor script additionally consumes `--gpu-profiler <dir>` (open the GPU
-Capture Profiler on a `--gpu-dump` capture) and `--gpu-profiler=<dir>`. See
-`docs/CLI.md` (sections "Screenshot mode" and "GPU capture profiler") for the
+before the script sees it; scripts run identically with or without them. See
+`docs/CLI.md` (sections "Screenshot mode" and "Console and GPU capture") for the
 full reference.
+
+`Console.Execute(line)` dispatches the same native command registry used by the
+grave-accent overlay, including in headless `fury exec` tests. It returns
+`status, text`, where status is `success`, `error`, or `unhandled`:
+
+```lua
+local status, text = Console.Execute("r.csm.split 3")
+assert(status == "success", text)
+```
+
+The overlay queues work for the game-thread point before frame gather; Lua dispatch is immediate on its calling game thread. Generated command metadata lives in `docs/CONSOLE_API.md`.
 
 ## Hello, world
 

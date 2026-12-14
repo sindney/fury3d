@@ -14,6 +14,30 @@
  },
  "tests": [
   {
+   "id": "console_smoke",
+   "lane": "headless",
+   "script": "{tests}/lua/console_smoke.lua",
+   "scene": "Projects/feature/feature.bin",
+   "tags": ["console", "smoke"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_render_smoke",
+   "lane": "headless",
+   "script": "{tests}/lua/console_render_smoke.lua",
+   "scene": "Projects/feature/feature.bin",
+   "tags": ["console", "render", "postprocess", "gi"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_streaming_smoke",
+   "lane": "headless",
+   "script": "{tests}/lua/console_streaming_smoke.lua",
+   "scene": "Projects/feature/feature.bin",
+   "tags": ["console", "streaming"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
    "id": "sphere_uv",
    "lane": "headless",
    "script": "{tests}/lua/sphere_uv.lua",

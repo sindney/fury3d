@@ -11,6 +11,9 @@
 #include "Fury/Camera.h"
 #include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/ClusterRenderer.h"
+#include "Fury/Console.h"
+#include "Fury/ConsoleFeatures.h"
+#include "Fury/ConsoleInput.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/EditorRenderJobs.h"
@@ -37,6 +40,7 @@
 #include "Fury/MeshUtil.h"
 #include "Fury/OceanComponent.h"
 #include "Fury/OceanWaves.h"
+#include "Fury/OcTree.h"
 #include "Fury/Pass.h"
 #include "Fury/Pipeline.h"
 #include "Fury/PostProcessEffect.h"
@@ -109,6 +113,8 @@ extern float g_SnapScale;
 // applied to the pipeline switch per frame from the viewport
 // toolbar so pipeline recreation (scene reload) keeps the choice.
 bool g_ShowGrid = true;
+bool g_FocusConsoleInput = false;
+int g_SelectedShadowLightIndex = 0;
 
 // Tracy profiler toggle (persisted via the FuryEditor settings handler,
 // applied by Engine::SetTracyEnabled). Default ON = armed; with
@@ -150,6 +156,7 @@ void RenderSettingsWindow(bool* open) {
 		// Reference grid -- persisted editor state (see g_ShowGrid);
 		// the viewport toolbar's Grid checkbox binds the same global.
 		if (ImGui::Checkbox("Show Grid", &g_ShowGrid)) {
+			ConsoleFeatures::SetEditorGrid(g_ShowGrid);
 			ImGui::MarkIniSettingsDirty();
 		}
 
@@ -252,20 +259,8 @@ void RenderSettingsWindow(bool* open) {
 		if (Pipeline::Active && settings) {
 			bool hdr = settings->IsHDR();
 			if (ImGui::Checkbox("HDR (rgba16f + ACES tonemap)", &hdr)) {
-				settings->SetHDR(hdr);
-				Pipeline::Active->SetHDRMode(hdr);
-				static const char* kLdrPipeline = "Resource/Pipeline/DeferredLightingLambert.json";
-				static const char* kHdrPipeline = "Resource/Pipeline/DeferredLightingPBR.json";
-				const std::string &cur = settings->GetPipelinePath();
-				if (cur.empty() || cur == kLdrPipeline || cur == kHdrPipeline) {
-					const char* next = hdr ? kHdrPipeline : kLdrPipeline;
-					if (cur != next) {
-						if (FileUtil::LoadFile(Pipeline::Active, FileUtil::GetAbsPath(next)))
-							settings->SetPipelinePath(next);
-						else
-							FURYW << "HDR toggle: failed to load pipeline " << next;
-					}
-				}
+				std::string error;
+				if (!ConsoleFeatures::SetHDR(hdr, error)) FURYW << "HDR toggle: " << error;
 				Editor::MarkSceneDirty();
 			}
 
@@ -357,8 +352,8 @@ void RenderSettingsWindow(bool* open) {
 
 			bool csm = settings->IsCascadedShadowMap();
 			if (ImGui::Checkbox("Cascaded Shadow Map (CSM)", &csm)) {
-				settings->SetCascadedShadowMap(csm);
-				Pipeline::Active->SetSwitch(PipelineSwitch::CASCADED_SHADOW_MAP, csm);
+				std::string error;
+				if (!ConsoleFeatures::SetCascadedShadowMap(csm, error)) FURYW << "CSM toggle: " << error;
 				Editor::MarkSceneDirty();
 			}
 
@@ -639,15 +634,10 @@ void RenderSettingsWindow(bool* open) {
 }
 
 // ----------------------------------------------------------------
-// Profiler window (Perf / GBuffer / Shadows tabs)
+// Profiler window (Perf / Streaming / GBuffer tabs)
 // ----------------------------------------------------------------
 namespace {
-// Shadows tab light-selector state. Index into the sorted
-// shadow-casting light list (always >= 0; clamped to range at the
-// top of each Shadows tab render). Session-local; matches the
-// existing pattern (e.g. draw_light_bounds) of keeping editor
-// toggles in static state rather than imgui.ini.
-int g_SelectedShadowLightIndex = 0;
+// GBuffer shadow light-selector index, preserved across Profiler visibility and tab switches.
 
 // Recursive helper: collect every SceneNode whose Light casts shadows.
 void CollectShadowCasters(const std::shared_ptr<SceneNode> &node,
@@ -683,114 +673,206 @@ static int LightTypeRank(LightType type) {
 	}
 	return 3;
 }
+
+const char* ShadowLightTypeName(LightType type) {
+	switch (type) {
+	case LightType::DIRECTIONAL: return "DIRECTIONAL";
+	case LightType::POINT: return "POINT";
+	case LightType::SPOT: return "SPOT";
+	}
+	return "UNKNOWN";
+}
+double g_CopiedTooltipUntil = 0.0;
+
+void CopyableRow(const char* name, const std::string& value) {
+	ImGui::PushID(name);
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+	if (ImGui::Selectable(name, false, ImGuiSelectableFlags_SpanAllColumns)) {
+		std::string copied = std::string(name) + ": " + value;
+		ImGui::SetClipboardText(copied.c_str());
+		g_CopiedTooltipUntil = ImGui::GetTime() + 1.0;
+	}
+	if (ImGui::IsItemHovered() && ImGui::GetTime() < g_CopiedTooltipUntil) ImGui::SetTooltip("Copied");
+	ImGui::TableSetColumnIndex(1);
+	ImGui::TextUnformatted(value.c_str());
+	ImGui::PopID();
+}
+
+std::string UIntText(uint64_t value) { return std::to_string(static_cast<unsigned long long>(value)); }
+
 void RenderProfilerPerfTab() {
 	static float upper_bound = 100.0f;
 	const float curFps = ImGui::GetIO().Framerate;
 	while (curFps > upper_bound) upper_bound += 50;
 	while (upper_bound - 50 > curFps) upper_bound -= 50;
-
-	// Use ImGui's built-in PlotLines; no need to maintain a
-	// per-label ring buffer for the editor's profiler tab.
 	static float values[120] = {};
 	static int values_offset = 0;
 	values[values_offset] = curFps;
 	values_offset = (values_offset + 1) % IM_ARRAYSIZE(values);
-
 	char overlay[64];
 	std::snprintf(overlay, sizeof(overlay), "FPS %d", (int)curFps);
 	ImGui::PlotLines("##fps", values, IM_ARRAYSIZE(values), values_offset,
-					 overlay, 1.0f, upper_bound, ImVec2(-FLT_MIN, 60));
-
-	ImGui::Separator();
-	ImGui::Text("CPU Mem: %u mb", BufferManager::Instance()->GetMemoryInMegaByte(false));
-	ImGui::Text("GPU Mem: %u mb", BufferManager::Instance()->GetMemoryInMegaByte(true));
-	if (auto streaming = AssetStreamingRuntime::Manager())
-	{
-		ImGui::Separator();
-		ImGui::Text("Streaming");
-		bool paused = streaming->Paused();
-		if (ImGui::Checkbox("Paused", &paused))
-			paused ? streaming->Pause() : streaming->Resume();
-		ImGui::SameLine();
-		bool fullDetail = streaming->FullDetailForced();
-		if (ImGui::Checkbox("Force full detail", &fullDetail))
-			streaming->ForceFullDetail(fullDetail);
-		ImGui::SameLine();
-		if (ImGui::Button("Flush"))
-			AssetStreamingRuntime::Flush();
-		for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh })
-		{
-			const bool texture = kind == AssetStreamKind::Texture;
-			AssetStreamPoolStats stats = streaming->PoolStats(kind);
-			ImGui::Text("%s: resident %.2f MiB, base %.2f MiB, reserved %.2f MiB, peak %.2f MiB",
-				texture ? "Texture" : "Mesh", stats.residentBytes / 1048576.0, stats.baseBytes / 1048576.0,
-				stats.reservedBytes / 1048576.0, stats.peakBytes / 1048576.0);
-			ImGui::Text("Budget %.0f MiB, reads %zu, uploads %zu, retirements %zu%s",
-				stats.configuredBytes / 1048576.0, stats.queuedReads, stats.queuedUploads,
-				stats.deferredReleases, stats.overBudget ? " (over budget)" : "");
+		overlay, 1.0f, upper_bound, ImVec2(-FLT_MIN, 60));
+	if (ImGui::BeginTable("PerfMetrics", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+		ImGui::TableSetupColumn("Metric");
+		ImGui::TableSetupColumn("Value");
+		ImGui::TableHeadersRow();
+		CopyableRow("CPU Mem", UIntText(BufferManager::Instance()->GetMemoryInMegaByte(false)) + " mb");
+		CopyableRow("GPU Mem", UIntText(BufferManager::Instance()->GetMemoryInMegaByte(true)) + " mb");
+		CopyableRow("DrawCall", UIntText(RenderUtil::Instance()->GetDrawCall()));
+		CopyableRow("Triangles", UIntText(RenderUtil::Instance()->GetTriangleCount()));
+		CopyableRow("Mesh", UIntText(RenderUtil::Instance()->GetMeshCount()));
+		CopyableRow("SkinnedMesh", UIntText(RenderUtil::Instance()->GetSkinnedMeshCount()));
+		CopyableRow("Light", UIntText(RenderUtil::Instance()->GetLightCount()));
+		if (Pipeline::Active && Pipeline::Active->GetCurrentCamera()) {
+			auto camNode = Pipeline::Active->GetCurrentCamera();
+			auto wp = camNode->GetWorldPosition();
+			Vector4 eRad = MathUtil::QuatToEulerRad(camNode->GetWorldRoattion());
+			char position[96], rotation[96];
+			std::snprintf(position, sizeof(position), "%.2f, %.2f, %.2f", wp.x, wp.y, wp.z);
+			std::snprintf(rotation, sizeof(rotation), "%.1f, %.1f, %.1f",
+				eRad.x * MathUtil::RadToDeg, eRad.y * MathUtil::RadToDeg, eRad.z * MathUtil::RadToDeg);
+			CopyableRow("Camera Position", position);
+			CopyableRow("Camera Rotation", rotation);
 		}
-		AssetStreamCounters counters = streaming->Counters();
-		ImGui::Text("Promotions %llu, evictions %llu, failures %llu, stale %llu",
-			(unsigned long long)counters.promotions, (unsigned long long)counters.evictions,
-			(unsigned long long)counters.failures, (unsigned long long)counters.staleResults);
-		if (ImGui::CollapsingHeader("Streaming assets") && Scene::Active)
-		{
-			auto manager = Scene::Active->GetEntityManager();
-			size_t shown = 0;
-			manager->ForEach<Texture>([&](const Texture::Ptr& texture)
-			{
-				if (!texture->IsStreamed()) return true;
-				AssetResidency residency = streaming->Residency(texture->GetStreamRegistration().key);
-				ImGui::Text("%s: desired %u, resident %u, pending %d, failures %llu, state %d",
-					texture->GetFilePath().c_str(), residency.desiredLevel, residency.residentFinest,
-					residency.pending ? 1 : 0, (unsigned long long)residency.failures, (int)residency.state);
-				return ++shown < 32;
-			});
-			manager->ForEach<Mesh>([&](const Mesh::Ptr& mesh)
-			{
-				if (!mesh->IsStreamed()) return true;
-				AssetResidency residency = streaming->Residency(mesh->GetStreamRegistration().key);
-				ImGui::Text("%s: desired %u, resident %u, pending %d, failures %llu, state %d",
-					mesh->GetName().c_str(), residency.desiredLevel, residency.residentFinest,
-					residency.pending ? 1 : 0, (unsigned long long)residency.failures, (int)residency.state);
-				return ++shown < 64;
-			});
+		if (Scene::Active) {
+			if (auto octree = std::dynamic_pointer_cast<OcTree>(Scene::Active->GetSceneManager())) {
+				CopyableRow("OcTree Scene Nodes", UIntText(octree->GetTotalSceneNodeCount()));
+				CopyableRow("OcTree Occupied Nodes", UIntText(octree->GetOccupiedNodeCount()));
+				CopyableRow("OcTree Max Depth", UIntText(octree->GetMaxOccupiedDepth()));
+			}
+			std::map<unsigned int, size_t> lodCounts;
+			std::function<void(const SceneNode::Ptr&)> walk = [&](const SceneNode::Ptr& node) {
+				if (!node) return;
+				if (auto render = node->GetComponent<MeshRender>()) ++lodCounts[render->GetActiveLod()];
+				if (auto instances = node->GetComponent<InstancedMeshRender>())
+					for (const auto& batch : instances->GetBatches()) lodCounts[batch.LodTier] += batch.WorldMatrices.size();
+				for (unsigned int i = 0; i < node->GetChildCount(); ++i) walk(node->GetChildAt(i));
+			};
+			walk(Scene::Active->GetRootNode());
+			for (const auto& [lod, count] : lodCounts)
+				CopyableRow(("LOD " + std::to_string(lod)).c_str(), UIntText(count));
 		}
-	}
-
-	ImGui::Separator();
-	ImGui::Text("DrawCall: %u", RenderUtil::Instance()->GetDrawCall());
-	ImGui::Text("Triangles: %u", RenderUtil::Instance()->GetTriangleCount());
-	ImGui::Text("Mesh: %u", RenderUtil::Instance()->GetMeshCount());
-	ImGui::Text("SkinnedMesh: %u", RenderUtil::Instance()->GetSkinnedMeshCount());
-	ImGui::Text("Light: %u", RenderUtil::Instance()->GetLightCount());
-
-	// Current-camera readout -- for matching a co-debugger's view.
-	if (Pipeline::Active && Pipeline::Active->GetCurrentCamera())
-	{
-		auto camNode = Pipeline::Active->GetCurrentCamera();
-		auto wp = camNode->GetWorldPosition();
-		Quaternion q = camNode->GetWorldRoattion();
-		Vector4 eRad = MathUtil::QuatToEulerRad(q);
-		float yawDeg = eRad.x * MathUtil::RadToDeg;
-		float pitchDeg = eRad.y * MathUtil::RadToDeg;
-		float rollDeg = eRad.z * MathUtil::RadToDeg;
-		ImGui::Separator();
-		ImGui::Text("pos %.2f, %.2f, %.2f", wp.x, wp.y, wp.z);
-		ImGui::Text("rot %.1f, %.1f, %.1f", yawDeg, pitchDeg, rollDeg);
-		ImGui::SameLine();
-		if (ImGui::Button("Copy"))
-		{
-			char buf[160];
-			std::snprintf(buf, sizeof(buf),
-				"pos: %.3f %.3f %.3f\n"
-				"rot: %.2f %.2f %.2f",
-				wp.x, wp.y, wp.z,
-				yawDeg, pitchDeg, rollDeg);
-			ImGui::SetClipboardText(buf);
-		}
+		ImGui::EndTable();
 	}
 }
+
+struct StreamingAssetRow {
+	std::string type;
+	std::string name;
+	std::string residency;
+	uint64_t cpuBytes = 0;
+	uint64_t rhiBytes = 0;
+};
+
+void RenderProfilerStreamingTab() {
+	auto streaming = AssetStreamingRuntime::Manager();
+	if (!streaming) {
+		ImGui::TextDisabled("(streaming manager unavailable)");
+		return;
+	}
+	bool paused = streaming->Paused();
+	if (ImGui::Checkbox("Paused", &paused)) paused ? streaming->Pause() : streaming->Resume();
+	ImGui::SameLine();
+	bool fullDetail = streaming->FullDetailForced();
+	if (ImGui::Checkbox("Force full detail", &fullDetail)) streaming->ForceFullDetail(fullDetail);
+	ImGui::SameLine();
+	if (ImGui::Button("Flush")) AssetStreamingRuntime::Flush();
+	for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh }) {
+		const char* prefix = kind == AssetStreamKind::Texture ? "Texture" : "Mesh";
+		AssetStreamPoolStats stats = streaming->PoolStats(kind);
+		const double used = static_cast<double>(stats.residentBytes + stats.reservedBytes);
+		const double budget = static_cast<double>(stats.configuredBytes);
+		const float fraction = budget > 0.0 ? static_cast<float>(std::min(1.0, used / budget)) : (used > 0.0 ? 1.0f : 0.0f);
+		char overlay[128];
+		std::snprintf(overlay, sizeof(overlay), "%s Pool %.1f / %.1f MiB (%.0f%%)",
+			prefix, used / 1048576.0, budget / 1048576.0, budget > 0.0 ? used * 100.0 / budget : (used > 0.0 ? 100.0 : 0.0));
+		ImGui::PushID(prefix);
+		if (stats.overBudget) ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.85f, 0.2f, 0.2f, 1.0f));
+		ImGui::ProgressBar(fraction, ImVec2(-FLT_MIN, 0.0f), overlay);
+		if (stats.overBudget) ImGui::PopStyleColor();
+		ImGui::PopID();
+	}
+	if (ImGui::BeginTable("StreamingSummary", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+		ImGui::TableSetupColumn("Metric");
+		ImGui::TableSetupColumn("Value");
+		ImGui::TableHeadersRow();
+		for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh }) {
+			const char* prefix = kind == AssetStreamKind::Texture ? "Texture" : "Mesh";
+			AssetStreamPoolStats stats = streaming->PoolStats(kind);
+			CopyableRow((std::string(prefix) + " Pool Budget").c_str(), UIntText(stats.configuredBytes));
+			CopyableRow((std::string(prefix) + " Resident Bytes").c_str(), UIntText(stats.residentBytes));
+			CopyableRow((std::string(prefix) + " Base Bytes").c_str(), UIntText(stats.baseBytes));
+			CopyableRow((std::string(prefix) + " Reserved Bytes").c_str(), UIntText(stats.reservedBytes));
+			CopyableRow((std::string(prefix) + " Peak Bytes").c_str(), UIntText(stats.peakBytes));
+			CopyableRow((std::string(prefix) + " Queued Reads").c_str(), UIntText(stats.queuedReads));
+			CopyableRow((std::string(prefix) + " Queued Uploads").c_str(), UIntText(stats.queuedUploads));
+			CopyableRow((std::string(prefix) + " Deferred Releases").c_str(), UIntText(stats.deferredReleases));
+		}
+		AssetStreamCounters counters = streaming->Counters();
+		CopyableRow("Requests", UIntText(counters.requests));
+		CopyableRow("Completions", UIntText(counters.completions));
+		CopyableRow("Promotions", UIntText(counters.promotions));
+		CopyableRow("Evictions", UIntText(counters.evictions));
+		CopyableRow("Failures", UIntText(counters.failures));
+		CopyableRow("Stale Results", UIntText(counters.staleResults));
+		ImGui::EndTable();
+	}
+	std::vector<StreamingAssetRow> rows;
+	if (Scene::Active) {
+		auto entities = Scene::Active->GetEntityManager();
+		auto append = [&](const char* type, const std::string& name, const AssetStreamRegistration& registration) {
+			AssetResidency residency = streaming->Residency(registration.key);
+			rows.push_back({ type, name, std::to_string((int)residency.state) + " / " +
+				std::to_string(residency.residentFinest) + " (desired " + std::to_string(residency.desiredLevel) + ")",
+				residency.committedCpuBytes, residency.committedRhiBytes });
+		};
+		entities->ForEach<Texture>([&](const Texture::Ptr& texture) {
+			if (texture->IsStreamed()) append("Texture", texture->GetFilePath(), texture->GetStreamRegistration());
+			return true;
+		});
+		entities->ForEach<Mesh>([&](const Mesh::Ptr& mesh) {
+			if (mesh->IsStreamed()) append("Mesh", mesh->GetName(), mesh->GetStreamRegistration());
+			return true;
+		});
+	}
+	ImGui::Separator();
+	if (ImGui::BeginTable("StreamingAssets", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
+		ImVec2(0, 240))) {
+		ImGui::TableSetupColumn("Type");
+		ImGui::TableSetupColumn("Name");
+		ImGui::TableSetupColumn("Residency/LOD");
+		ImGui::TableSetupColumn("CPU Bytes");
+		ImGui::TableSetupColumn("RHI Bytes");
+		ImGui::TableHeadersRow();
+		ImGuiListClipper clipper;
+		clipper.Begin((int)rows.size());
+		while (clipper.Step()) {
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+				const auto& row = rows[i];
+				ImGui::PushID(i);
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				if (ImGui::Selectable((row.type + " - " + row.name).c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
+					std::string copied = row.type + "\t" + row.name + "\t" + row.residency + "\t" +
+						UIntText(row.cpuBytes) + "\t" + UIntText(row.rhiBytes);
+					ImGui::SetClipboardText(copied.c_str());
+					g_CopiedTooltipUntil = ImGui::GetTime() + 1.0;
+				}
+				if (ImGui::IsItemHovered() && ImGui::GetTime() < g_CopiedTooltipUntil) ImGui::SetTooltip("Copied");
+				ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(row.name.c_str());
+				ImGui::TableSetColumnIndex(2); ImGui::TextUnformatted(row.residency.c_str());
+				ImGui::TableSetColumnIndex(3); ImGui::TextUnformatted(UIntText(row.cpuBytes).c_str());
+				ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(UIntText(row.rhiBytes).c_str());
+				ImGui::PopID();
+			}
+		}
+		ImGui::EndTable();
+	}
+}
+
+void RenderProfilerShadowSection();
 
 void RenderProfilerGBufferTab() {
 	if (!Pipeline::Active) {
@@ -872,9 +954,10 @@ void RenderProfilerGBufferTab() {
 	if (Pipeline::Active->GetDebugViewTexture()) {
 		show("Debug View (SSAO/SSR):", "debug_view", false);
 	}
+	RenderProfilerShadowSection();
 }
 
-void RenderProfilerShadowsTab() {
+void RenderProfilerShadowSection() {
 	if (!Pipeline::Active) {
 		ImGui::TextDisabled("(no active pipeline)");
 		return;
@@ -885,8 +968,6 @@ void RenderProfilerShadowsTab() {
 	}
 
 	ImGui::Separator();
-
-	// 1. Walk the active scene to collect every Shadow-casting Light.
 	//    We walk SceneNode directly (instead of RenderQuery::lightNodes)
 	//    because RenderQuery is frustum-culled; off-screen lights that
 	//    are still candidates should appear in the dropdown.
@@ -922,7 +1003,7 @@ void RenderProfilerShadowsTab() {
 		auto selNode = shadowLightNodes[g_SelectedShadowLightIndex];
 		auto selLight = selNode->GetComponent<Light>();
 		static thread_local std::string previewBuf;
-		previewBuf = EnumUtil::LightTypeToString(selLight->GetType());
+		previewBuf = ShadowLightTypeName(selLight->GetType());
 		previewBuf += " - ";
 		previewBuf += selNode->GetName();
 
@@ -932,7 +1013,7 @@ void RenderProfilerShadowsTab() {
 			for (int i = 0; i < (int)shadowLightNodes.size(); ++i) {
 				auto n = shadowLightNodes[i];
 				auto l = n->GetComponent<Light>();
-				std::string entry = EnumUtil::LightTypeToString(l->GetType());
+				std::string entry = ShadowLightTypeName(l->GetType());
 				entry += " - ";
 				entry += n->GetName();
 				bool sel = (g_SelectedShadowLightIndex == i);
@@ -951,7 +1032,7 @@ void RenderProfilerShadowsTab() {
 		auto light = lightNode->GetComponent<Light>();
 		if (!light) return;
 
-		const std::string typeName = EnumUtil::LightTypeToString(light->GetType());
+		const std::string typeName = ShadowLightTypeName(light->GetType());
 		std::string header = "Shadow - ";
 		header += typeName;
 		header += " ";
@@ -973,7 +1054,8 @@ void RenderProfilerShadowsTab() {
 				const std::string baseKey = "ShadowCsm:" +
 					std::to_string(static_cast<unsigned long long>(
 						reinterpret_cast<uintptr_t>(lightNode.get()))) + ":";
-				for (int i = 0; i < 4; ++i)
+				const int cascadeCount = Scene::Active->GetRenderSettings()->GetCsmSplitCount();
+				for (int i = 0; i < cascadeCount; ++i)
 				{
 					const std::string key = baseKey + std::to_string(i);
 					Editor::QueueOverlayJob([key, shadowTex, i]() {
@@ -1013,21 +1095,14 @@ void RenderProfilerShadowsTab() {
 				}
 
 				ImGui::BeginGroup();
-				for (int row = 0; row < 2; ++row) {
-					// PushID per Image so each cube face has a unique
-					// ImGui item ID; the 4-Image grid (2x2 slice faces)
-					// would otherwise collide on the empty-label ID.
-					ImGui::PushID(row * 2);
-					ImGui::Image((ImTextureID)(intptr_t)DisplayTextureId(baseKey + std::to_string(row * 2)),
-								 ImVec2(128, 128), ImVec2(0, 1), ImVec2(1, 0));
-					ImGui::PopID();
-					ImGui::SameLine(140);
-					ImGui::PushID(row * 2 + 1);
-					ImGui::Image((ImTextureID)(intptr_t)DisplayTextureId(baseKey + std::to_string(row * 2 + 1)),
-								 ImVec2(128, 128), ImVec2(0, 1), ImVec2(1, 0));
-					ImGui::PopID();
-				}
-				ImGui::EndGroup();
+				for (int i = 0; i < cascadeCount; ++i) {
+				if ((i % 2) == 1) ImGui::SameLine(140);
+				ImGui::PushID(i);
+				ImGui::Image((ImTextureID)(intptr_t)DisplayTextureId(baseKey + std::to_string(i)),
+					ImVec2(128, 128), ImVec2(0, 1), ImVec2(1, 0));
+				ImGui::PopID();
+			}
+			ImGui::EndGroup();
 			} else {
 				// ImGui stores a raw texture ID. Keep its Texture alive in the
 				// packet too, so the pool cannot reuse it before GUI submission.
@@ -1146,12 +1221,12 @@ void RenderProfilerWindow(bool* open) {
 			RenderProfilerPerfTab();
 			ImGui::EndTabItem();
 		}
-		if (ImGui::BeginTabItem("GBuffer###prof:gbuffer")) {
-			RenderProfilerGBufferTab();
+		if (ImGui::BeginTabItem("Streaming###prof:streaming")) {
+			RenderProfilerStreamingTab();
 			ImGui::EndTabItem();
 		}
-		if (ImGui::BeginTabItem("Shadows###prof:shadows")) {
-			RenderProfilerShadowsTab();
+		if (ImGui::BeginTabItem("GBuffer###prof:gbuffer")) {
+			RenderProfilerGBufferTab();
 			ImGui::EndTabItem();
 		}
 		ImGui::EndTabBar();
@@ -1723,6 +1798,7 @@ ImVec4 ColorForLevel(LogLevel l) {
 
 void RenderConsoleWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 320), ImGuiCond_FirstUseEver);
+	if (g_FocusConsoleInput) ImGui::SetNextWindowFocus();
 	if (!ImGui::Begin("Console", open)) {
 		ImGui::End();
 		return;
@@ -1766,25 +1842,27 @@ void RenderConsoleWindow(bool* open) {
 	ImGui::EndChild();
 
 	static char buf[512] = {};
+	static ConsoleInputState inputState;
 	ImGui::PushItemWidth(-FLT_MIN);
-	bool reclaim_focus = false;
-	if (ImGui::InputText("##cmd", buf, sizeof(buf),
-						 ImGuiInputTextFlags_EnterReturnsTrue)) {
-		if (buf[0] != '\0') {
-			std::string line = buf;
-			GlobalLogBuffer().Push(LogLevel::Info, std::string("> ") + line);
-			if (g_CommandHandler) {
-				try {
-					g_CommandHandler(line);
-				} catch (...) {}
-			}
+	if (g_FocusConsoleInput) {
+		ImGui::SetKeyboardFocusHere();
+		g_FocusConsoleInput = false;
+	}
+	std::string submitted;
+	if (ConsoleInputText("##cmd", buf, sizeof(buf), inputState, submitted)) {
+		GlobalLogBuffer().Push(LogLevel::Info, std::string("> ") + submitted);
+		ConsoleResult nativeResult = Console::Execute(submitted);
+		if (nativeResult.status != ConsoleStatus::Unhandled) {
+			if (!nativeResult.text.empty())
+				GlobalLogBuffer().Push(nativeResult.status == ConsoleStatus::Error ? LogLevel::Error : LogLevel::Info,
+					nativeResult.text);
+		} else if (g_CommandHandler) {
+			try {
+				g_CommandHandler(submitted);
+			} catch (...) {}
 		}
-		buf[0] = '\0';
-		reclaim_focus = true;
 	}
 	ImGui::PopItemWidth();
-	ImGui::SetItemDefaultFocus();
-	if (reclaim_focus) ImGui::SetKeyboardFocusHere(-1);
 
 	ImGui::End();
 }
@@ -2899,13 +2977,13 @@ void RenderViewportToolbar() {
 	static int postfx_view = 0; // 0=none, 1=SSAO, 2=SSR
 	static int cluster_view = 0; // 0=none, 1=grid, 2=light count
 	static int geometry_cluster_view = 0; // 0=none, 1=LOD, 2=cluster ID
-	static bool draw_light_bounds = false;
-	static bool draw_mesh_bounds = false;
-	static bool draw_custom_bounds = false;
-	static bool draw_octree_bounds = false;
-	static bool lod_debug_on = false;
-	static bool buoyancy_debug = false;
-	static bool debug_xray = false;
+	bool draw_light_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS);
+	bool draw_mesh_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::MESH_BOUNDS);
+	bool draw_custom_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS);
+	bool draw_octree_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS);
+	bool lod_debug_on = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS);
+	bool buoyancy_debug = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG);
+	bool debug_xray = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::DEBUG_XRAY);
 
 	// Mirror the active sky's cloud debug view (the inspector changes
 	// it too); a submenu click writes every SkyAtmosphere in the scene.
@@ -2951,7 +3029,7 @@ void RenderViewportToolbar() {
 		walk(Scene::Active->GetRootNode());
 	}
 	int gi_debug = 0;
-	if (!giNodes.empty())
+	if (!ConsoleFeatures::GIDebugModeOverride(gi_debug) && !giNodes.empty())
 		if (auto volume = giNodes.front()->GetComponent<AdaptiveProbeVolume>())
 			gi_debug = std::clamp(static_cast<int>(volume->GetDebugMode()), 0, 9);
 
@@ -2963,6 +3041,10 @@ void RenderViewportToolbar() {
 	if (remaining > combo_w)
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + remaining - combo_w);
 
+	if (g_ShowGrid != ConsoleFeatures::GetEditorGrid()) {
+		g_ShowGrid = ConsoleFeatures::GetEditorGrid();
+		ImGui::MarkIniSettingsDirty();
+	}
 	bool overlayState[] = {
 		g_ShowGrid,
 		draw_light_bounds,
@@ -3060,9 +3142,7 @@ void RenderViewportToolbar() {
 			for (int i = 0; i < 10; ++i) {
 				if (ImGui::Selectable(kGIViews[i], gi_debug == i,
 									  ImGuiSelectableFlags_DontClosePopups)) {
-					for (auto &n : giNodes)
-						if (auto volume = n->GetComponent<AdaptiveProbeVolume>())
-							volume->SetDebugMode(static_cast<unsigned int>(i));
+					ConsoleFeatures::SetGIDebugMode(i);
 					gi_debug = i;
 				}
 			}
@@ -3135,28 +3215,27 @@ void RenderViewportToolbar() {
 						  "PostProcess submenus are single-select views.");
 
 	if (overlayState[0] != g_ShowGrid) {
-		// Reference grid toggle (persisted; Settings -> Editor -> Show
-		// Grid binds the same global). Applied per-frame below so
-		// pipeline recreation can't silently reset it.
 		g_ShowGrid = overlayState[0];
+		ConsoleFeatures::SetEditorGrid(g_ShowGrid);
 		ImGui::MarkIniSettingsDirty();
 	}
-	draw_light_bounds   = overlayState[1];
-	draw_mesh_bounds    = overlayState[2];
-	draw_custom_bounds  = overlayState[3];
-	draw_octree_bounds  = overlayState[4];
-	lod_debug_on        = overlayState[5];
-	buoyancy_debug      = overlayState[6];
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS, overlayState[1]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::MESH_BOUNDS, overlayState[2]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS, overlayState[3]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS, overlayState[4]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS, overlayState[5]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG, overlayState[6]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::DEBUG_XRAY, debug_xray);
 
 	if (Pipeline::Active) {
-		Pipeline::Active->SetSwitch(PipelineSwitch::EDITOR_GRID, g_ShowGrid);
-		Pipeline::Active->SetSwitch(PipelineSwitch::DEBUG_XRAY, debug_xray);
-		Pipeline::Active->SetSwitch(PipelineSwitch::LIGHT_BOUNDS, draw_light_bounds);
-		Pipeline::Active->SetSwitch(PipelineSwitch::MESH_BOUNDS, draw_mesh_bounds);
-		Pipeline::Active->SetSwitch(PipelineSwitch::CUSTOM_BOUNDS, draw_custom_bounds);
-		Pipeline::Active->SetSwitch(PipelineSwitch::OCTREE_BOUNDS, draw_octree_bounds);
-		Pipeline::Active->SetSwitch(PipelineSwitch::LOD_DEBUG_COLORS, lod_debug_on);
-		Pipeline::Active->SetSwitch(PipelineSwitch::BUOYANCY_DEBUG, buoyancy_debug);
+		Pipeline::Active->SetSwitch(PipelineSwitch::EDITOR_GRID, ConsoleFeatures::GetEditorGrid());
+		Pipeline::Active->SetSwitch(PipelineSwitch::DEBUG_XRAY, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::DEBUG_XRAY));
+		Pipeline::Active->SetSwitch(PipelineSwitch::LIGHT_BOUNDS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS));
+		Pipeline::Active->SetSwitch(PipelineSwitch::MESH_BOUNDS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::MESH_BOUNDS));
+		Pipeline::Active->SetSwitch(PipelineSwitch::CUSTOM_BOUNDS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS));
+		Pipeline::Active->SetSwitch(PipelineSwitch::OCTREE_BOUNDS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS));
+		Pipeline::Active->SetSwitch(PipelineSwitch::LOD_DEBUG_COLORS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS));
+		Pipeline::Active->SetSwitch(PipelineSwitch::BUOYANCY_DEBUG, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG));
 		Pipeline::Active->SetSwitch(PipelineSwitch::SSAO_VIEW, postfx_view == 1);
 		Pipeline::Active->SetSwitch(PipelineSwitch::SSR_VIEW, postfx_view == 2);
 		Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTER_GRID_VIEW, cluster_view == 1);

@@ -604,27 +604,16 @@ local function on_init()
         print("Editor: loaded " .. pp_loaded .. " postprocess effect(s)")
     end
 
-    local startup, editors, gpu_capture
+    local startup, editors
     local i = 1
     while arg and arg[i] do
         local value = arg[i]
-        if value == "--gpu-profiler" then
-            gpu_capture = arg[i + 1] or ""
-            i = i + 2
-        else
-            gpu_capture = value:match("^%-%-gpu%-profiler=(.*)$") or gpu_capture
-            if not value:match("^%-%-gpu%-profiler=") then
-                if not startup then
-                    startup = value
-                elseif not editors then
-                    editors = value
-                end
-            end
-            i = i + 1
+        if not startup then
+            startup = value
+        elseif not editors then
+            editors = value
         end
-    end
-    if gpu_capture then
-        Editor.OpenGpuProfiler(gpu_capture)
+        i = i + 1
     end
     if startup and startup ~= "" then
         local resolved = resolve_startup_scene(startup)

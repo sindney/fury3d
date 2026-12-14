@@ -23,6 +23,8 @@
 #include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
 #include "Fury/ClusterGrid.h"
+#include "Fury/Console.h"
+#include "Fury/ConsoleFeatures.h"
 #include "Fury/Engine.h"
 #include "Fury/Log.h"
 #include "Fury/EnumUtil.h"
@@ -454,6 +456,7 @@ namespace
 		// at the loop tail -- on the render thread when threaded, inline
 		// on this thread when not.
 		ASSERT_MSG(Pipeline::Active.get() == this, "Pipeline::Execute on a non-active pipeline");
+		Console::Drain();
 		auto &rt = RenderThread::Get();
 		FramePacket *packet = rt.AcquirePacket();
 		GatherFrame(sceneManager, *packet);
@@ -623,10 +626,10 @@ namespace
 		const bool useCascaded = IsSwitchOn(PipelineSwitch::CASCADED_SHADOW_MAP);
 		if (out.type == LightType::DIRECTIONAL && useCascaded)
 		{
-			// 4 split frusta from the packet's splits
+			// Active split frusta from the packet's splits; storage keeps four layers.
 			std::array<Frustum, 4> frustums;
 			float curNear = camComp->GetNear();
-			for (int i = 0; i < 4; i++)
+			for (int i = 0; i < packet.csmSplitCount; i++)
 			{
 				frustums[i] = camComp->GetFrustum(curNear, out.csmSplits[i]);
 				curNear = out.csmSplits[i];
@@ -635,7 +638,7 @@ namespace
 			fury::SceneManager::SceneNodes casterAll;
 			sceneManager->GetVisibleShadowCasters(camComp->GetFrustum(), casterAll);
 
-			for (int i = 0; i < 4; i++)
+			for (int i = 0; i < packet.csmSplitCount; i++)
 			{
 				fury::SceneManager::SceneNodes splitNodes;
 				FilterNodes(frustums[i], casterAll, splitNodes);
@@ -702,7 +705,7 @@ namespace
 	void DeferredPipeline::GatherProbeVolumes(FramePacket &packet)
 	{
 		packet.probeVolumes.clear();
-		if (!packet.hdrMode || Scene::Active == nullptr || GRHIDevice == nullptr)
+		if (!ConsoleFeatures::GIEnabled() || !packet.hdrMode || Scene::Active == nullptr || GRHIDevice == nullptr)
 			return;
 		std::uint32_t stableOrder = 0;
 		std::function<void(const SceneNode::Ptr &)> walk = [&](const SceneNode::Ptr &node) {
@@ -725,9 +728,15 @@ namespace
 					out.indirectionDimensions = data.Placement.IndirectionDimensions;
 					out.normalBias = data.Settings.NormalBias;
 					out.skyOcclusion = volume->GetSkyOcclusion();
+					bool skyOcclusionOverride = false;
+					if (ConsoleFeatures::GISkyOcclusionOverride(skyOcclusionOverride))
+						out.skyOcclusion = skyOcclusionOverride;
 					out.priority = volume->GetOverlapPriority();
 					out.stableOrder = stableOrder++;
 					out.debugMode = volume->GetDebugMode();
+					int debugModeOverride = 0;
+					if (ConsoleFeatures::GIDebugModeOverride(debugModeOverride))
+						out.debugMode = static_cast<unsigned int>(debugModeOverride);
 					out.resources = asset->GetGPUState();
 					bool queue = false;
 					{
@@ -809,6 +818,7 @@ namespace
 			packet.visibilityRequested = rs.IsVisibilityBufferEnabled();
 			packet.visibilitySoftwareThreshold = rs.GetVisibilitySoftwareThreshold();
 			packet.csmMapSize = rs.GetCsmMapSize();
+			packet.csmSplitCount = rs.GetCsmSplitCount();
 			rs.ComputeCsmSplits(packet.camera.nearClip, packet.camera.farClip, packet.csmSplits.data());
 		}
 		else
@@ -1683,6 +1693,7 @@ namespace
 									for (int c = 0; c < 4; c++)
 										info.csmMatrices[c] = sr.csm[c] * viewFromWorld;
 									info.shadowFar = sr.shadowFar;
+									info.csmCount = packet.csmSplitCount;
 								}
 								else
 								{
@@ -2286,6 +2297,7 @@ namespace
 									shader->BindFloat("shadow_far",
 										sr.shadowFar.x, sr.shadowFar.y,
 										sr.shadowFar.z, sr.shadowFar.w);
+									shader->BindInt("u_csm_count", packet.csmSplitCount);
 								}
 							}
 							else if (pl.type == LightType::SPOT)
@@ -2771,6 +2783,7 @@ namespace
 				// split distances from the same source the map render used
 				shader->BindFloat("shadow_far", packet.csmSplits[0], packet.csmSplits[1],
 					packet.csmSplits[2], packet.csmSplits[3]);
+				shader->BindInt("u_csm_count", packet.csmSplitCount);
 			}
 			else if (shadowData.first != nullptr)
 			{
@@ -2800,9 +2813,8 @@ namespace
 
 		// collect used shadow buffer (released at end of ExecutePacket);
 		// cache the matrix data for the transparent pass's
-		// shadow-receive path. CSM: the 4 cascade matrices +
-		// shadow_far (linear-quarter-far split, matches the
-		// deferred SunLight.glsl CSM block).
+		// shadow-receive path. CSM stores four matrix slots with the
+		// active cascade count and the gathered split distances.
 		if (castShadows)
 		{
 			auto &sr = packet.shadowResults[lightIndex];
@@ -2811,9 +2823,8 @@ namespace
 				packet.frameShadowTemps.push_back(cascadedShadowData.first);
 				sr.texture = cascadedShadowData.first;
 				sr.csm = cascadedShadowData.second;
-				float base = packet.camera.farClip - packet.camera.nearClip;
-				float avg = base / 4.0f;
-				sr.shadowFar = Vector4(-avg, -avg * 2, -avg * 3, -avg * 4);
+				sr.shadowFar = Vector4(-packet.csmSplits[0], -packet.csmSplits[1],
+					-packet.csmSplits[2], -packet.csmSplits[3]);
 			}
 			else if (shadowData.first != nullptr)
 			{
@@ -3225,6 +3236,7 @@ namespace
 				shader->BindMatrices("shadow_matrix_csm", 4, sr.csm.data());
 				shader->BindFloat("shadow_far", sr.shadowFar.x,
 					sr.shadowFar.y, sr.shadowFar.z, sr.shadowFar.w);
+				shader->BindInt("u_csm_count", packet.csmSplitCount);
 				shadowType = 3;
 			}
 		}

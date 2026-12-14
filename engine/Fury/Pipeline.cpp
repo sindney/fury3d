@@ -780,7 +780,7 @@ namespace fury
 	std::pair<std::shared_ptr<Texture>, std::vector<Matrix4>> Pipeline::DrawCascadedShadowMap(FramePacket &packet, int lightIndex)
 	{
 		FURY_ZONE;
-		const int numSplit = 4;
+		const int numSplit = packet.csmSplitCount;
 		auto &plight = packet.lights[lightIndex];
 
 		// map size from the scene's render settings (default 1024)
@@ -856,6 +856,7 @@ namespace fury
 		std::vector<Matrix4> matrices;
 		for (int i = 0; i < numSplit; i++)
 			matrices.push_back(ShadowOffsetMatrix(m_OffsetMatrix) * plight.csmProj[i] * lightMatrix * packet.camera.worldMatrix);
+		while (matrices.size() < 4) matrices.push_back(matrices.back());
 
 		return std::make_pair(depth_buffer, matrices);
 	}

@@ -54,6 +54,7 @@ namespace fury
 		chainOverrides.clear();
 		windParams = Vector4(1.0f, 0.0f, 1.0f, 1.0f);
 		csmSplits = { 0.0f, 0.0f, 0.0f, 0.0f };
+		csmSplitCount = 4;
 		csmMapSize = 1024;
 		engineTime = 0.0f;
 		windowW = windowH = 0;

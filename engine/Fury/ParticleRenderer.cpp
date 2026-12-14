@@ -330,6 +330,7 @@ namespace fury
 				shader->BindFloat("shadow_far",
 					shadow->shadowFar.x, shadow->shadowFar.y,
 					shadow->shadowFar.z, shadow->shadowFar.w);
+				shader->BindInt("u_csm_count", shadow->csmCount);
 			}
 			shader->BindFloat("u_receive_shadows", receive);
 			shader->BindFloat("u_shadow_floor", 0.25f);

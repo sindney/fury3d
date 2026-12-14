@@ -15,6 +15,7 @@
 #include "Fury/Camera.h"
 #include "Fury/Color.h"
 #include "Fury/Component.h"
+#include "Fury/Console.h"
 #include "Fury/Editor/Editor.h"
 #if defined(FURY_UI_TEST_HOST)
 #include "Fury/Editor/UiTestHost.h"
@@ -25,7 +26,6 @@
 #include "Fury/Editor/EditorTerrainWindow.h"
 #include "Fury/Editor/EditorConfirmDialog.h"
 #include "Fury/Editor/EditorParticleWindow.h"
-#include "Fury/Editor/EditorGpuProfilerWindow.h"
 #include "Fury/Engine.h"
 #include "Fury/Entity.h"
 #include "Fury/EntityManager.h"
@@ -1696,6 +1696,10 @@ namespace fury
 				"SetVisibilitySoftwareThreshold", &RenderSettings::SetVisibilitySoftwareThreshold,
 				"IsCascadedShadowMap", &RenderSettings::IsCascadedShadowMap,
 				"SetCascadedShadowMap", &RenderSettings::SetCascadedShadowMap,
+				"GetCsmSplitCount", &RenderSettings::GetCsmSplitCount,
+				"SetCsmSplitCount", &RenderSettings::SetCsmSplitCount,
+				"IsVegetationPreZ", &RenderSettings::IsVegetationPreZ,
+				"SetVegetationPreZ", &RenderSettings::SetVegetationPreZ,
 				"GetCsmMapSize", &RenderSettings::GetCsmMapSize,
 				"SetCsmMapSize", &RenderSettings::SetCsmMapSize,
 				"GetShadowFar", &RenderSettings::GetShadowFar,
@@ -2156,9 +2160,6 @@ namespace fury
 			// so the same script runs unchanged in both build modes.
 			sol::table editor_tbl = lua.create_named_table("Editor");
 #if WITH_EDITOR
-			editor_tbl["OpenGpuProfiler"] = [](const std::string &dir) {
-				Editor::OpenGpuProfilerWindow(dir);
-			};
 			editor_tbl["SetSceneIO"] = [](sol::table tbl) {
 				Editor::SceneIO io;
 				if (auto v = tbl["on_new"]; v.valid() && v.get_type() == sol::type::function)
@@ -2803,6 +2804,14 @@ namespace fury
 				return t;
 			};
 
+			sol::table console_tbl = lua.create_named_table("Console");
+			console_tbl["Execute"] = [](const std::string& line) {
+				ConsoleResult result = Console::Execute(line);
+				const char* status = result.status == ConsoleStatus::Success ? "success" :
+					(result.status == ConsoleStatus::Error ? "error" : "unhandled");
+				return std::make_tuple(std::string(status), result.text);
+			};
+
 			sol::table backend_tbl = lua.create_named_table("AssetBackend");
 			backend_tbl["MountPak"] = [](const std::string& path) {
 				std::string error;
@@ -2816,9 +2825,8 @@ namespace fury
 				AssetStreamingConfig config = AssetStreamingRuntime::Configuration();
 				config.enabled = enabled;
 				std::string error;
-				if (!config.Validate(error))
+				if (!AssetStreamingRuntime::ApplyConfiguration(config, error))
 					return std::make_tuple(false, error);
-				AssetStreamingRuntime::Configure(config);
 				return std::make_tuple(true, error);
 			};
 			streaming_tbl["GetConfig"] = [](sol::this_state s) -> sol::object {

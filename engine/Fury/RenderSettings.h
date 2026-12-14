@@ -84,6 +84,9 @@ namespace fury
 		bool IsCascadedShadowMap() const;
 		void SetCascadedShadowMap(bool value);
 
+		int GetCsmSplitCount() const { return m_CsmSplitCount; }
+		void SetCsmSplitCount(int value) { m_CsmSplitCount = value < 1 ? 1 : (value > 4 ? 4 : value); }
+
 		// Vegetation pre-z pre-phase in the gbuffer pass (default on).
 		bool IsVegetationPreZ() const;
 		void SetVegetationPreZ(bool value);
@@ -144,6 +147,7 @@ namespace fury
 		bool m_VisibilityBufferEnabled = false;
 		float m_VisibilitySoftwareThreshold = 64.0f;
 		bool m_CascadedShadowMap = true;
+		int m_CsmSplitCount = 4;
 		bool m_VegetationPreZ = true;
 		int m_CsmMapSize = 2048;
 		float m_ShadowFar = 20000.0f;    // cm; 0 = camera far

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Editor visualization for per-light shadow maps. The Profiler window's Shadows tab walks every shadow-casting light in the active scene and renders one preview per light (2D image for spot, 2D image for non-CSM directional, 2×2 grid for CSM directional, 3×2 cube-face grid for point lights). A dropdown above the list focuses the tab on a single light. This replaces the legacy hardcoded-texture-key lookups that only worked for one specific scene.
+Editor visualization for per-light shadow maps. The Profiler window's GBuffer shadow section walks every shadow-casting light in the active scene and renders one preview per light (2D image for spot, 2D image for non-CSM directional, 2×2 grid for CSM directional, 3×2 cube-face grid for point lights). A dropdown above the section focuses the preview on a single light. This replaces the legacy hardcoded-texture-key lookups that only worked for one specific scene.
 
 ## Requirements
 
@@ -55,89 +55,89 @@ Shadow-map temporaries SHALL be returned to the `Texture` temporary pool at the 
 - **THEN** the texture still holds that light's shadow map when the preview job runs, including when results arrive two or more frames later
 - **AND** it was not re-rendered as another light's map in between
 
-### Requirement: The Profiler Shadows tab SHALL iterate every shadow-casting light in the scene
+### Requirement: The Profiler GBuffer shadow section SHALL iterate every shadow-casting light in the scene
 
-`EditorWindows.cpp::RenderProfilerShadowsTab` SHALL no longer look up textures by hardcoded keys (`"1024*1024*0*depth24*2d"`, `"512*512*0*depth24*cube"`, `"1024*1024*4*depth24*2d_array"`). Instead, it SHALL:
+`EditorWindows.cpp` SHALL render the shadow-debug section inside the Profiler GBuffer tab after the existing GBuffer previews. It SHALL NOT look up textures by hardcoded keys (`"1024*1024*0*depth24*2d"`, `"512*512*0*depth24*cube"`, `"1024*1024*4*depth24*2d_array"`). Instead, it SHALL:
 
 1. Walk every `SceneNode` that has a `Light` component (a recursive `Scene::Active->GetRootNode()` traversal), filter to those whose `Light::GetCastShadows() == true`, and sort by `LightType` (directional first, then point, then spot) for stable display order.
-2. Render a section for the currently selected light (see the dropdown requirement). Each section renders: `ImGui::Text("Shadow — <LightType> <node->GetName()>")` followed by the appropriate preview (single 2D image for non-CSM directional, 2×2 grid for directional CSM, single 2D for spot, 3×2 cube-face grid for point lights).
-3. If the selected light's `GetLastShadowTexture` returns nullptr (e.g. culled this frame), the section renders the placeholder `"(no shadow map this frame)"`.
-4. If zero lights cast shadows, render the placeholder `"(no shadow-casting lights)"` and skip the rest of the tab.
-5. For point lights: use the light's actual `node->GetWorldPosition()` to build the six cube-face `LookAt` matrices (replacing the prior hardcoded `Vector4(0, 0, 0, 1)`).
+2. Render a section for the currently selected light. Each section renders `ImGui::Text("Shadow - <LightType> <node->GetName()>")` followed by the appropriate preview (single 2D image for non-CSM directional, 2x2 grid for directional CSM, single 2D for spot, 3x2 cube-face grid for point lights).
+3. If the selected light's `GetLastShadowTexture` returns nullptr (for example, it was culled this frame), render `"(no shadow map this frame)"`.
+4. If zero lights cast shadows, render `"(no shadow-casting lights)"` and skip the rest of the shadow section without hiding the GBuffer previews.
+5. For point lights, use the light's actual `node->GetWorldPosition()` to build the six cube-face `LookAt` matrices.
 
-#### Scenario: Sun + one point light both appear in the picker
+#### Scenario: Sun and one point light both appear in the picker
 
-- **WHEN** the active scene contains a directional `Sun` light (castShadows = true) and a point `Lamp` light (castShadows = true), and no others
-- **THEN** the Shadows tab's picker lists two entries: `DIRECTIONAL — Sun` and `POINT — Lamp`
+- **WHEN** the active scene contains a directional `Sun` light and a point `Lamp` light with `castShadows = true`, and no others
+- **THEN** the GBuffer shadow picker lists `DIRECTIONAL - Sun` and `POINT - Lamp`
 - **AND** no hardcoded texture lookup is performed
 
-#### Scenario: Lights with castShadows = false are excluded
+#### Scenario: Lights with castShadows false are excluded
 
-- **WHEN** the scene has three point lights, only one with `GetCastShadows() == true`
-- **THEN** the picker lists exactly one entry (the casting light)
-- **AND** the other two lights' shadow queries return nullptr and are skipped
+- **WHEN** the scene has three point lights and only one casts shadows
+- **THEN** the picker lists exactly that one light
+- **AND** shadow queries for the other lights are skipped
 
-#### Scenario: Empty scene shows placeholder
+#### Scenario: Empty scene preserves GBuffer previews
 
-- **WHEN** the active scene has no shadow-casting lights
-- **THEN** the Shadows tab renders the placeholder `"(no shadow-casting lights)"`
+- **WHEN** the GBuffer tab is visible and the active scene has no shadow-casting lights
+- **THEN** the shadow section renders `(no shadow-casting lights)`
+- **AND** the existing GBuffer previews remain visible
 
-#### Scenario: Directional CSM renders the 2D-array grid
+#### Scenario: Directional CSM renders the array grid
 
-- **WHEN** a directional light casts shadows and `Pipeline::Active->IsSwitchOn(PipelineSwitch::CASCADED_SHADOW_MAP)` is true
-- **THEN** that light's section renders the 2×2 grid of cascade slices via `EditorBlitArrayShader`
+- **WHEN** a directional light casts shadows and CSM is enabled
+- **THEN** its shadow section renders the active cascade slices through `EditorBlitArrayShader`
 
-#### Scenario: Point cube blit uses the light's world position
+#### Scenario: Point cube blit uses the light world position
 
 - **WHEN** a point light at world position `(5, 10, -3)` casts shadows
-- **THEN** the six cube-face blit matrices are built from `Vector4(5, 10, -3, 1)` (the light's `node->GetWorldPosition()`), NOT the prior hardcoded `Vector4(0, 0, 0, 1)`
+- **THEN** the six cube-face blit matrices are built from `Vector4(5, 10, -3, 1)`
 
-### Requirement: The Profiler Shadows tab SHALL provide a light-selector dropdown
+### Requirement: The Profiler GBuffer shadow section SHALL provide a light-selector dropdown
 
-When more than one shadow-casting light exists, the Shadows tab SHALL render an `ImGui::BeginCombo` at the top of the tab. The combo SHALL list one entry per shadow-casting light, labelled `<LightType> — <node->GetName()>`, in the same sorted order as the picker walk. There is no "All lights" entry — each shadow map is large enough that stacking them in the tab is not useful. The selection SHALL default to the first light (index 0) and SHALL persist for the editor session (an `int` member on the editor's static state). The combo SHALL be hidden when zero or one shadow-casting light exists; when exactly one exists the tab renders that light's section directly with no picker.
+When more than one shadow-casting light exists, the GBuffer shadow section SHALL render an `ImGui::BeginCombo` at the top of that section. The combo SHALL list one entry per shadow-casting light, labelled `<LightType> - <node->GetName()>`, in the same sorted order as the picker walk. There is no "All lights" entry. The selection SHALL default to the first light and persist for the editor session. The combo SHALL be hidden when zero or one shadow-casting light exists; exactly one light renders directly with no picker. Hiding and reopening the Profiler or switching between GBuffer and another tab SHALL NOT reset the selection.
 
 #### Scenario: Default shows the first shadow-casting light
 
-- **WHEN** the editor opens the Shadows tab and the scene has three shadow-casting lights
-- **THEN** the dropdown reads the first light's entry (e.g. `DIRECTIONAL — Sun` if directional-first sort puts it first)
-- **AND** only that light's section renders
+- **WHEN** the editor opens the GBuffer tab and the scene has three shadow-casting lights
+- **THEN** the dropdown reads the first light's entry
+- **AND** only that light's shadow section renders below the GBuffer previews
 
-#### Scenario: Selecting a light filters the tab
+#### Scenario: Selecting a light filters the preview
 
-- **WHEN** the user picks `POINT — Lamp` from the dropdown
-- **THEN** only the `Lamp` section renders
-- **AND** the directional and spot sections do not render
+- **WHEN** the user picks `POINT - Lamp`
+- **THEN** only the Lamp shadow preview renders
+- **AND** the directional and spot shadow previews do not render
 
-#### Scenario: Selection persists across frames
+#### Scenario: Selection persists across tab switches
 
-- **WHEN** the user picks `DIRECTIONAL — Sun` and the tab is hidden then re-shown
-- **THEN** the dropdown still reads `DIRECTIONAL — Sun`
-- **AND** only the `Sun` section renders
+- **WHEN** the user picks `DIRECTIONAL - Sun`, switches to Perf, and returns to GBuffer
+- **THEN** the dropdown still reads `DIRECTIONAL - Sun`
+- **AND** only the Sun shadow preview renders
 
 #### Scenario: Dropdown is hidden with a single light
 
 - **WHEN** the active scene has exactly one shadow-casting light
 - **THEN** no dropdown is rendered
-- **AND** that one light's section renders as the only content
+- **AND** that light's section renders as the only shadow content
 
-#### Scenario: Combo selection survives `GetLastShadowTexture == nullptr`
+#### Scenario: Combo selection survives a null frame texture
 
-- **WHEN** the user picks a light from the dropdown
-- **AND** that light's `GetLastShadowTexture(...)` returns nullptr (e.g. the light is occluded out of the query this frame)
-- **THEN** the section renders `"(no shadow map this frame)"` and does NOT crash
+- **WHEN** the selected light has no shadow texture for the current frame
+- **THEN** its section renders `(no shadow map this frame)` and does not crash or reset the selection
 
-### Requirement: The Profiler Shadows tab SHALL host the Cascaded Shadow Maps toggle
+### Requirement: The Settings window SHALL host the Cascaded Shadow Maps toggle
 
-The Shadows tab SHALL render an `ImGui::Checkbox("Use Cascaded Shadow Maps", &use_csm)` at the top of the tab. The checkbox's static state SHALL default to `true` (matching `DeferredPipeline`'s ctor default). Toggling the checkbox calls `Pipeline::Active->SetSwitch(PipelineSwitch::CASCADED_SHADOW_MAP, use_csm)`. The toggle lives on the Shadows tab (not the FPS tab) because it is a shadow-rendering decision, not a scene-debug overlay.
+The Settings window SHALL render the CSM checkbox using the same setter as the `r.csm` console variable and the engine's CSM default. Toggling the checkbox updates `PipelineSwitch::CASCADED_SHADOW_MAP` for subsequent frames. The Profiler GBuffer shadow section SHALL NOT render a separate CSM toggle.
 
 #### Scenario: Toggling CSM flips the engine switch
 
-- **WHEN** the user unchecks `Use Cascaded Shadow Maps` on the Shadows tab
+- **WHEN** the user unchecks `Cascaded Shadow Map (CSM)` in Settings
 - **THEN** `Pipeline::Active->IsSwitchOn(PipelineSwitch::CASCADED_SHADOW_MAP)` returns false on the next frame
-- **AND** subsequent directional shadow draws use the single 2D shadow map (not the cascaded array)
+- **AND** subsequent directional shadow draws use the single 2D shadow map
 
-#### Scenario: Default state is on
+#### Scenario: Console and Settings checkbox share state
 
-- **WHEN** the editor starts up with no prior session
-- **THEN** `use_csm` defaults to `true`
-- **AND** directional shadow rendering uses cascaded shadow maps
+- **WHEN** the user enters `r.csm 0` and then opens Settings
+- **THEN** the CSM checkbox is unchecked
+- **AND** checking it applies the same state as `r.csm 1`
