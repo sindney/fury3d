@@ -12,10 +12,25 @@ namespace fury
 {
 	namespace
 	{
+		// Whitespace runs collapse to one space so "stat " keeps matching "stat rendering".
 		std::string CommandQuery(const char* buffer)
 		{
-			std::string query = buffer;
-			if (query.empty() || query.find_first_of(" \t") != std::string::npos) return {};
+			std::string query;
+			bool pendingSpace = false;
+			for (const char* c = buffer; *c != '\0'; ++c)
+			{
+				if (*c == ' ' || *c == '\t')
+				{
+					pendingSpace = !query.empty();
+					continue;
+				}
+				if (pendingSpace)
+				{
+					query += ' ';
+					pendingSpace = false;
+				}
+				query += *c;
+			}
 			return query;
 		}
 
@@ -34,11 +49,22 @@ namespace fury
 			std::snprintf(buffer, bufferSize, "%s", value.c_str());
 		}
 
+		// A command without arguments completes as-is; everything else keeps the separating space.
+		bool IsRunnable(const ConsoleDescriptor& descriptor)
+		{
+			return descriptor.kind == ConsoleKind::Command && descriptor.argument_pattern.empty();
+		}
+
+		std::string CompletionText(const ConsoleDescriptor& descriptor)
+		{
+			return IsRunnable(descriptor) ? descriptor.name : descriptor.name + " ";
+		}
+
 		void AcceptSuggestion(ConsoleInputState& state, char* buffer, std::size_t bufferSize)
 		{
 			if (state.suggestions.empty()) return;
 			const int index = std::clamp(state.selectedSuggestion, 0, static_cast<int>(state.suggestions.size()) - 1);
-			ReplaceBuffer(buffer, bufferSize, state.suggestions[index].name + " ");
+			ReplaceBuffer(buffer, bufferSize, CompletionText(state.suggestions[index]));
 			state.suggestions.clear();
 			state.suggestionQuery.clear();
 			state.suggestionsDirty = true;
@@ -65,7 +91,7 @@ namespace fury
 				if (!state.suggestions.empty())
 				{
 					const int index = std::clamp(state.selectedSuggestion, 0, static_cast<int>(state.suggestions.size()) - 1);
-					ReplaceCallbackText(data, state.suggestions[index].name + " ");
+					ReplaceCallbackText(data, CompletionText(state.suggestions[index]));
 					state.suggestions.clear();
 					state.suggestionsDirty = true;
 				}
@@ -116,7 +142,7 @@ namespace fury
 		if (entered && !state.suggestions.empty())
 		{
 			const int index = std::clamp(state.selectedSuggestion, 0, static_cast<int>(state.suggestions.size()) - 1);
-			if (ConsoleManager::CanonicalName(buffer) != state.suggestions[index].name)
+			if (ConsoleManager::CanonicalName(CommandQuery(buffer)) != state.suggestions[index].name)
 			{
 				AcceptSuggestion(state, buffer, bufferSize);
 				entered = false;

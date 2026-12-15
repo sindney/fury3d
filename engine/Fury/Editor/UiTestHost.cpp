@@ -37,6 +37,7 @@
 #include "Fury/RenderSettings.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RHI/RHIDevice.h"
+#include "Fury/RuntimeDiagnostics.h"
 #include "Fury/RenderUtil.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
@@ -44,6 +45,7 @@
 #include "Fury/Transform.h"
 #include "Fury/Texture.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -665,8 +667,10 @@ namespace fury
 				ctx->Yield(2);
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemOpen("Engine");
-				ctx->ItemClick("Clustered Lighting");
+				ctx->ItemClick("**/Rendering");
+				ctx->Yield(2);
+				ctx->ItemOpen("**/Generic");
+				ctx->ItemClick("**/Clustered Lighting");
 				ctx->Yield(2);
 				IM_CHECK(settings->IsClusteredLighting());
 				IM_CHECK(Editor::IsSceneDirty());
@@ -762,40 +766,42 @@ namespace fury
 				RegisterWithSceneManager(surface);
 				ctx->Yield(4);
 
-				// --- Render Settings -> Engine --------------------------------
+				// --- Settings -> Rendering -> Generic -------------------------
 				Editor::SetWindowVisible("Settings", true);
 				ctx->Yield(2);
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemOpen("Engine");
+				ctx->ItemClick("**/Rendering");
+				ctx->Yield(2);
+				ctx->ItemOpen("**/Generic");
 
 				// Enablement round-trip: each click must flip model + dirty.
-				ctx->ItemClick("Cluster LOD");
+				ctx->ItemClick("**/Cluster LOD");
 				ctx->Yield(2);
 				IM_CHECK(settings->IsClusterLodEnabled());
 				IM_CHECK(Editor::IsSceneDirty());
-				ctx->ItemClick("Cluster LOD");
+				ctx->ItemClick("**/Cluster LOD");
 				ctx->Yield(2);
 				IM_CHECK(!settings->IsClusterLodEnabled());
 				IM_CHECK(Editor::IsSceneDirty());
-				ctx->ItemClick("Cluster LOD");
+				ctx->ItemClick("**/Cluster LOD");
 				ctx->Yield(2);
 				IM_CHECK(settings->IsClusterLodEnabled());
 				Editor::ClearSceneDirty();
 
 				// Positive screen-error edit lands in model + widget.
-				ctx->ItemInputValue("Cluster Screen Error", 2.5f);
+				ctx->ItemInputValue("**/Cluster Screen Error", 2.5f);
 				ctx->Yield(2);
 				IM_CHECK(settings->GetClusterLodScreenError() == 2.5f);
 				float shown = 0.0f;
-				IM_CHECK(ctx->ItemReadAsScalar("Cluster Screen Error", ImGuiDataType_Float, &shown));
+				IM_CHECK(ctx->ItemReadAsScalar("**/Cluster Screen Error", ImGuiDataType_Float, &shown));
 				IM_CHECK(shown == 2.5f);
 				IM_CHECK(Editor::IsSceneDirty());
 				Editor::ClearSceneDirty();
 
 				// On-demand stats. No cluster payload yet, so the read may
 				// report the legacy-fallback reason; the frame must be valid.
-				ctx->ItemClick("Read Cluster Stats");
+				ctx->ItemClick("**/Read Cluster Stats");
 				ctx->Yield(2);
 				ClusterLodStats stats = ProbeClusterStats();
 				IM_CHECK(stats.frameIndex != 0);
@@ -865,7 +871,7 @@ namespace fury
 				// With a payload in place the on-demand stats report counts.
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemClick("Read Cluster Stats");
+				ctx->ItemClick("**/Read Cluster Stats");
 				ctx->Yield(2);
 				stats = ProbeClusterStats();
 				IM_CHECK(stats.frameIndex != 0);
@@ -1023,24 +1029,48 @@ namespace fury
 				IM_CHECK(Console::Execute("stat streaming").status == ConsoleStatus::Success);
 				IM_CHECK(Console::Execute("stat engine").status == ConsoleStatus::Success);
 				ctx->Yield(2);
-				ImGuiWindow *renderStats = ImGui::FindWindowByName("##stat rendering");
-				ImGuiWindow *streamingStats = ImGui::FindWindowByName("##stat streaming");
-				ImGuiWindow *engineStats = ImGui::FindWindowByName("##stat engine");
-				IM_CHECK(renderStats != nullptr);
-				IM_CHECK(streamingStats != nullptr);
-				IM_CHECK(engineStats != nullptr);
 				float viewportX = 0.0f;
 				float viewportY = 0.0f;
+				float viewportW = 0.0f;
+				float viewportH = 0.0f;
 				IM_CHECK(Editor::GetViewportContentOrigin(viewportX, viewportY));
-				IM_CHECK(renderStats && std::abs(renderStats->Pos.x - (viewportX + 8.0f)) < 1.0f);
-				IM_CHECK(renderStats && std::abs(renderStats->Pos.y - (viewportY + 8.0f)) < 1.0f);
-				IM_CHECK(streamingStats && std::abs(streamingStats->Pos.y - (viewportY + 286.0f)) < 1.0f);
-				IM_CHECK(engineStats && std::abs(engineStats->Pos.y - (viewportY + 904.0f)) < 1.0f);
+				IM_CHECK(Editor::GetViewportContentSize(viewportW, viewportH));
+				auto statWindow = [](const char *name) {
+					ImGuiWindow *window = ImGui::FindWindowByName(name);
+					return window != nullptr && window->Active ? window : nullptr;
+				};
+				// Panels stack downward; each one is clipped to the viewport content rect.
+				struct StatPanel { const char *name; float top; float height; };
+				const StatPanel panels[] = {
+					{ "##stat rendering", 8.0f, 270.0f },
+					{ "##stat streaming", 286.0f, 610.0f },
+					{ "##stat engine", 904.0f, 255.0f }
+				};
+				for (const StatPanel &panel : panels)
+				{
+					ImGuiWindow *window = statWindow(panel.name);
+					const float visible = viewportH - 8.0f - panel.top;
+					if (visible < 1.0f)
+					{
+						IM_CHECK(window == nullptr);
+						continue;
+					}
+					IM_CHECK(window != nullptr);
+					if (window == nullptr) continue;
+					IM_CHECK(std::abs(window->Pos.x - (viewportX + 8.0f)) < 1.0f);
+					IM_CHECK(std::abs(window->Pos.y - (viewportY + panel.top)) < 1.0f);
+					IM_CHECK(std::abs(window->Size.y - std::min(panel.height, visible)) < 1.0f);
+					IM_CHECK(window->Pos.y + window->Size.y <= viewportY + viewportH);
+				}
 				ctx->CaptureScreenshot(ImGuiCaptureFlags_HideMouseCursor);
 				ctx->Yield(1);
 				IM_CHECK(Console::Execute("stat streaming").status == ConsoleStatus::Success);
 				ctx->Yield(2);
-				IM_CHECK(std::abs(engineStats->Pos.y - (viewportY + 286.0f)) < 1.0f);
+				ImGuiWindow *engineStats = statWindow("##stat engine");
+				const bool engineVisible = viewportH - 8.0f - 286.0f >= 1.0f;
+				IM_CHECK((engineStats != nullptr) == engineVisible);
+				IM_CHECK(!engineStats || std::abs(engineStats->Pos.y - (viewportY + 286.0f)) < 1.0f);
+				IM_CHECK(!engineStats || engineStats->Pos.y + engineStats->Size.y <= viewportY + viewportH);
 				IM_CHECK(Console::Execute("stat rendering").status == ConsoleStatus::Success);
 				IM_CHECK(Console::Execute("stat engine").status == ConsoleStatus::Success);
 
@@ -1475,9 +1505,58 @@ namespace fury
 				ctx->Yield(1);
 				IM_CHECK(ImGui::GetCurrentContext()->Windows.back() == suggestions);
 
+				// Bare commands: hints survive the space, Enter copies without a trailing space, next Enter runs.
+				if (Diagnostics::IsStatOpen("stat rendering")) Console::Execute("stat rendering");
+				ctx->ItemInput("##cmd");
+				ctx->KeyCharsReplace("stat ");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("//Console Suggestions/stat rendering"));
+				ctx->KeyChars("r");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("//Console Suggestions/stat rendering"));
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(1);
+				IM_CHECK(inputValue() == "stat rendering");
+				IM_CHECK(!Diagnostics::IsStatOpen("stat rendering"));
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(2);
+				IM_CHECK(Diagnostics::IsStatOpen("stat rendering"));
+				Console::Execute("stat rendering");
+
 				char restore[128];
 				std::snprintf(restore, sizeof(restore), "r.csm.splitBlend %.9g", originalBlend);
 				Console::Execute(restore);
+			}
+
+			void TestLogFilter(ImGuiTestContext *ctx)
+			{
+				IM_CHECK(Console::Execute("log.filter").status == ConsoleStatus::Success);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 15);
+				IM_CHECK(Console::Execute("log.filter EROR,WARN").status == ConsoleStatus::Success);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 3);
+				IM_CHECK(Console::Execute("log.filter none").status == ConsoleStatus::Success);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 0);
+				IM_CHECK(Console::Execute("log.filter bogus").status == ConsoleStatus::Error);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 0);
+
+				Editor::SetWindowVisible("Console", true);
+				ctx->Yield(2);
+				ctx->WindowFocus("//Console");
+				ctx->SetRef("Console");
+				ctx->ItemClick("##LogFilter");
+				ImGuiWindow *popup = ctx->GetWindowByRef("//$FOCUSED");
+				IM_CHECK(popup && (popup->Flags & ImGuiWindowFlags_Popup));
+				ctx->SetRef(popup->ID);
+				ctx->ItemClick("WARN");
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 2);
+				ctx->ItemClick("INFO");
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 6);
+				ctx->ItemClick("WARN");
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 4);
+				ctx->KeyPress(ImGuiKey_Escape);
+
+				IM_CHECK(Console::Execute("log.filter all").status == ConsoleStatus::Success);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 15);
 			}
 
 			// Confirmation handling through the real Yes/No modal: the console
@@ -1625,6 +1704,8 @@ namespace fury
 			test->TestFunc = TestAdaptiveProbeResize;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "console_autocomplete");
 			test->TestFunc = TestConsoleAutocomplete;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "log_filter");
+			test->TestFunc = TestLogFilter;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "confirm_dialog");
 			test->TestFunc = TestConfirmDialog;
 			// Intentional failure; only queued via --ui-test-group=perf.

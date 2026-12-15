@@ -266,14 +266,19 @@ namespace fury
 			if (ImGui::GetCurrentContext() == nullptr) return;
 			float x = 0.0f;
 			float y = 0.0f;
+			float width = 0.0f;
+			float height = 0.0f;
 #if WITH_EDITOR
 			if (!Editor::GetViewportContentOrigin(x, y)) return;
+			Editor::GetViewportContentSize(width, height);
 #else
 			const ImGuiViewport* viewport = ImGui::GetMainViewport();
 			x = viewport->WorkPos.x;
 			y = viewport->WorkPos.y;
+			width = viewport->WorkSize.x;
+			height = viewport->WorkSize.y;
 #endif
-			Diagnostics::RenderStats(x, y, m_GlobalScale);
+			Diagnostics::RenderStats(x, y, width, height, m_GlobalScale);
 		}
 
 		void NewFrame(float frameTime)

@@ -20,6 +20,10 @@ namespace fury
 		FURY_API void SetEditorGrid(bool value);
 		FURY_API bool GetEditorGrid();
 
+		// Bit per engine LogLevel (EROR, WARN, INFO, DBUG) shown by the editor log panel.
+		FURY_API int LogFilterMask();
+		FURY_API std::string LogFilterText(int mask);
+
 		FURY_API void MarkStreamingOptionSource(const std::string& name, ConsoleSetBy source);
 
 		FURY_API bool GIEnabled();

@@ -140,6 +140,13 @@ namespace fury
 						ar.LeaveObject();
 						continue;
 					}
+					// Declares #version 430; backends without storage buffers cannot compile it.
+					if (!InstancedMeshStreamer::Get().SSBOAvailable() && name == "clustered_lighting_shader")
+					{
+						FURYD << "Pipeline: skipping clustered lighting shader '" << name << "' (no SSBO support)";
+						ar.LeaveObject();
+						continue;
+					}
 					auto shader = Shader::Create(name, ShaderType::OTHER);
 					shader->Serialize(ar);
 					m_EntityManager->Add(shader);

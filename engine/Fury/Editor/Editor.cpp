@@ -1290,6 +1290,13 @@ bool GetViewportContentOrigin(float& x, float& y) {
 	return true;
 }
 
+bool GetViewportContentSize(float& width, float& height) {
+	if (!g_ViewportVisible) return false;
+	width = g_ViewportContentSize.x;
+	height = g_ViewportContentSize.y;
+	return true;
+}
+
 bool IsViewportContentHovered() {
 	// True ONLY when:
 	//   (1) the Viewport window is visible and sized (not zero),

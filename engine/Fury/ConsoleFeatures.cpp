@@ -304,6 +304,69 @@ namespace fury
 					});
 			}
 
+			// Engine log levels in LogLevel order (EROR, WARN, INFO, DBUG).
+			const char *const kLogLevelNames[] = { "EROR", "WARN", "INFO", "DBUG" };
+			const char *const kLogLevelKeys[] = { "eror", "warn", "info", "dbug" };
+			constexpr int kLogLevelCount = 4;
+			constexpr int kLogFilterAll = (1 << kLogLevelCount) - 1;
+			int s_LogFilterMask = kLogFilterAll;
+
+			bool ParseLogFilter(const std::string& text, int& mask, std::string& error)
+			{
+				mask = 0;
+				const std::string lower = ConsoleManager::CanonicalName(text);
+				if (lower == "all") { mask = kLogFilterAll; return true; }
+				if (lower == "none") return true;
+				size_t start = 0;
+				while (start <= lower.size())
+				{
+					const size_t end = lower.find(',', start);
+					const std::string part = lower.substr(start, end == std::string::npos ? std::string::npos : end - start);
+					const size_t first = part.find_first_not_of(" \t");
+					const size_t last = part.find_last_not_of(" \t");
+					const std::string name = first == std::string::npos ? std::string() : part.substr(first, last - first + 1);
+					int index = -1;
+					for (int i = 0; i < kLogLevelCount; ++i)
+						if (name == kLogLevelKeys[i]) index = i;
+					if (index < 0)
+					{
+						error = "log.filter must be all, none, or a comma-separated subset of EROR,WARN,INFO,DBUG";
+						return false;
+					}
+					mask |= 1 << index;
+					if (end == std::string::npos) break;
+					start = end + 1;
+				}
+				return true;
+			}
+
+			std::string FormatLogFilter(int mask)
+			{
+				if (mask == kLogFilterAll) return "all";
+				if (mask == 0) return "none";
+				std::string text;
+				for (int i = 0; i < kLogLevelCount; ++i)
+				{
+					if ((mask & (1 << i)) == 0) continue;
+					if (!text.empty()) text += ',';
+					text += kLogLevelNames[i];
+				}
+				return text;
+			}
+
+			void AddLogVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
+			{
+				AddAccessor<std::string>(entries, "log.filter",
+					[](std::string& value, std::string&) { value = FormatLogFilter(s_LogFilterMask); return true; },
+					[](const std::string& value, std::string& error) {
+						int mask = 0;
+						if (!ParseLogFilter(value, mask, error)) return false;
+						s_LogFilterMask = mask;
+						return true;
+					},
+					"all", "Log levels to show: all, none, or a comma-separated subset of EROR,WARN,INFO,DBUG", "log");
+			}
+
 			RenderChainEntry* FindEffect(const std::string& name, std::string& error)
 			{
 				auto settings = Settings(error);
@@ -427,6 +490,7 @@ namespace fury
 					AddDebugVariables(entries);
 					AddStreamingVariables(entries);
 					AddGIVariables(entries);
+					AddLogVariables(entries);
 					entries.push_back(std::make_unique<ConsoleCommand>("console.save", "",
 						"Flush pending CVar settings to disk", "console", SettingsSaveCommand));
 					entries.push_back(std::make_unique<ConsoleCommand>("console.reload", "",
@@ -537,6 +601,8 @@ namespace fury
 		}
 
 		bool GetEditorGrid() { return s_EditorGrid; }
+		int LogFilterMask() { return s_LogFilterMask; }
+		std::string LogFilterText(int mask) { return FormatLogFilter(mask & kLogFilterAll); }
 		bool GIEnabled() { return s_GIEnabled; }
 		void SetGIEnabled(bool value) { s_GIEnabled = value; }
 		bool GISkyOcclusion() { return s_GISkyOcclusion; }

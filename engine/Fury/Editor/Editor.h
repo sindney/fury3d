@@ -91,6 +91,8 @@ namespace fury
 
 		bool FURY_API GetViewportContentOrigin(float& x, float& y);
 
+		bool FURY_API GetViewportContentSize(float& width, float& height);
+
 		// ----- content browser selection --------------------------------
 		// Select an asset (Mesh / Material / Texture) in the Content
 		// Browser by (type, name) and scroll the grid so the matching

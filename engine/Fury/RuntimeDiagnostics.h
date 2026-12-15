@@ -59,7 +59,7 @@ namespace fury
 		FURY_API void SetGuiAvailable(bool available);
 		FURY_API bool GuiAvailable();
 
-		FURY_API void RenderStats(float originX, float originY, float scale);
+		FURY_API void RenderStats(float originX, float originY, float width, float height, float scale);
 
 		FURY_API std::string FormatBytes(std::uint64_t bytes);
 		FURY_API std::string FormatDuration(double seconds);
