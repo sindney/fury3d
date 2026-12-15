@@ -990,18 +990,9 @@ namespace fury
 				ctx->Yield(2);
 			}
 
-			// Visits the Perf/GBuffer/Shadows tabs and loads the minimal GPU
-			// graph fixture; asserts populated data, never timings.
+			// Visits the Perf/GBuffer tabs and asserts populated data, never timings.
 			void TestProfilerTabs(ImGuiTestContext *ctx)
 			{
-				std::vector<std::shared_ptr<Mesh>> streamingRows;
-				for (int i = 0; i < 70; ++i) {
-					auto mesh = Mesh::Create("stream_row_" + std::to_string(i));
-					AssetStreamRegistration registration{ "ui_test_stream_" + std::to_string(i), 1 };
-					mesh->InitializeStreamMetadata(registration, 0, 0, 0, 0, std::array<float, 6>{}, {});
-					Scene::Active->GetEntityManager()->Add<Mesh>(mesh);
-					streamingRows.push_back(mesh);
-				}
 				Editor::SetWindowVisible("Profiler", true);
 				ctx->Yield(2);
 				ctx->WindowFocus("//Profiler");
@@ -1016,8 +1007,8 @@ namespace fury
 				const ImGuiID tabGBuffer = ImHashStr("prof:gbuffer", 0, barId);
 				const ImGuiID tabShadows = ImHashStr("prof:shadows", 0, barId);
 				ctx->SetRef(profWin);
-				IM_CHECK(ctx->ItemInfo(ImGuiTestRef(tabPerf)).RectFull.Min.x < ctx->ItemInfo(ImGuiTestRef(tabStreaming)).RectFull.Min.x);
-				IM_CHECK(ctx->ItemInfo(ImGuiTestRef(tabStreaming)).RectFull.Min.x < ctx->ItemInfo(ImGuiTestRef(tabGBuffer)).RectFull.Min.x);
+				IM_CHECK(ctx->ItemInfo(ImGuiTestRef(tabPerf)).RectFull.Min.x < ctx->ItemInfo(ImGuiTestRef(tabGBuffer)).RectFull.Min.x);
+				IM_CHECK(!ctx->ItemExists(ImGuiTestRef(tabStreaming)));
 				IM_CHECK(!ctx->ItemExists(ImGuiTestRef(tabShadows)));
 
 				ctx->ItemClick(ImGuiTestRef(tabPerf));
@@ -1028,23 +1019,34 @@ namespace fury
 				IM_CHECK(std::string(ImGui::GetClipboardText()).find("DrawCall: ") == 0);
 				IM_CHECK(!ctx->ItemExists("**/Texture Pool Budget"));
 
-				ctx->ItemClick(ImGuiTestRef(tabStreaming));
+				IM_CHECK(Console::Execute("stat rendering").status == ConsoleStatus::Success);
+				IM_CHECK(Console::Execute("stat streaming").status == ConsoleStatus::Success);
+				IM_CHECK(Console::Execute("stat engine").status == ConsoleStatus::Success);
 				ctx->Yield(2);
-				IM_CHECK(ctx->ItemExists("**/Texture Pool Budget"));
-				ImGuiWindow *assetTable = FindChildWindow("Profiler", "StreamingAssets");
-				IM_CHECK(assetTable != nullptr);
-				if (assetTable) ctx->SetRef(assetTable);
-				ctx->ItemClick("**/Mesh - stream_row_0");
+				ImGuiWindow *renderStats = ImGui::FindWindowByName("##stat rendering");
+				ImGuiWindow *streamingStats = ImGui::FindWindowByName("##stat streaming");
+				ImGuiWindow *engineStats = ImGui::FindWindowByName("##stat engine");
+				IM_CHECK(renderStats != nullptr);
+				IM_CHECK(streamingStats != nullptr);
+				IM_CHECK(engineStats != nullptr);
+				float viewportX = 0.0f;
+				float viewportY = 0.0f;
+				IM_CHECK(Editor::GetViewportContentOrigin(viewportX, viewportY));
+				IM_CHECK(renderStats && std::abs(renderStats->Pos.x - (viewportX + 8.0f)) < 1.0f);
+				IM_CHECK(renderStats && std::abs(renderStats->Pos.y - (viewportY + 8.0f)) < 1.0f);
+				IM_CHECK(streamingStats && std::abs(streamingStats->Pos.y - (viewportY + 286.0f)) < 1.0f);
+				IM_CHECK(engineStats && std::abs(engineStats->Pos.y - (viewportY + 904.0f)) < 1.0f);
+				ctx->CaptureScreenshot(ImGuiCaptureFlags_HideMouseCursor);
 				ctx->Yield(1);
-				IM_CHECK(std::string(ImGui::GetClipboardText()).find("Mesh\tstream_row_0\t") == 0);
-				if (assetTable) {
-					ImGui::SetScrollY(assetTable, 100000.0f);
-					ctx->Yield(2);
-					ctx->SetRef(assetTable);
-					IM_CHECK(ctx->ItemExists("**/Mesh - stream_row_69"));
-					ctx->SetRef(profWin);
-				}
+				IM_CHECK(Console::Execute("stat streaming").status == ConsoleStatus::Success);
+				ctx->Yield(2);
+				IM_CHECK(std::abs(engineStats->Pos.y - (viewportY + 286.0f)) < 1.0f);
+				IM_CHECK(Console::Execute("stat rendering").status == ConsoleStatus::Success);
+				IM_CHECK(Console::Execute("stat engine").status == ConsoleStatus::Success);
 
+				ctx->SetRef(profWin);
+				ctx->WindowFocus("//Profiler");
+				ctx->Yield(1);
 				ctx->ItemClick(ImGuiTestRef(tabGBuffer));
 				ctx->Yield(5);
 				IM_CHECK(Editor::DisplayTextureId("GBufferPreview:gbuffer_depth") != 0);
@@ -1065,7 +1067,6 @@ namespace fury
 				IM_CHECK(Editor::g_SelectedShadowLightIndex == 1);
 
 				Editor::SetWindowVisible("Profiler", false);
-				for (const auto& mesh : streamingRows) Scene::Active->GetEntityManager()->Remove<Mesh>(mesh->GetName());
 			}
 
 			void TestCaptureSession(ImGuiTestContext *ctx)

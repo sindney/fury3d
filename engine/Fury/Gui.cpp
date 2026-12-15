@@ -19,6 +19,7 @@
 #include "Fury/Editor/Editor.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
+#include "Fury/RuntimeDiagnostics.h"
 #include "Fury/Texture.h"
 #include "Fury/Log.h"
 
@@ -145,11 +146,13 @@ namespace fury
 				GRHIDevice->WarmUpUiFontAtlas();
 			}
 
+			Diagnostics::SetGuiAvailable(true);
 			return true;
 		}
 
 		void Shutdown()
 		{
+			Diagnostics::SetGuiAvailable(false);
 			if (ImGui::GetCurrentContext() == nullptr) return;
 
 			if (m_Renderer == UiRenderer::Backend)
@@ -256,6 +259,21 @@ namespace fury
 			s_FocusConsole = false;
 			ImGui::End();
 #endif
+		}
+
+		void TickDiagnostics()
+		{
+			if (ImGui::GetCurrentContext() == nullptr) return;
+			float x = 0.0f;
+			float y = 0.0f;
+#if WITH_EDITOR
+			if (!Editor::GetViewportContentOrigin(x, y)) return;
+#else
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			x = viewport->WorkPos.x;
+			y = viewport->WorkPos.y;
+#endif
+			Diagnostics::RenderStats(x, y, m_GlobalScale);
 		}
 
 		void NewFrame(float frameTime)

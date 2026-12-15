@@ -38,6 +38,109 @@
    "requires": ["{examples}/Projects/feature/feature.bin"]
   },
   {
+   "id": "console_settings_headless",
+   "lane": "headless",
+   "script": "{tests}/lua/console_settings_headless.lua",
+   "scene": "Projects/feature/feature.bin",
+   "env": {"FURY_CONSOLE_CONFIG": "{artifacts}/console_settings_offline.json"},
+   "tags": ["console", "settings"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_diagnostics_smoke",
+   "lane": "headless",
+   "script": "{tests}/lua/console_diagnostics_smoke.lua",
+   "scene": "Projects/feature/feature.bin",
+   "args": ["--log-level", "INFO"],
+   "tags": ["console", "diagnostics", "dump"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_json",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "env": {"FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json"},
+   "tags": ["console", "settings", "startup"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_lua",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json",
+    "LUA_STARTUP_OPTIONS": "1",
+    "EXPECT_RENDER_THREAD": "1",
+    "EXPECT_STARTUP_SOURCE": "lua"
+   },
+   "tags": ["console", "settings", "startup"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_environment",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json",
+    "LUA_STARTUP_OPTIONS": "1",
+    "FURY_RENDER_THREAD": "0",
+    "FURY_RHI": "opengl",
+    "EXPECT_RENDER_THREAD": "0",
+    "EXPECT_STARTUP_SOURCE": "environment"
+   },
+   "tags": ["console", "settings", "startup"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_cli",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "args": ["--render-thread=1", "--rhi=opengl"],
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json",
+    "LUA_STARTUP_OPTIONS": "1",
+    "FURY_RENDER_THREAD": "0",
+    "FURY_RHI": "opengl",
+    "EXPECT_RENDER_THREAD": "1",
+    "EXPECT_STARTUP_SOURCE": "commandline"
+   },
+   "tags": ["console", "settings", "startup"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_streaming_lua",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json",
+    "LUA_STARTUP_OPTIONS": "1",
+    "LUA_STREAMING_POOL": "384",
+    "EXPECT_RENDER_THREAD": "1",
+    "EXPECT_STARTUP_SOURCE": "lua",
+    "EXPECT_POOL": "384"
+   },
+   "tags": ["console", "settings", "startup", "streaming"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
+   "id": "console_settings_streaming_cli",
+   "lane": "render",
+   "script": "{tests}/lua/console_settings_startup.lua",
+   "args": ["--render-thread=1", "--rhi=opengl", "--streaming_pool_mib", "448"],
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{tests}/lua/_fixtures/console_startup_settings.json",
+    "LUA_STARTUP_OPTIONS": "1",
+    "LUA_STREAMING_POOL": "384",
+    "FURY_RENDER_THREAD": "0",
+    "FURY_RHI": "opengl",
+    "EXPECT_RENDER_THREAD": "1",
+    "EXPECT_STARTUP_SOURCE": "commandline",
+    "EXPECT_POOL": "448"
+   },
+   "tags": ["console", "settings", "startup", "streaming"],
+   "requires": ["{examples}/Projects/feature/feature.bin"]
+  },
+  {
    "id": "sphere_uv",
    "lane": "headless",
    "script": "{tests}/lua/sphere_uv.lua",
@@ -368,6 +471,20 @@
    "requires": [
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
+  },
+  {
+   "id": "game_ui_rhi_settings",
+   "lane": "render",
+   "script": "{tests}/lua/game_ui_rhi_settings.lua",
+   "args": ["--render-thread=0"],
+   "timeout": 180,
+   "tags": ["game_ui", "settings", "startup"],
+   "env": {
+    "FURY_CONSOLE_CONFIG": "{artifacts}/game_ui_rhi_settings.json",
+    "FURY_GAME_SETTINGS": "{artifacts}/game_ui_rhi_settings.cfg"
+   },
+   "notes": "Verifies legacy RHI migration to isolated shared JSON while preserving unrelated cfg options.",
+   "requires": ["{examples}/Projects/ocean/ocean_island.bin"]
   },
   {
    "id": "game_ui_slider_param",

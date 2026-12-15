@@ -33,6 +33,8 @@ namespace fury
 
 		void FURY_API TickConsole();
 
+		void FURY_API TickDiagnostics();
+
 		void FURY_API NewFrame(float frameTime);
 
 		void FURY_API ShowDefault(float dt);

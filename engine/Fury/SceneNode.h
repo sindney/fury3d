@@ -213,6 +213,8 @@ namespace fury
 
 		std::shared_ptr<Component> GetComponent(std::type_index type) const;
 
+		std::size_t GetComponentCount() const { return m_Components.size(); }
+
 		void RemoveAllComponents(bool destructing = false);
 
 	protected:

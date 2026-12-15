@@ -57,7 +57,7 @@ Texture reload through `CreateFromImage` detaches the old streaming registration
 
 ## Diagnostics and controls
 
-The editor profiler tab has a **Streaming** section with pool usage, queued work, promotions, evictions, failures, stale results, and per-asset desired/resident state. It also exposes pause, force-full-detail, and flush controls. Tracy zones cover worker reads, integration, uploads, and flush waits; plots cover pool bytes, queues, transitions, fallbacks, failures, and stale results.
+`stat streaming` shows live shared/separate pool configuration, resident/base/in-flight/peak bytes, queued work, over-budget state, promotions, evictions, failures, and stale results in the shared stat overlay. It contains metrics, not per-asset rows. `dump streaming` logs a deterministic pool summary followed by every active-scene streamed texture/mesh with desired/resident detail, pending/failure state, committed bytes, and errors. Pause, force-full-detail, and flush controls remain available through `r.streaming.pause`, `r.streaming.forceFullDetail`, and `r.streaming.flush`. Tracy zones cover worker reads, integration, uploads, and flush waits; plots cover pool bytes, queues, transitions, fallbacks, failures, and stale results.
 
 Lua exposes:
 

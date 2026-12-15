@@ -3,7 +3,6 @@
 #include <map>
 
 #include "Fury/BufferManager.h"
-#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/AnimationClip.h"
 #include "Fury/Editor/EditorParticleWindow.h"
 #include "Fury/ParticleRenderer.h"
@@ -634,7 +633,7 @@ void RenderSettingsWindow(bool* open) {
 }
 
 // ----------------------------------------------------------------
-// Profiler window (Perf / Streaming / GBuffer tabs)
+// Profiler window (Perf / GBuffer tabs)
 // ----------------------------------------------------------------
 namespace {
 // GBuffer shadow light-selector index, preserved across Profiler visibility and tab switches.
@@ -758,119 +757,6 @@ void RenderProfilerPerfTab() {
 	}
 }
 
-struct StreamingAssetRow {
-	std::string type;
-	std::string name;
-	std::string residency;
-	uint64_t cpuBytes = 0;
-	uint64_t rhiBytes = 0;
-};
-
-void RenderProfilerStreamingTab() {
-	auto streaming = AssetStreamingRuntime::Manager();
-	if (!streaming) {
-		ImGui::TextDisabled("(streaming manager unavailable)");
-		return;
-	}
-	bool paused = streaming->Paused();
-	if (ImGui::Checkbox("Paused", &paused)) paused ? streaming->Pause() : streaming->Resume();
-	ImGui::SameLine();
-	bool fullDetail = streaming->FullDetailForced();
-	if (ImGui::Checkbox("Force full detail", &fullDetail)) streaming->ForceFullDetail(fullDetail);
-	ImGui::SameLine();
-	if (ImGui::Button("Flush")) AssetStreamingRuntime::Flush();
-	for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh }) {
-		const char* prefix = kind == AssetStreamKind::Texture ? "Texture" : "Mesh";
-		AssetStreamPoolStats stats = streaming->PoolStats(kind);
-		const double used = static_cast<double>(stats.residentBytes + stats.reservedBytes);
-		const double budget = static_cast<double>(stats.configuredBytes);
-		const float fraction = budget > 0.0 ? static_cast<float>(std::min(1.0, used / budget)) : (used > 0.0 ? 1.0f : 0.0f);
-		char overlay[128];
-		std::snprintf(overlay, sizeof(overlay), "%s Pool %.1f / %.1f MiB (%.0f%%)",
-			prefix, used / 1048576.0, budget / 1048576.0, budget > 0.0 ? used * 100.0 / budget : (used > 0.0 ? 100.0 : 0.0));
-		ImGui::PushID(prefix);
-		if (stats.overBudget) ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.85f, 0.2f, 0.2f, 1.0f));
-		ImGui::ProgressBar(fraction, ImVec2(-FLT_MIN, 0.0f), overlay);
-		if (stats.overBudget) ImGui::PopStyleColor();
-		ImGui::PopID();
-	}
-	if (ImGui::BeginTable("StreamingSummary", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-		ImGui::TableSetupColumn("Metric");
-		ImGui::TableSetupColumn("Value");
-		ImGui::TableHeadersRow();
-		for (AssetStreamKind kind : { AssetStreamKind::Texture, AssetStreamKind::Mesh }) {
-			const char* prefix = kind == AssetStreamKind::Texture ? "Texture" : "Mesh";
-			AssetStreamPoolStats stats = streaming->PoolStats(kind);
-			CopyableRow((std::string(prefix) + " Pool Budget").c_str(), UIntText(stats.configuredBytes));
-			CopyableRow((std::string(prefix) + " Resident Bytes").c_str(), UIntText(stats.residentBytes));
-			CopyableRow((std::string(prefix) + " Base Bytes").c_str(), UIntText(stats.baseBytes));
-			CopyableRow((std::string(prefix) + " Reserved Bytes").c_str(), UIntText(stats.reservedBytes));
-			CopyableRow((std::string(prefix) + " Peak Bytes").c_str(), UIntText(stats.peakBytes));
-			CopyableRow((std::string(prefix) + " Queued Reads").c_str(), UIntText(stats.queuedReads));
-			CopyableRow((std::string(prefix) + " Queued Uploads").c_str(), UIntText(stats.queuedUploads));
-			CopyableRow((std::string(prefix) + " Deferred Releases").c_str(), UIntText(stats.deferredReleases));
-		}
-		AssetStreamCounters counters = streaming->Counters();
-		CopyableRow("Requests", UIntText(counters.requests));
-		CopyableRow("Completions", UIntText(counters.completions));
-		CopyableRow("Promotions", UIntText(counters.promotions));
-		CopyableRow("Evictions", UIntText(counters.evictions));
-		CopyableRow("Failures", UIntText(counters.failures));
-		CopyableRow("Stale Results", UIntText(counters.staleResults));
-		ImGui::EndTable();
-	}
-	std::vector<StreamingAssetRow> rows;
-	if (Scene::Active) {
-		auto entities = Scene::Active->GetEntityManager();
-		auto append = [&](const char* type, const std::string& name, const AssetStreamRegistration& registration) {
-			AssetResidency residency = streaming->Residency(registration.key);
-			rows.push_back({ type, name, std::to_string((int)residency.state) + " / " +
-				std::to_string(residency.residentFinest) + " (desired " + std::to_string(residency.desiredLevel) + ")",
-				residency.committedCpuBytes, residency.committedRhiBytes });
-		};
-		entities->ForEach<Texture>([&](const Texture::Ptr& texture) {
-			if (texture->IsStreamed()) append("Texture", texture->GetFilePath(), texture->GetStreamRegistration());
-			return true;
-		});
-		entities->ForEach<Mesh>([&](const Mesh::Ptr& mesh) {
-			if (mesh->IsStreamed()) append("Mesh", mesh->GetName(), mesh->GetStreamRegistration());
-			return true;
-		});
-	}
-	ImGui::Separator();
-	if (ImGui::BeginTable("StreamingAssets", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
-		ImVec2(0, 240))) {
-		ImGui::TableSetupColumn("Type");
-		ImGui::TableSetupColumn("Name");
-		ImGui::TableSetupColumn("Residency/LOD");
-		ImGui::TableSetupColumn("CPU Bytes");
-		ImGui::TableSetupColumn("RHI Bytes");
-		ImGui::TableHeadersRow();
-		ImGuiListClipper clipper;
-		clipper.Begin((int)rows.size());
-		while (clipper.Step()) {
-			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-				const auto& row = rows[i];
-				ImGui::PushID(i);
-				ImGui::TableNextRow();
-				ImGui::TableSetColumnIndex(0);
-				if (ImGui::Selectable((row.type + " - " + row.name).c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
-					std::string copied = row.type + "\t" + row.name + "\t" + row.residency + "\t" +
-						UIntText(row.cpuBytes) + "\t" + UIntText(row.rhiBytes);
-					ImGui::SetClipboardText(copied.c_str());
-					g_CopiedTooltipUntil = ImGui::GetTime() + 1.0;
-				}
-				if (ImGui::IsItemHovered() && ImGui::GetTime() < g_CopiedTooltipUntil) ImGui::SetTooltip("Copied");
-				ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(row.name.c_str());
-				ImGui::TableSetColumnIndex(2); ImGui::TextUnformatted(row.residency.c_str());
-				ImGui::TableSetColumnIndex(3); ImGui::TextUnformatted(UIntText(row.cpuBytes).c_str());
-				ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(UIntText(row.rhiBytes).c_str());
-				ImGui::PopID();
-			}
-		}
-		ImGui::EndTable();
-	}
-}
 
 void RenderProfilerShadowSection();
 
@@ -1219,10 +1105,6 @@ void RenderProfilerWindow(bool* open) {
 	if (ImGui::BeginTabBar("ProfilerTabs")) {
 		if (ImGui::BeginTabItem("Perf###prof:perf")) {
 			RenderProfilerPerfTab();
-			ImGui::EndTabItem();
-		}
-		if (ImGui::BeginTabItem("Streaming###prof:streaming")) {
-			RenderProfilerStreamingTab();
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("GBuffer###prof:gbuffer")) {
@@ -1850,13 +1732,8 @@ void RenderConsoleWindow(bool* open) {
 	}
 	std::string submitted;
 	if (ConsoleInputText("##cmd", buf, sizeof(buf), inputState, submitted)) {
-		GlobalLogBuffer().Push(LogLevel::Info, std::string("> ") + submitted);
-		ConsoleResult nativeResult = Console::Execute(submitted);
-		if (nativeResult.status != ConsoleStatus::Unhandled) {
-			if (!nativeResult.text.empty())
-				GlobalLogBuffer().Push(nativeResult.status == ConsoleStatus::Error ? LogLevel::Error : LogLevel::Info,
-					nativeResult.text);
-		} else if (g_CommandHandler) {
+		ConsoleResult nativeResult = Console::ExecuteInteractive(submitted);
+		if (nativeResult.status == ConsoleStatus::Unhandled && g_CommandHandler) {
 			try {
 				g_CommandHandler(submitted);
 			} catch (...) {}

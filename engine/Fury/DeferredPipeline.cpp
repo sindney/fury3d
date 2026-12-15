@@ -64,6 +64,7 @@
 #include "Fury/PhysicsWorld.h"
 #include "Fury/OceanWaves.h"
 #include "Fury/RenderQuery.h"
+#include "Fury/RenderMetrics.h"
 #include "Fury/RenderUtil.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneManager.h"
@@ -1483,6 +1484,7 @@ namespace
 				i == passCount - 1);
 			if (isLastQuadPass)
 				continue;
+			RenderMetrics::RecordPass();
 
 			// enable gamma correction on last pass (legacy path;
 			// the chain encodes itself)
@@ -3641,6 +3643,7 @@ namespace
 				}
 			}
 
+			RenderMetrics::RecordPass();
 			cmd->DrawIndexed(static_cast<unsigned int>(quad->Indices.Data.size()));
 
 			shader->UnBind();

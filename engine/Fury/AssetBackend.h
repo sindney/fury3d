@@ -54,6 +54,7 @@ namespace fury
 		static void UnmountAll();
 		static bool HasMountedPak();
 
+		static std::vector<std::shared_ptr<PakFile>> MountedPaks();
 		static std::vector<std::string> ListPackedKeys(const std::string& prefix);
 		static std::string MountedBootEntry();
 		static std::string DescribeSource(const std::string& resolvedPath);

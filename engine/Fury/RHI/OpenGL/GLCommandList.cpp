@@ -1,3 +1,4 @@
+#include "Fury/RenderMetrics.h"
 #include "Fury/RHI/OpenGL/GLCommandList.h"
 
 #include <vector>
@@ -456,6 +457,7 @@ namespace fury
 
 	void GLCommandList::SetPrimitiveMode(RHIPrimitiveMode mode)
 	{
+		m_MetricsPrimitive = mode;
 		switch (mode)
 		{
 		case RHIPrimitiveMode::LINES: m_PrimitiveMode = GL_LINES; break;
@@ -484,22 +486,26 @@ namespace fury
 
 	void GLCommandList::Draw(unsigned int vertexCount, unsigned int firstVertex)
 	{
+		RenderMetrics::RecordDraw(vertexCount, 1, m_MetricsPrimitive);
 		glDrawArrays(m_PrimitiveMode, firstVertex, vertexCount);
 	}
 
 	void GLCommandList::DrawIndexed(unsigned int indexCount, unsigned int firstIndex, int vertexOffset)
 	{
+		RenderMetrics::RecordDraw(indexCount, 1, m_MetricsPrimitive);
 		glDrawElements(m_PrimitiveMode, (GLsizei)indexCount, GL_UNSIGNED_INT,
 			(const void *)(uintptr_t)(firstIndex * sizeof(unsigned int)));
 	}
 
 	void GLCommandList::DrawInstanced(unsigned int vertexCount, unsigned int instanceCount, unsigned int firstVertex)
 	{
+		RenderMetrics::RecordDraw(vertexCount, instanceCount, m_MetricsPrimitive);
 		glDrawArraysInstanced(m_PrimitiveMode, firstVertex, vertexCount, instanceCount);
 	}
 
 	void GLCommandList::DrawIndexedInstanced(unsigned int indexCount, unsigned int instanceCount, unsigned int firstIndex, int vertexOffset)
 	{
+		RenderMetrics::RecordDraw(indexCount, instanceCount, m_MetricsPrimitive);
 		glDrawElementsInstanced(m_PrimitiveMode, (GLsizei)indexCount, GL_UNSIGNED_INT,
 			(const void *)(uintptr_t)(firstIndex * sizeof(unsigned int)), instanceCount);
 	}

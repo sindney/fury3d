@@ -206,8 +206,9 @@ ImVec2 s_PickDownPos(0, 0);	  // press position (screen px)
 bool s_PickIsDrag = false;	  // exceeded threshold since press
 
 void HookEngineLog() {
+	GlobalLogBuffer().Clear();
 	if (auto log = fury::Log<0>::Instance()) {
-		log->SetExtraSink([](const fury::Record& rec) {
+		log->AddSink("editor-console", [](const fury::Record& rec) {
 			LogLevel lvl = LogLevel::Info;
 			if (rec.level == "EROR")
 				lvl = LogLevel::Error;
@@ -223,7 +224,7 @@ void HookEngineLog() {
 
 void UnhookEngineLog() {
 	if (auto log = fury::Log<0>::Instance()) {
-		log->SetExtraSink(nullptr);
+		log->RemoveSink("editor-console");
 	}
 }
 
@@ -962,6 +963,10 @@ void HandleShortcuts() {
 // --------------------------------------------------------------
 // Public API
 // --------------------------------------------------------------
+void InitializeLogSink() {
+	HookEngineLog();
+}
+
 void Initialize() {
 	std::error_code ec;
 	s_HadIniOnStartup = std::filesystem::exists(s_PersistedIniPath, ec);
@@ -971,7 +976,6 @@ void Initialize() {
 	// Load persisted settings now (they otherwise land at the first ImGui frame).
 	ImGui::LoadIniSettingsFromDisk(ImGui::GetIO().IniFilename);
 	ApplyPersistedTheme();
-	HookEngineLog();
 
 	// Initialize nativefiledialog-extended. NFD_Init sets up the
 	// platform backend (AppKit on macOS, Win32 on Windows); the
@@ -1279,6 +1283,13 @@ bool IsViewportHovered() {
 	return g_ViewportHovered;
 }
 
+bool GetViewportContentOrigin(float& x, float& y) {
+	if (!g_ViewportVisible) return false;
+	x = g_ViewportContentMin.x;
+	y = g_ViewportContentMin.y;
+	return true;
+}
+
 bool IsViewportContentHovered() {
 	// True ONLY when:
 	//   (1) the Viewport window is visible and sized (not zero),
@@ -1365,7 +1376,11 @@ bool GetImportFlag(const char* name, bool default_value) {
 
 void Log(const char* level, const char* text) {
 	if (!text) return;
-	GlobalLogBuffer().Push(LevelFromString(level), text);
+	const std::string label = level ? level : "info";
+	if (label == "debug") { FURYD << text; }
+	else if (label == "warn") { FURYW << text; }
+	else if (label == "error" || label == "critical") { FURYE << text; }
+	else { FURYI << text; }
 }
 
 void SetSceneIO(SceneIO io) {

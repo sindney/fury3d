@@ -134,6 +134,7 @@ examples/Projects/samples/*/*.json
 # Per-user settings file written by game demos (Options panel persistence)
 examples/Projects/*/game_settings.cfg
 examples/Projects/samples/*/game_settings.cfg
+/examples/Saved/
 
 # Play-mode temp scenes (editor Play writes <scene dir>/.play_<name>.tmp.bin)
 .play_*.tmp.bin

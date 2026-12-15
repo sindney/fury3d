@@ -6,11 +6,14 @@
 #include <vector>
 
 #include "ConsoleManager.h"
+#include "ConsoleSettings.h"
 #include "AssetStreamingRuntime.h"
 #include "FileUtil.h"
 #include "GpuCapture.h"
 #include "PostProcessRegistry.h"
 #include "RenderSettings.h"
+#include "RHI/RHIBackend.h"
+#include "RuntimeDiagnostics.h"
 #include "Scene.h"
 #include "Uniform.h"
 
@@ -21,6 +24,10 @@ namespace fury
 		namespace
 		{
 			std::array<bool, 7> s_DebugSwitches = {};
+			const bool s_FeatureBootstrapAssigned = [] {
+				ConsoleManager::SetFeatureBootstrap(ConsoleFeatures::EnsureRegistered);
+				return true;
+			}();
 			bool s_EditorGrid = true;
 			bool s_GIEnabled = true;
 			bool s_GISkyOcclusion = true;
@@ -71,6 +78,18 @@ namespace fury
 
 			void AddRenderVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
 			{
+				entries.push_back(std::make_unique<ConsoleStartupReadOnlyVariable<std::string>>("r.rhi", "opengl",
+					"RHI backend for startup; restart required", "render", nullptr,
+					[](const std::string& value, std::string& error) {
+						RHIBackend backend;
+						if (RHI::BackendFromString(value, backend) && RHI::IsBackendSupported(backend) &&
+							RHI::BackendToString(backend) == ConsoleManager::CanonicalName(value)) return true;
+						error = "r.rhi must name a supported backend: opengl, vulkan, or metal where available";
+						return false;
+					}));
+				entries.push_back(std::make_unique<ConsoleStartupReadOnlyVariable<bool>>("r.renderThread", true,
+					"Enable the render thread for startup; restart required", "render", nullptr));
+
 				AddAccessor<bool>(entries, "r.csm",
 					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsCascadedShadowMap(); return true; },
 					[](const bool& value, std::string& error) { return SetCascadedShadowMap(value, error); }, true,
@@ -241,6 +260,32 @@ namespace fury
 				return ConsoleResult::Success("streaming flush complete");
 			}
 
+			ConsoleResult SettingsSaveCommand(const std::vector<std::string>& args)
+			{
+				if (!args.empty()) return ConsoleResult::Error("usage: console.save");
+				std::string error;
+				if (!ConsoleSettings::Instance().Flush(error)) return ConsoleResult::Error(error);
+				return ConsoleResult::Success("console settings saved");
+			}
+
+			ConsoleResult SettingsReloadCommand(const std::vector<std::string>& args)
+			{
+				if (!args.empty()) return ConsoleResult::Error("usage: console.reload");
+				return ConsoleSettings::Instance().Reload();
+			}
+
+			ConsoleResult SettingsResetCommand(const std::vector<std::string>& args)
+			{
+				if (args.size() != 1) return ConsoleResult::Error("usage: console.reset <name>");
+				return ConsoleSettings::Instance().Reset(args[0]);
+			}
+
+			ConsoleResult SettingsSetStartupCommand(const std::vector<std::string>& args)
+			{
+				if (args.size() != 2) return ConsoleResult::Error("usage: console.setstartup <name> <value>");
+				return ConsoleSettings::Instance().SetStartup(args[0], args[1]);
+			}
+
 			void AddGIVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
 			{
 				AddAccessor<bool>(entries, "r.gi",
@@ -382,6 +427,14 @@ namespace fury
 					AddDebugVariables(entries);
 					AddStreamingVariables(entries);
 					AddGIVariables(entries);
+					entries.push_back(std::make_unique<ConsoleCommand>("console.save", "",
+						"Flush pending CVar settings to disk", "console", SettingsSaveCommand));
+					entries.push_back(std::make_unique<ConsoleCommand>("console.reload", "",
+						"Reload CVar settings; startup-only values apply next launch", "console", SettingsReloadCommand));
+					entries.push_back(std::make_unique<ConsoleCommand>("console.reset", "<name>",
+						"Reset a CVar and remove its persisted override", "console", SettingsResetCommand));
+					entries.push_back(std::make_unique<ConsoleCommand>("console.setstartup", "<name> <value>",
+						"Set a startup-read-only CVar for the next launch", "console", SettingsSetStartupCommand));
 					entries.push_back(std::make_unique<ConsoleCommand>("r.effect", "<name> [0|1]",
 						"Get or toggle a registered postprocess chain effect", "postprocess", EffectCommand));
 					entries.push_back(std::make_unique<ConsoleCommand>("r.effect.param", "<name> <uniform> <value>",
@@ -404,6 +457,7 @@ namespace fury
 		{
 			static Registration registration;
 			(void)registration;
+			Diagnostics::EnsureRegistered();
 		}
 
 		bool SetCascadedShadowMap(bool value, std::string& error)
@@ -438,6 +492,27 @@ namespace fury
 			settings->SetHDR(value);
 			Pipeline::Active->SetHDRMode(value);
 			return true;
+		}
+
+		void MarkStreamingOptionSource(const std::string& name, ConsoleSetBy source)
+		{
+			static const std::pair<const char*, const char*> options[] = {
+				{"streaming", "r.streaming"},
+				{"streaming_separate_pools", "r.streaming.separatePools"},
+				{"streaming_pool_mib", "r.streaming.poolMiB"},
+				{"streaming_texture_pool_mib", "r.streaming.texturePoolMiB"},
+				{"streaming_mesh_pool_mib", "r.streaming.meshPoolMiB"},
+				{"streaming_promote_threshold", "r.streaming.promote"},
+				{"streaming_evict_threshold", "r.streaming.evict"},
+				{"streaming_dwell_seconds", "r.streaming.dwell"},
+				{"streaming_hidden_grace_seconds", "r.streaming.hiddenGrace"}
+			};
+			for (const auto& option : options)
+			{
+				if (name != option.first) continue;
+				if (auto entry = ConsoleManager::Instance().Find(option.second)) entry->MarkSetBy(source);
+				return;
+			}
 		}
 
 		bool SetDebugSwitch(PipelineSwitch key, bool value)

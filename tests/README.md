@@ -252,12 +252,12 @@ directories are preserved unless `PACKAGED_TEST_REPLACE=1` is set.
 Build and run the native registry/protocol tests with:
 
 ```bash
-cmake --build build --target console_manager_tests gpu_capture_client_tests
-ctest --test-dir build -R '^(console_manager|gpu_capture_client)$' --output-on-failure
+cmake --build build --target console_manager_tests console_settings_tests log_fanout_tests runtime_diagnostics_tests gpu_capture_client_tests
+ctest --test-dir build -R '^(console_manager|console_settings|log_fanout|runtime_diagnostics|gpu_capture_client)$' --output-on-failure
 python3 -I tests/tools/test_gfxrecon_session.py
 ```
 
-The headless manifest includes `console_smoke`, `console_render_smoke`, and `console_streaming_smoke`. `tests/lua/console_live_render.lua` checks CSM, postprocess, and debug changes in both thread modes:
+The headless manifest includes `console_smoke`, `console_render_smoke`, `console_streaming_smoke`, and `console_diagnostics_smoke`. The settings cases cover offline isolation plus JSON/Lua/environment/CLI startup precedence. `console_diagnostics_smoke` verifies stat discovery/headless errors and byte-identical memory, streaming, and pak dumps. `game_ui_rhi_settings` covers legacy IslandGame RHI migration and preservation of unrelated cfg options. `tests/lua/console_live_render.lua` checks CSM, postprocess, and debug changes in both thread modes:
 
 ```bash
 cd examples
@@ -265,7 +265,7 @@ cd examples
 ./fury ../tests/lua/console_live_render.lua --render-thread=1
 ```
 
-Editor automation includes `capture_session` for conditional Capture placement, duplicate prevention, completion/failure dialogs, and Play independence, plus `profiler_tabs` for tab order, table copies, all-asset virtualization, and GBuffer/shadow selection. These use fake sessions/controllers and do not execute gfxrecon. Ordinary-launch checks assert that no controller or Capture UI appears without `FURY_GPU_CAPTURE_SESSION`.
+Editor automation includes `capture_session` for conditional Capture placement, duplicate prevention, completion/failure dialogs, and Play independence, plus `profiler_tabs` for the two-tab Profiler, table copies, GBuffer/shadow selection, and fixed stat-panel stacking/viewport anchoring. These use fake sessions/controllers and do not execute gfxrecon. Ordinary-launch checks assert that no controller or Capture UI appears without `FURY_GPU_CAPTURE_SESSION`.
 
 For real acceptance, start `fury` and `furye` through `tools/gfxrecon_session.py` as shown in `docs/GFXRECON.md`. The macOS OpenGL smoke requires two captures, app survival after stop, frame replay, selected-draw replay, and direct GUI open. Native Windows OpenGL and Vulkan acceptance repeats those checks on Windows. Keep JSON and PNG evidence with each run; do not treat macOS results as Windows validation. Capture is off by default and OpenGL history is capped at 4 GiB.
 

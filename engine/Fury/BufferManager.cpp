@@ -40,24 +40,29 @@ namespace fury
 	void BufferManager::IncreaseMemory(unsigned int byte, bool gpu)
 	{
 		if (gpu)
-			m_GPUMemories += byte;
+			m_GPUMemories.fetch_add(byte, std::memory_order_relaxed);
 		else
-			m_CPUMemories += byte;
+			m_CPUMemories.fetch_add(byte, std::memory_order_relaxed);
 	}
 
 	void BufferManager::DecreaseMemory(unsigned int byte, bool gpu)
 	{
 		if (gpu)
-			m_GPUMemories -= byte;
+			m_GPUMemories.fetch_sub(byte, std::memory_order_relaxed);
 		else
-			m_CPUMemories -= byte;
+			m_CPUMemories.fetch_sub(byte, std::memory_order_relaxed);
 	}
 
 	unsigned int BufferManager::GetMemoryInMegaByte(bool gpu)
 	{
 		if (gpu)
-			return m_GPUMemories / 1000000;
+			return static_cast<unsigned int>(m_GPUMemories.load(std::memory_order_relaxed) / 1000000);
 		else
-			return m_CPUMemories / 1000000;
+			return static_cast<unsigned int>(m_CPUMemories.load(std::memory_order_relaxed) / 1000000);
+	}
+
+	std::uint64_t BufferManager::GetMemoryInBytes(bool gpu)
+	{
+		return gpu ? m_GPUMemories.load(std::memory_order_relaxed) : m_CPUMemories.load(std::memory_order_relaxed);
 	}
 }

@@ -3,6 +3,8 @@
 
 #include <unordered_map>
 #include <type_traits>
+#include <atomic>
+#include <cstdint>
 
 #include "Fury/Buffer.h"
 #include "Fury/Signal.h"
@@ -21,10 +23,10 @@ namespace fury
 		std::unordered_map<size_t, std::weak_ptr<Buffer>> m_Buffers;
 
 		// in byte
-		unsigned int m_CPUMemories = 0;
+		std::atomic<std::uint64_t> m_CPUMemories{ 0 };
 
 		// in byte
-		unsigned int m_GPUMemories = 0;
+		std::atomic<std::uint64_t> m_GPUMemories{ 0 };
 
 	public:
 
@@ -60,6 +62,8 @@ namespace fury
 		void DecreaseMemory(unsigned int byte, bool gpu = true);
 
 		unsigned int GetMemoryInMegaByte(bool gpu = true);
+
+		std::uint64_t GetMemoryInBytes(bool gpu = true);
 	};
 }
 

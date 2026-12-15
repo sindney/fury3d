@@ -123,7 +123,20 @@ local status, text = Console.Execute("r.csm.split 3")
 assert(status == "success", text)
 ```
 
-The overlay queues work for the game-thread point before frame gather; Lua dispatch is immediate on its calling game thread. Generated command metadata lives in `docs/CONSOLE_API.md`.
+The overlay queues work for the game-thread point before frame gather; Lua dispatch is immediate on its calling game thread. `Console.Submit(line)` uses that queued interactive path and logs the command/result once. `Console.GetOutput()` returns the bounded log/output lines as a 1-based table, and `Console.ClearOutput()` clears them. Generated command metadata lives in `docs/CONSOLE_API.md`.
+
+In windowed launches, successful `Console.Execute` variable writes use the `console` source and autosave to `Saved/Config/Console.json`; offline `fury exec` leaves settings unloaded and unwritten. Native `ConsoleSetBy::Code` writes do not autosave. See `docs/CLI.md` for the JSON schema, source precedence, and save/reload/reset commands.
+
+Startup-read-only values cannot be changed through `Console.Execute` at runtime. Use the next-run APIs:
+
+```lua
+local status, text = Console.SetStartup("r.rhi", "metal")
+assert(status == "success", text)
+assert(Console.GetStartup("r.rhi") == "metal")
+-- The active backend changes only after restart.
+```
+
+`Console.GetStartup(name)` returns the persisted override or an empty string. `stat ...` and `dump ...` commands use the same dispatcher: stat commands require GUI and toggle shared live panels, while dump commands write deterministic snapshots through normal logging in both windowed and headless runs.
 
 ## Hello, world
 

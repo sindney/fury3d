@@ -46,10 +46,12 @@ namespace fury
 	enum class ConsoleSetBy : int
 	{
 		Constructor = 0,
-		Environment = 1,
-		CommandLine = 2,
-		Code = 3,
-		Console = 4
+		Settings = 1,
+		LuaStartup = 2,
+		Environment = 3,
+		CommandLine = 4,
+		Code = 5,
+		Console = 6
 	};
 
 	enum class ConsoleFlags : unsigned int
@@ -57,7 +59,8 @@ namespace fury
 		None = 0,
 		ReadOnly = 1u << 0,
 		StartupOnly = 1u << 1,
-		Runtime = 1u << 2
+		Runtime = 1u << 2,
+		StartupReadOnly = 1u << 3
 	};
 
 	inline ConsoleFlags operator | (ConsoleFlags lhs, ConsoleFlags rhs)
@@ -114,18 +117,22 @@ namespace fury
 		void MarkSetBy(ConsoleSetBy source) { m_LastSetBy.store(static_cast<int>(source)); }
 		bool IsActive() const { return m_Active.load(); }
 		void Deactivate();
+		void SetStartupWindowOpen(bool open) { m_StartupWindowOpen.store(open); }
 
 		virtual bool GetValue(std::string& value, std::string& error) const;
+		virtual bool ValidateValue(const std::string& text, std::string& canonical, std::string& error) const;
 		virtual bool SetValue(const std::string& text, ConsoleSetBy source, std::string& error);
 		virtual ConsoleResult Execute(const std::vector<std::string>& args);
 
 	protected:
 		std::unique_lock<std::mutex> LockExecution() const { return std::unique_lock<std::mutex>(m_ExecutionMutex); }
+		bool StartupWindowOpen() const { return m_StartupWindowOpen.load(); }
 
 	private:
 		ConsoleDescriptor m_Descriptor;
 		std::atomic<int> m_LastSetBy;
 		std::atomic<bool> m_Active{ true };
+		std::atomic<bool> m_StartupWindowOpen{ true };
 		mutable std::mutex m_ExecutionMutex;
 	};
 
@@ -138,6 +145,7 @@ namespace fury
 		~ConsoleManager() = default;
 
 		static ConsoleManager& Instance();
+		static void SetFeatureBootstrap(void (*bootstrap)());
 
 		bool Register(const std::shared_ptr<ConsoleEntry>& entry);
 		void Unregister(const std::string& name, const ConsoleEntry* entry);
@@ -149,6 +157,8 @@ namespace fury
 		ConsoleResult Set(const std::string& name, const std::string& value,
 			ConsoleSetBy source = ConsoleSetBy::Code);
 		ConsoleResult SetWithCurrentPriority(const std::string& name, const std::string& value);
+		void CloseStartupWindow();
+		bool StartupWindowOpen() const { return m_StartupWindowOpen.load(); }
 
 		static std::string CanonicalName(const std::string& name);
 		static bool Tokenize(const std::string& line, std::vector<std::string>& tokens, std::string& error);
@@ -162,6 +172,7 @@ namespace fury
 
 		mutable std::mutex m_Mutex;
 		std::unordered_map<std::string, std::shared_ptr<ConsoleEntry>> m_Entries;
+		std::atomic<bool> m_StartupWindowOpen{ true };
 	};
 
 	template<typename T>
@@ -282,6 +293,24 @@ namespace fury
 			return true;
 		}
 
+		bool ValidateValue(const std::string& text, std::string& canonical, std::string& error) const override
+		{
+			auto lock = LockExecution();
+			T parsed{};
+			if (!ConsoleTypeTraits<T>::FromString(text, parsed))
+			{
+				error = Descriptor().name + " expects " + ConsoleValueTypeName(Descriptor().value_type) + "; got '" + text + "'";
+				return false;
+			}
+			if (m_Validator && !m_Validator(parsed, error))
+			{
+				if (error.empty()) error = Descriptor().name + " value is out of range";
+				return false;
+			}
+			canonical = ConsoleTypeTraits<T>::ToString(parsed);
+			return true;
+		}
+
 		bool SetValue(const std::string& text, ConsoleSetBy source, std::string& error) override
 		{
 			auto lock = LockExecution();
@@ -290,16 +319,29 @@ namespace fury
 				error = Descriptor().name + " is no longer registered";
 				return false;
 			}
-			if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::ReadOnly))
+			if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::StartupReadOnly))
 			{
-				error = Descriptor().name + " is read-only";
-				return false;
+				const bool startupSource = source == ConsoleSetBy::Settings || source == ConsoleSetBy::LuaStartup ||
+					source == ConsoleSetBy::Environment || source == ConsoleSetBy::CommandLine;
+				if (!StartupWindowOpen() || !startupSource)
+				{
+					error = Descriptor().name + " is startup-read-only";
+					return false;
+				}
 			}
-			if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::StartupOnly) &&
-				(source == ConsoleSetBy::Code || source == ConsoleSetBy::Console))
+			else
 			{
-				error = Descriptor().name + " is startup-only";
-				return false;
+				if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::ReadOnly))
+				{
+					error = Descriptor().name + " is read-only";
+					return false;
+				}
+				if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::StartupOnly) &&
+					(source == ConsoleSetBy::Code || source == ConsoleSetBy::Console))
+				{
+					error = Descriptor().name + " is startup-only";
+					return false;
+				}
 			}
 			if (static_cast<int>(source) < static_cast<int>(LastSetBy()))
 			{
@@ -360,6 +402,19 @@ namespace fury
 	};
 
 	template<typename T>
+	class ConsoleStartupReadOnlyVariable : public ConsoleVariable<T>
+	{
+	public:
+		using Validator = typename ConsoleVariable<T>::Validator;
+
+		ConsoleStartupReadOnlyVariable(const std::string& name, const T& initial, const std::string& help,
+			const std::string& group = "general", ConsoleManager* manager = nullptr, Validator validator = {})
+			: ConsoleVariable<T>(name, initial, help, group, ConsoleFlags::StartupReadOnly, manager, std::move(validator))
+		{
+		}
+	};
+
+	template<typename T>
 	class ConsoleVariableRef : public ConsoleRegistration
 	{
 	public:
@@ -407,6 +462,23 @@ namespace fury
 			auto entry = std::make_shared<ConsoleTypedEntry<T>>(std::move(descriptor),
 				std::move(getter), std::move(setter), std::move(validator));
 			Register(manager, entry);
+		}
+	};
+
+	template<typename T>
+	class ConsoleStartupReadOnlyVariableAccessor : public ConsoleVariableAccessor<T>
+	{
+	public:
+		using Getter = typename ConsoleVariableAccessor<T>::Getter;
+		using Setter = typename ConsoleVariableAccessor<T>::Setter;
+		using Validator = typename ConsoleVariableAccessor<T>::Validator;
+
+		ConsoleStartupReadOnlyVariableAccessor(const std::string& name, Getter getter, Setter setter,
+			const T& default_value, const std::string& help, const std::string& group = "general",
+			ConsoleManager* manager = nullptr, Validator validator = {})
+			: ConsoleVariableAccessor<T>(name, std::move(getter), std::move(setter), default_value, help, group,
+				ConsoleFlags::StartupReadOnly, manager, std::move(validator))
+		{
 		}
 	};
 

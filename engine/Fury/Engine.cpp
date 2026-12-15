@@ -19,6 +19,8 @@
 #include "Fury/Macros.h"
 #include "Fury/Camera.h"
 #include "Fury/Console.h"
+#include "Fury/ConsoleFeatures.h"
+#include "Fury/ConsoleSettings.h"
 #include "Fury/GLLoader.h"
 #include "Fury/GameUI.h"
 #include "Fury/GpuDump.h"
@@ -31,6 +33,7 @@
 #include "Fury/PhysicsWorld.h"
 #include "Fury/Pipeline.h"
 #include "Fury/ProfilerGpu.h"
+#include "Fury/RenderMetrics.h"
 #include "Fury/RenderUtil.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RHI/RHIBackend.h"
@@ -219,8 +222,21 @@ namespace fury
 
 		ThreadUtil::Initialize(static_cast<size_t>(numThreads));
 		ThreadUtil::Instance()->SetMainThread();
+		Editor::InitializeLogSink();
+		Console::InitializeLogSink();
 
 		FURY_SET_THREAD_NAME("main");
+
+		ConsoleSettings& consoleSettings = ConsoleSettings::Instance();
+#if defined(FURY_UI_TEST_HOST)
+		if (std::getenv("FURY_CONSOLE_CONFIG") == nullptr) consoleSettings.SetPath({}, false);
+		else consoleSettings.Initialize();
+#else
+		consoleSettings.Initialize();
+#endif
+		consoleSettings.SetWarningHandler([](const std::string& text) { FURYW << text; });
+		consoleSettings.ApplyStartup();
+
 		// FURY_TRACY=0 disarms collection for this run (no-op when Tracy is
 		// not compiled in). The editor's persisted Tracy=0 setting lands
 		// here too, via Editor::Initialize -> Engine::SetTracyEnabled.
@@ -600,6 +616,8 @@ namespace fury
 
 	void Engine::Shutdown()
 	{
+		std::string settingsError;
+		if (!ConsoleSettings::Instance().Flush(settingsError)) FURYE << settingsError;
 #if PLATFORM_WINDOWS
 		RemoveResizeCursorHook();
 #endif
@@ -623,10 +641,10 @@ namespace fury
 
 		Editor::Shutdown();
 #if defined(FURY_UI_TEST_HOST)
-		// Before Gui::Shutdown: Stop joins the test coroutine, which
 		// asserts on the still-alive ImGui context.
 		UiTestHost::Shutdown();
 #endif
+		Console::ShutdownLogSink();
 		Gui::Shutdown();
 #if defined(FURY_UI_TEST_HOST)
 		// After Gui::Shutdown (ImGui::DestroyContext) per test-engine docs.
@@ -702,6 +720,8 @@ namespace fury
 	void Engine::Run(sf::Window &window, const EngineCallbacks &cb, const EngineOptions &opts)
 	{
 		AssetStreamingConfig streaming = opts.streaming;
+		for (const std::string& name : opts.streaming_cli_overrides)
+			ConsoleFeatures::MarkStreamingOptionSource(name, ConsoleSetBy::CommandLine);
 		std::string streamingError;
 		if (!ApplyAssetStreamingEnvironment(streaming, streamingError, &opts.streaming_cli_overrides) ||
 			!streaming.Validate(streamingError))
@@ -720,8 +740,10 @@ namespace fury
 			return;
 		}
 		AssetStreamingRuntime::Configure(streaming);
+		const bool renderThread = RenderThread::ResolveEnabled(opts.render_thread);
 
 		if (cb.OnInit) cb.OnInit();
+		ConsoleSettings::Instance().ApplyDeferred();
 
 
 		// Compute the effective gui_scale from the system DPI. The caller
@@ -773,7 +795,6 @@ namespace fury
 		s_RunWindow = &window;
 		InputUtil::Instance()->BindWindow(&window);
 
-		const bool renderThread = RenderThread::ResolveEnabled(opts.render_thread);
 		FURYD << "render thread: " << (renderThread ? "on" : "off");
 		auto &renderThreadInst = RenderThread::Get();
 		// One frame body, two schedulings: render thread when enabled,
@@ -913,6 +934,7 @@ namespace fury
 			// `clock.getElapsedTime()` measures from this point. Scripts
 			// can sum dt across frames to get true elapsed seconds.
 			float dt = clock.restart().asSeconds();
+			RenderMetrics::SetGameFrameTime(static_cast<double>(dt));
 
 		{
 			FURY_ZONE_NAMED("Gui::NewFrame");
@@ -948,6 +970,7 @@ namespace fury
 			Editor::TickPostRender();
 		}
 #ifdef _FURY_GUI_IMP_
+		Gui::TickDiagnostics();
 		Gui::TickConsole();
 #endif
 
@@ -1004,6 +1027,8 @@ namespace fury
 			AssetLoader::Get().Pump();
 			AssetStreamingRuntime::CompleteFrame((uint64_t)frame_index);
 			AssetStreamingRuntime::Pump(s_Time);
+			std::string settingsError;
+			if (!ConsoleSettings::Instance().Flush(settingsError)) FURYE << settingsError;
 
 			// End-of-frame summary of dropped key events. One FURYW
 			// line per overflow frame; an active IME can produce

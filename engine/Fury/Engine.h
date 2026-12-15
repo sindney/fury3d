@@ -37,12 +37,12 @@ namespace fury
 		bool dpi_aware_override = false;
 
 		// Render-thread toggle from the Lua options table. -1 = unset
-		// (resolve via RenderThread: CLI > env > this > ini > default ON).
+		// (resolve via RenderThread: CLI > env > this > console settings > ini > default ON).
 		int render_thread = -1;
 
 		// RHI backend from the Lua options table ("" = unset). Resolution
-		// order in RHI::ResolveBackend: CLI > FURY_RHI env > this > editor
-		// ini > default opengl.
+		// order in RHI::ResolveBackend: CLI > FURY_RHI env > this > console
+		// settings > editor ini > default opengl.
 		std::string rhi;
 
 		AssetStreamingConfig streaming;
