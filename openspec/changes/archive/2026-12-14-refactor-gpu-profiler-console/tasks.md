@@ -36,7 +36,7 @@
 - [x] 6.3 Add the conditional menu-bar Capture button immediately before Play, active-request gating, result/failure dialog, folder reveal, and GUI launch with `--open` and managed settings.
 - [x] 6.4 Add UI automation for conditional Capture placement, duplicate prevention, completion/failure dialogs, and unchanged Play behavior using a fake session.
 - [x] 6.5 Run the packaged macOS OpenGL smoke test against `fury` and `furye`: two captures, app survival after stop, frame replay, selected-draw replay, and direct GUI open; retain JSON/PNG evidence.
-- [x] 6.6 Defer native Windows OpenGL/Vulkan acceptance by user decision on 2026-12-14; record the required follow-up checks without claiming Windows validation.
+- [x] 6.6 Run native Windows OpenGL/Vulkan acceptance on 2026-12-15 after the 2026-12-14 deferral: two captures, app survival after stop, frame replay, selected-draw replay, and direct GUI open for `fury` and `furye`, with host-specific JSON/PNG evidence under `test-artifacts/refactor-gpu-profiler-console/windows/`.
 
 ## 7. Profiler reorganization
 

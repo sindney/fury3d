@@ -38,18 +38,19 @@ namespace
 		output.close();
 	}
 
-	void Event(const std::filesystem::path& session, const std::string& name, const std::string& extra = "")
+	void Event(const std::filesystem::path& session, const std::string& name, const std::string& extra = "",
+		const std::string& api = "opengl")
 	{
 		Append(session, "{\"schema\":\"gfxrecon-desktop-session/1\",\"event\":\"" + name +
-			"\",\"api\":\"opengl\",\"status\":\"ok\",\"session\":\"" + Escape(session.string()) + "\"" +
+			"\",\"api\":\"" + api + "\",\"status\":\"ok\",\"session\":\"" + Escape(session.string()) + "\"" +
 			(extra.empty() ? "" : "," + extra) + "}\n");
 	}
 
-	void Arm(const std::filesystem::path& session)
+	void Arm(const std::filesystem::path& session, const std::string& api = "opengl")
 	{
 		std::filesystem::create_directories(session / "requests");
 		Event(session, "armed", "\"requests\":\"" + Escape((session / "requests").string()) +
-			"\",\"stop_file\":\"" + Escape((session / "stop").string()) + "\"");
+			"\",\"stop_file\":\"" + Escape((session / "stop").string()) + "\"", api);
 	}
 
 	std::filesystem::path Artifact(const std::filesystem::path& session, const std::string& name, bool assets = true)
@@ -64,10 +65,11 @@ namespace
 		return trace;
 	}
 
-	void Complete(const std::filesystem::path& session, const std::string& id, const std::filesystem::path& trace)
+	void Complete(const std::filesystem::path& session, const std::string& id, const std::filesystem::path& trace,
+		const std::string& api = "opengl")
 	{
 		Event(session, "capture_complete", "\"request_id\":\"" + id + "\",\"capture_path\":\"" +
-			Escape(trace.string()) + "\",\"frame_range\":{\"first\":10,\"last\":12,\"count\":3}");
+			Escape(trace.string()) + "\",\"frame_range\":{\"first\":10,\"last\":12,\"count\":3}", api);
 	}
 
 	std::filesystem::path MakeSession()
@@ -146,12 +148,35 @@ namespace
 		CHECK(client.LatestError().find("relative") != std::string::npos);
 		std::filesystem::remove_all(session);
 	}
+
+#if defined(_WIN32)
+	void TestVulkanCaptureWithoutCompanionAssets()
+	{
+		auto session = MakeSession();
+		GpuCaptureClient client(session);
+		Arm(session, "vulkan");
+		client.Poll();
+		CHECK(client.IsArmed());
+		std::string error;
+		CHECK(client.RequestCapture("first", error));
+		auto capture = session / "first.gfxr";
+		{ std::ofstream output(capture, std::ios::binary); output << "gfxr"; }
+		Complete(session, "first", capture, "vulkan");
+		client.Poll();
+		CHECK(client.State() == GpuCaptureState::Complete);
+		CHECK(client.LatestArtifact() == capture.string());
+		std::filesystem::remove_all(session);
+	}
+#endif
 }
 
 int main()
 {
 	TestProtocol();
 	TestValidationAndIncrementalReads();
+#if defined(_WIN32)
+	TestVulkanCaptureWithoutCompanionAssets();
+#endif
 	if (failures != 0)
 	{
 		std::cerr << failures << " GPU capture checks failed" << std::endl;

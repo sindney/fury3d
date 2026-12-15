@@ -27,6 +27,41 @@ else:
     print(json.dumps({"schema": "gfxrecon-desktop-session/1", "event": "armed", "status": "armed", "session": session}))
     print(json.dumps({"schema": "gfxrecon-desktop-session/1", "event": "session_ended", "status": "complete", "session": session}))
 '''
+# Windows cannot execute a shebang script as gfxrecon-cli.exe, so the same fake is compiled there.
+FAKE_CS = r'''using System;
+using System.IO;
+using System.Text;
+
+static class Fake
+{
+    static string Json(string value)
+    {
+        if (value == null) return "null";
+        return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    }
+
+    static int Main(string[] args)
+    {
+        string session = Environment.GetEnvironmentVariable("FURY_GPU_CAPTURE_SESSION");
+        using (var log = new StreamWriter(Environment.GetEnvironmentVariable("FAKE_GFXRECON_LOG"), true, new UTF8Encoding(false)))
+            log.WriteLine("{\"argv\": [" + string.Join(", ", Array.ConvertAll(args, Json)) + "], \"session\": " + Json(session) + "}");
+
+        if (Array.IndexOf(args, "doctor") >= 0)
+        {
+            bool unsupported = Environment.GetEnvironmentVariable("FAKE_UNSUPPORTED") == "1";
+            Console.WriteLine("{\"ok\": true, \"result\": {\"apis\": {\"opengl\": {\"supported\": " + (unsupported ? "false" : "true") +
+                ", \"available\": true, \"reason\": \"unsupported test\"}, \"vulkan\": {\"supported\": false, \"available\": false, \"reason\": \"unsupported test\"}}}}");
+            return 0;
+        }
+
+        Directory.CreateDirectory(session);
+        Console.WriteLine("{\"schema\": \"gfxrecon-desktop-session/1\", \"event\": \"armed\", \"status\": \"armed\", \"session\": " + Json(session) + "}");
+        Console.WriteLine("{\"schema\": \"gfxrecon-desktop-session/1\", \"event\": \"session_ended\", \"status\": \"complete\", \"session\": " + Json(session) + "}");
+        return 0;
+    }
+}
+'''
+WINDOWS = sys.platform == "win32"
 
 
 class GfxreconSessionTests(unittest.TestCase):
@@ -35,10 +70,14 @@ class GfxreconSessionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.home = self.root / "home"
         self.home.mkdir()
-        self.cli = self.home / "gfxrecon-cli"
-        self.cli.write_text(FAKE, encoding="utf-8")
-        self.cli.chmod(self.cli.stat().st_mode | stat.S_IXUSR)
-        (self.home / "gfxrecon-gui.app").mkdir()
+        if WINDOWS:
+            self.cli = self.home / "gfxrecon-cli.exe"
+            (self.home / "gfxrecon-gui.exe").write_text("fake", encoding="utf-8")
+        else:
+            self.cli = self.home / "gfxrecon-cli"
+            self.cli.write_text(FAKE, encoding="utf-8")
+            self.cli.chmod(self.cli.stat().st_mode | stat.S_IXUSR)
+            (self.home / "gfxrecon-gui.app").mkdir()
         self.app = self.root / "fury app"
         self.app.write_text("fake", encoding="utf-8")
         self.log = self.root / "calls.jsonl"
@@ -48,7 +87,18 @@ class GfxreconSessionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def build_fake_cli(self):
+        if not WINDOWS or self.cli.exists():
+            return
+        csc = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+        if not csc.is_file():
+            self.skipTest("csc.exe is required to build the fake gfxrecon-cli")
+        source = self.root / "fake_cli.cs"
+        source.write_text(FAKE_CS, encoding="utf-8")
+        subprocess.run([str(csc), "/nologo", f"/out:{self.cli}", str(source)], check=True, capture_output=True, text=True)
+
     def run_wrapper(self, *extra, env=None):
+        self.build_fake_cli()
         return subprocess.run([
             sys.executable, str(WRAPPER), "--home", str(self.home), "--session-root", str(self.root / "sessions"),
             *extra, str(self.app), "--", "--rhi=opengl", "literal value with spaces",
