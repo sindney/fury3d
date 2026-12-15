@@ -2,11 +2,14 @@
 
 #include <cctype>
 #include <fstream>
+#include <thread>
 
 namespace fury
 {
 	namespace
 	{
+		void (*s_FeatureBootstrap)() = nullptr;
+
 		std::string Lower(std::string value)
 		{
 			std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -20,9 +23,19 @@ namespace fury
 			return left == right ? lhs < rhs : left < right;
 		}
 
-		int CompletionScore(const std::string& query, const std::string& candidate)
+		std::string JoinTokens(const std::vector<std::string>& tokens, std::size_t begin, std::size_t end)
 		{
-			if (candidate == query) return 0;
+			std::string result;
+			for (std::size_t i = begin; i < end; ++i)
+			{
+				if (!result.empty()) result += ' ';
+				result += tokens[i];
+			}
+			return result;
+		}
+
+		int CompletionScore(const std::string& query, const std::string& candidate)
+		{			if (candidate == query) return 0;
 			if (candidate.compare(0, query.size(), query) == 0)
 				return 100 + static_cast<int>(candidate.size() - query.size());
 			const std::size_t substring = candidate.find(query);
@@ -66,6 +79,8 @@ namespace fury
 		switch (source)
 		{
 		case ConsoleSetBy::Constructor: return "constructor";
+		case ConsoleSetBy::Settings: return "settings";
+		case ConsoleSetBy::LuaStartup: return "lua";
 		case ConsoleSetBy::Environment: return "environment";
 		case ConsoleSetBy::CommandLine: return "commandline";
 		case ConsoleSetBy::Code: return "code";
@@ -90,8 +105,16 @@ namespace fury
 	std::string ConsoleFlagsText(ConsoleFlags flags)
 	{
 		std::vector<std::string> names;
-		if (HasConsoleFlag(flags, ConsoleFlags::ReadOnly)) names.emplace_back("read-only");
-		if (HasConsoleFlag(flags, ConsoleFlags::StartupOnly)) names.emplace_back("startup-only");
+		if (HasConsoleFlag(flags, ConsoleFlags::StartupReadOnly))
+		{
+			names.emplace_back("read-only");
+			names.emplace_back("startup-only");
+		}
+		else
+		{
+			if (HasConsoleFlag(flags, ConsoleFlags::ReadOnly)) names.emplace_back("read-only");
+			if (HasConsoleFlag(flags, ConsoleFlags::StartupOnly)) names.emplace_back("startup-only");
+		}
 		if (HasConsoleFlag(flags, ConsoleFlags::Runtime)) names.emplace_back("runtime");
 		if (names.empty()) return "none";
 		std::string result;
@@ -127,6 +150,12 @@ namespace fury
 		return false;
 	}
 
+	bool ConsoleEntry::ValidateValue(const std::string&, std::string&, std::string& error) const
+	{
+		error = Descriptor().name + " is a command";
+		return false;
+	}
+
 	bool ConsoleEntry::SetValue(const std::string&, ConsoleSetBy, std::string& error)
 	{
 		error = Descriptor().name + " is a command";
@@ -141,7 +170,29 @@ namespace fury
 	ConsoleManager& ConsoleManager::Instance()
 	{
 		static ConsoleManager* manager = new ConsoleManager();
+		static std::atomic<int> state{0};
+		static thread_local bool initializing = false;
+		if (state.load(std::memory_order_acquire) != 2 && !initializing)
+		{
+			int expected = 0;
+			if (state.compare_exchange_strong(expected, 1, std::memory_order_acq_rel))
+			{
+				initializing = true;
+				if (s_FeatureBootstrap) s_FeatureBootstrap();
+				state.store(2, std::memory_order_release);
+				initializing = false;
+			}
+			else
+			{
+				while (state.load(std::memory_order_acquire) != 2) std::this_thread::yield();
+			}
+		}
 		return *manager;
+	}
+
+	void ConsoleManager::SetFeatureBootstrap(void (*bootstrap)())
+	{
+		s_FeatureBootstrap = bootstrap;
 	}
 
 	ConsoleManager::ConsoleManager()
@@ -188,6 +239,7 @@ namespace fury
 			return false;
 		}
 		m_Entries.emplace(descriptor.name, entry);
+		entry->SetStartupWindowOpen(m_StartupWindowOpen.load());
 		return true;
 	}
 
@@ -335,13 +387,19 @@ namespace fury
 		std::string error;
 		if (!Tokenize(line, tokens, error)) return ConsoleResult::Error(error);
 		if (tokens.empty()) return ConsoleResult::Success();
+
+		for (std::size_t count = tokens.size(); count > 0; --count)
+		{
+			auto command = Find(JoinTokens(tokens, 0, count));
+			if (!command || command->Descriptor().kind != ConsoleKind::Command) continue;
+			if (count + 1 == tokens.size() && tokens[count] == "?")
+				return Help({ command->Descriptor().name });
+			std::vector<std::string> args(tokens.begin() + count, tokens.end());
+			return command->Execute(args);
+		}
+
 		auto entry = Find(tokens[0]);
 		if (!entry) return ConsoleResult::Unhandled("Unknown console command '" + tokens[0] + "'");
-		if (entry->Descriptor().kind == ConsoleKind::Command)
-		{
-			std::vector<std::string> args(tokens.begin() + 1, tokens.end());
-			return entry->Execute(args);
-		}
 		if (tokens.size() == 2 && tokens[1] == "?")
 			return Help({ tokens[0] });
 		if (tokens.size() > 2)
@@ -377,6 +435,12 @@ namespace fury
 		return Set(name, value, entry->LastSetBy());
 	}
 
+	void ConsoleManager::CloseStartupWindow()
+	{
+		m_StartupWindowOpen.store(false);
+		for (const auto& entry : EnumerateEntries()) entry->SetStartupWindowOpen(false);
+	}
+
 	std::string ConsoleManager::CanonicalName(const std::string& name)
 	{
 		return Lower(name);
@@ -408,9 +472,10 @@ namespace fury
 
 	ConsoleResult ConsoleManager::Help(const std::vector<std::string>& args)
 	{
-		if (args.size() != 1) return ConsoleResult::Error("usage: help <name>");
-		auto entry = Find(args[0]);
-		if (!entry) return ConsoleResult::Error("Unknown console command '" + args[0] + "'");
+		if (args.empty()) return ConsoleResult::Error("usage: help <name>");
+		const std::string name = JoinTokens(args, 0, args.size());
+		auto entry = Find(name);
+		if (!entry) return ConsoleResult::Error("Unknown console command '" + name + "'");
 		return ConsoleResult::Success(FormatHelp(entry->SnapshotDescriptor(), FormatValue(entry)));
 	}
 

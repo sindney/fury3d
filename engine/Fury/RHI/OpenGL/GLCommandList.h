@@ -24,6 +24,8 @@ namespace fury
 
 		unsigned int m_PrimitiveMode = 0;
 
+		RHIPrimitiveMode m_MetricsPrimitive = RHIPrimitiveMode::TRIANGLES;
+
 		unsigned int m_BlitFBOs[2] = { 0, 0 };
 
 		unsigned int m_MeshVAO = 0;

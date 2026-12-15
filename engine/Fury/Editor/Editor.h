@@ -29,6 +29,7 @@ namespace fury
 
 #if WITH_EDITOR
 		// ----- lifecycle ---------------------------------------------------
+		void FURY_API InitializeLogSink();
 		void FURY_API Initialize();
 
 		// Drive one frame of the editor: menu bar, dockspace, registered
@@ -87,6 +88,8 @@ namespace fury
 		// chrome doesn't also rotate the camera, and so the camera only
 		// responds when the user is actually pointing at the scene.
 		bool FURY_API IsViewportContentHovered();
+
+		bool FURY_API GetViewportContentOrigin(float& x, float& y);
 
 		// ----- content browser selection --------------------------------
 		// Select an asset (Mesh / Material / Texture) in the Content
@@ -243,6 +246,7 @@ namespace fury
 #else
 		// Stubs so call sites compile cleanly with WITH_EDITOR=OFF. The
 		// linker has nothing to resolve.
+		inline void InitializeLogSink() {}
 		inline void Initialize() {}
 		inline void Tick() {}
 		inline void TickPostRender() {}
@@ -262,6 +266,7 @@ namespace fury
 		inline bool IsPickInFlight() { return false; }
 		inline bool IsViewportHovered() { return false; }
 		inline bool IsViewportContentHovered() { return false; }
+		inline bool GetViewportContentOrigin(float&, float&) { return false; }
 		inline void SelectAssetInBrowser(std::type_index, const std::string&) {}
 		inline void SetWindowVisible(const char*, bool) {}
 		inline bool GetWindowVisible(const char*) { return false; }

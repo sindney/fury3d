@@ -11,6 +11,10 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `gpucapture.status` | command | capture | none |  | `` | runtime | Show capture session state, artifact, and errors |
 | `gpucapture.stop` | command | capture | none |  | `` | runtime | Stop the capture controller without closing Fury |
 | `console.list` | command | console | none |  | `[filter] [group]` | runtime | List console variables and commands |
+| `console.reload` | command | console | none |  | `` | runtime | Reload CVar settings; startup-only values apply next launch |
+| `console.reset` | command | console | none |  | `<name>` | runtime | Reset a CVar and remove its persisted override |
+| `console.save` | command | console | none |  | `` | runtime | Flush pending CVar settings to disk |
+| `console.setstartup` | command | console | none |  | `<name> <value>` | runtime | Set a startup-read-only CVar for the next launch |
 | `help` | command | console | none |  | `<name>` | runtime | Show console variable or command help |
 | `r.debug.buoyancy` | variable | debug | bool | 0 | `` | runtime | Draw buoyancy float points |
 | `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
@@ -20,6 +24,9 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.debug.meshbounds` | variable | debug | bool | 0 | `` | runtime | Draw mesh bounds |
 | `r.debug.octreebounds` | variable | debug | bool | 0 | `` | runtime | Draw octree bounds |
 | `r.debug.xray` | variable | debug | bool | 0 | `` | runtime | Draw debug overlays through geometry |
+| `dump memory` | command | dump | none |  | `` | runtime | Log a deterministic asset memory snapshot |
+| `dump pak` | command | dump | none |  | `` | runtime | Log mounted pak summaries |
+| `dump streaming` | command | dump | none |  | `` | runtime | Log streaming pools and per-asset residency |
 | `r.gi` | variable | gi | bool | 1 | `` | runtime | Enable adaptive-probe GI without changing scene data |
 | `r.gi.debug` | variable | gi | int | 0 | `` | runtime | Override probe debug mode; zero disables debug display |
 | `r.gi.skyocclusion` | variable | gi | bool | 1 | `` | runtime | Override probe sky occlusion without changing scene data |
@@ -29,6 +36,8 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.clusterlod` | variable | render | bool | 0 | `` | runtime | Enable GPU cluster LOD rendering |
 | `r.clusterlod.error` | variable | render | float | 1 | `` | runtime | Cluster LOD screen-space error threshold |
 | `r.hdr` | variable | render | bool | 0 | `` | runtime | Enable HDR targets and ACES tonemapping |
+| `r.renderthread` | variable | render | bool | 1 | `` | read-only,startup-only | Enable the render thread for startup; restart required |
+| `r.rhi` | variable | render | string | opengl | `` | read-only,startup-only | RHI backend for startup; restart required |
 | `r.vegetation.prez` | variable | render | bool | 1 | `` | runtime | Enable the vegetation depth pre-pass |
 | `r.visibility` | variable | render | bool | 0 | `` | runtime | Enable visibility-buffer rendering |
 | `r.visibility.threshold` | variable | render | float | 64 | `` | runtime | Software visibility small-triangle threshold in pixels |
@@ -37,6 +46,11 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.csm.mapsize` | variable | shadow | int | 2048 | `` | runtime | Cascade depth map resolution |
 | `r.csm.split` | variable | shadow | int | 4 | `` | runtime | Active cascade count |
 | `r.csm.splitblend` | variable | shadow | float | 0.699999988 | `` | runtime | Blend linear and logarithmic cascade splits |
+| `stat engine` | command | stat | none |  | `` | runtime | Engine live metrics |
+| `stat memory` | command | stat | none |  | `` | runtime | Memory live metrics |
+| `stat pak` | command | stat | none |  | `` | runtime | Pak live metrics |
+| `stat rendering` | command | stat | none |  | `` | runtime | Rendering live metrics |
+| `stat streaming` | command | stat | none |  | `` | runtime | Streaming live metrics |
 | `r.streaming` | variable | streaming | bool | 1 | `` | runtime | Enable asynchronous texture and mesh streaming |
 | `r.streaming.dwell` | variable | streaming | float | 2 | `` | runtime | Streaming promotion dwell in seconds |
 | `r.streaming.evict` | variable | streaming | float | 0.200000003 | `` | runtime | Streaming eviction demand threshold |

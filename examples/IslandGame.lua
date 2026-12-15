@@ -59,7 +59,7 @@ local function settings_save()
 	local f = io.open(CFG_PATH, "w")
 	if not f then return end
 	for k, v in pairs(S) do
-		if k:sub(1, 1) ~= "_" then   -- "_"-prefixed keys are session state
+		if k:sub(1, 1) ~= "_" and k ~= "rhi" then   -- "_"-prefixed keys are session state
 			f:write(tostring(k) .. "=" .. tostring(v) .. "\n")
 		end
 	end
@@ -79,6 +79,12 @@ local function settings_load()
 		end
 	end
 	f:close()
+	local startup_rhi = Console.GetStartup("r.rhi")
+	if startup_rhi ~= "" then
+		S.rhi = startup_rhi
+	elseif S.rhi ~= "" then
+		Console.SetStartup("r.rhi", S.rhi)
+	end
 end
 
 local function rs_apply()
@@ -320,11 +326,10 @@ function Opt_ShadowQuality(n)
 	options_sync()
 end
 
--- Backend switching is startup-only; the choice persists and feeds the
--- Engine.run rhi option on the next launch.
+-- Backend switching is startup-read-only; the shared CVar store applies it next launch.
 function Opt_Rhi(name)
 	S.rhi = name
-	settings_save()
+	Console.SetStartup("r.rhi", name)
 	options_sync()
 end
 
@@ -1021,10 +1026,7 @@ if _G.ISLANDGAME_NO_RUN then
 		is_swimming = function() return swimming end,
 	}
 else
-	-- Settings load once before Engine.run so a persisted rhi choice feeds
-	-- the backend resolution chain (it resolves at device creation inside
-	-- run); on_init loads them again for the gameplay-facing values.
+	-- Load gameplay options before Engine.run; r.rhi resolves from the shared CVar store.
 	settings_load()
-	Engine.run({ on_init = on_init, on_update = on_update },
-		{ rhi = S.rhi ~= "" and S.rhi or nil })
+	Engine.run({ on_init = on_init, on_update = on_update })
 end

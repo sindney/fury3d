@@ -4,6 +4,7 @@
 #include <string>
 
 #include "Macros.h"
+#include "ConsoleManager.h"
 #include "Pipeline.h"
 
 namespace fury
@@ -18,6 +19,8 @@ namespace fury
 		FURY_API bool GetDebugSwitch(PipelineSwitch key);
 		FURY_API void SetEditorGrid(bool value);
 		FURY_API bool GetEditorGrid();
+
+		FURY_API void MarkStreamingOptionSource(const std::string& name, ConsoleSetBy source);
 
 		FURY_API bool GIEnabled();
 		FURY_API void SetGIEnabled(bool value);

@@ -1,3 +1,4 @@
+#include "Fury/RenderMetrics.h"
 #include "Fury/RHI/Metal/MetalCommandList.h"
 
 #if FURY_RHI_METAL
@@ -1180,6 +1181,7 @@ namespace fury
 		if (EnsureEncoder() == nullptr || !EnsurePSO())
 			return;
 		FlushDrawState();
+		RenderMetrics::RecordDraw(vertexCount, 1, m_Primitive);
 		m_Encoder->drawPrimitives(MetalEnumMap::Primitive(m_Primitive), firstVertex, vertexCount);
 	}
 
@@ -1188,6 +1190,7 @@ namespace fury
 		if (EnsureEncoder() == nullptr || !EnsurePSO() || m_IndexBuffer == nullptr)
 			return;
 		FlushDrawState();
+		RenderMetrics::RecordDraw(indexCount, 1, m_Primitive);
 		const MTL::IndexType indexType = m_IndexBuffer->GetDesc().Index32 ? MTL::IndexTypeUInt32 : MTL::IndexTypeUInt16;
 		m_Encoder->drawIndexedPrimitives(MetalEnumMap::Primitive(m_Primitive), indexCount, indexType,
 			m_IndexBuffer->Get(), firstIndex * (indexType == MTL::IndexTypeUInt32 ? 4 : 2), 1, vertexOffset, 0);
@@ -1198,6 +1201,7 @@ namespace fury
 		if (EnsureEncoder() == nullptr || !EnsurePSO())
 			return;
 		FlushDrawState();
+		RenderMetrics::RecordDraw(vertexCount, instanceCount, m_Primitive);
 		m_Encoder->drawPrimitives(MetalEnumMap::Primitive(m_Primitive), firstVertex, vertexCount, instanceCount);
 	}
 
@@ -1206,6 +1210,7 @@ namespace fury
 		if (EnsureEncoder() == nullptr || !EnsurePSO() || m_IndexBuffer == nullptr)
 			return;
 		FlushDrawState();
+		RenderMetrics::RecordDraw(indexCount, instanceCount, m_Primitive);
 		const MTL::IndexType indexType = m_IndexBuffer->GetDesc().Index32 ? MTL::IndexTypeUInt32 : MTL::IndexTypeUInt16;
 		m_Encoder->drawIndexedPrimitives(MetalEnumMap::Primitive(m_Primitive), indexCount, indexType,
 			m_IndexBuffer->Get(), firstIndex * (indexType == MTL::IndexTypeUInt32 ? 4 : 2), instanceCount, vertexOffset, 0);
@@ -1410,6 +1415,7 @@ namespace fury
 		for (std::uint32_t chunk = 0; chunk < batch->GetChunkCount(); ++chunk)
 			m_Encoder->executeCommandsInBuffer(batch->GetCommands(), batch->GetRanges(),
 				chunk * sizeof(MTL::IndirectCommandBufferExecutionRange));
+		RenderMetrics::RecordIndirectDraw();
 		m_Device->RetainIndirectBatch(ref);
 		return true;
 	}

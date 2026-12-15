@@ -14,6 +14,8 @@
 #include <cstring>
 #include <mutex>
 #include <chrono>
+#include <map>
+#include <vector>
 
 #include "Fury/ThreadUtil.h"
 #include "Fury/Singleton.h"
@@ -129,10 +131,8 @@ namespace fury
 
 	typedef std::function<void(std::ostream&, const Record&)> LogFormatter;
 
-	// Optional sink invoked alongside the file/console outputs. Used by
-	// the editor's Console window to mirror engine log lines into a
-	// ring buffer. Single-callback; setting it again replaces. Empty by
-	// default (no extra fan-out).
+	// Named subscribers invoked alongside the file/console outputs. Subscribers
+	// run after the log mutex is released and must not recursively log.
 	using LogSink = std::function<void(const Record&)>;
 
 	// thread safe
@@ -162,7 +162,7 @@ namespace fury
 
 		LogLevel m_LogLevel = LogLevel::DBUG;
 
-		LogSink m_ExtraSink;
+		std::map<std::string, LogSink> m_Sinks;
 
 	public:
 
@@ -192,37 +192,41 @@ namespace fury
 			return m_LogLevel;
 		}
 
-		// Install a side-channel sink that's called for every accepted
-		// record. Pass an empty std::function to clear. Replaces any
-		// previously-installed sink. Thread-safe vs. operator+= because
-		// they share the stream mutex.
-		void SetExtraSink(LogSink sink)
+		void AddSink(const std::string& name, LogSink sink)
 		{
 			std::lock_guard<std::mutex> lock(m_StreamMutex);
-			m_ExtraSink = std::move(sink);
+			m_Sinks[name] = std::move(sink);
+		}
+
+		void RemoveSink(const std::string& name)
+		{
+			std::lock_guard<std::mutex> lock(m_StreamMutex);
+			m_Sinks.erase(name);
 		}
 
 		void operator += (const Record& record)
 		{
-			std::lock_guard<std::mutex> lock(m_StreamMutex);
-
-			if (m_ConsoleOutput)
+			std::vector<LogSink> sinks;
 			{
-				m_Formatter(m_ConsoleStream, record);
-				m_ConsoleStream << record.stream.str() << "\n";
-			}
+				std::lock_guard<std::mutex> lock(m_StreamMutex);
 
-			if (m_FileOutput)
-			{
-				m_Formatter(m_FileStream, record);
-				m_FileStream << record.stream.str() << "\n";
-				m_FileStream.flush();
-			}
+				if (m_ConsoleOutput)
+				{
+					m_Formatter(m_ConsoleStream, record);
+					m_ConsoleStream << record.stream.str() << "\n";
+				}
 
-			if (m_ExtraSink)
-			{
-				m_ExtraSink(record);
+				if (m_FileOutput)
+				{
+					m_Formatter(m_FileStream, record);
+					m_FileStream << record.stream.str() << "\n";
+					m_FileStream.flush();
+				}
+
+				sinks.reserve(m_Sinks.size());
+				for (const auto& pair : m_Sinks) sinks.push_back(pair.second);
 			}
+			for (const auto& sink : sinks) sink(record);
 		}
 	};
 #if PLATFORM_WINDOWS

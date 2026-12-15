@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "Fury/RenderThread.h"
+#include "Fury/RenderMetrics.h"
 #include "Fury/RenderUtil.h"
 
 #include "Fury/Camera.h"
@@ -767,6 +768,7 @@ namespace fury
 	void RenderUtil::BeginFrame()
 	{
 		m_FrameClock.restart();
+		RenderMetrics::BeginFrame();
 
 		OnBeginFrame->Emit();
 	}
@@ -785,7 +787,9 @@ namespace fury
 		m_SkinnedMeshCount = 0;
 		m_LightCount = 0;
 
-		auto frameTime = m_FrameClock.restart().asMilliseconds();
+		const auto elapsed = m_FrameClock.restart();
+		auto frameTime = elapsed.asMilliseconds();
+		RenderMetrics::EndFrame(static_cast<double>(elapsed.asMicroseconds()) / 1000.0);
 		OnEndFrame->Emit(std::move(frameTime));
 	}
 

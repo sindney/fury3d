@@ -1,7 +1,8 @@
 #include "Console.h"
 
-#include "ConsoleFeatures.h"
+#include "ConsoleSettings.h"
 #include "GpuCapture.h"
+#include "Log.h"
 
 #include <filesystem>
 #include <fstream>
@@ -16,6 +17,8 @@ namespace fury
 			std::mutex s_Mutex;
 			std::vector<std::string> s_Pending;
 			std::deque<std::string> s_Output;
+			std::size_t s_DroppedOutput = 0;
+			bool s_LogSinkRegistered = false;
 
 			std::string EscapeCell(std::string value)
 			{
@@ -32,13 +35,47 @@ namespace fury
 
 		ConsoleResult Execute(const std::string& line)
 		{
-			ConsoleFeatures::EnsureRegistered();
-			return ConsoleManager::Instance().Execute(line);
+			if (Log<0>::Instance()) InitializeLogSink();
+			ConsoleResult result = ConsoleManager::Instance().Execute(line);
+			ConsoleSettings::Instance().CaptureInteractive(line, result);
+			return result;
+		}
+
+		ConsoleResult ExecuteInteractive(const std::string& line)
+		{
+			FURYI << "> " << line;
+			ConsoleResult result = Execute(line);
+			if (result.status != ConsoleStatus::Unhandled && !result.text.empty())
+			{
+				if (result.status == ConsoleStatus::Error) { FURYE << result.text; }
+				else { FURYI << result.text; }
+			}
+			return result;
+		}
+
+		void InitializeLogSink()
+		{
+			if (s_LogSinkRegistered) return;
+			{
+				std::lock_guard<std::mutex> lock(s_Mutex);
+				s_Output.clear();
+				s_DroppedOutput = 0;
+			}
+			if (auto log = Log<0>::Instance())
+			{
+				log->AddSink("game-console", [](const Record& record) { AppendOutput(record.stream.str()); });
+				s_LogSinkRegistered = true;
+			}
+		}
+
+		void ShutdownLogSink()
+		{
+			if (auto log = Log<0>::Instance()) log->RemoveSink("game-console");
+			s_LogSinkRegistered = false;
 		}
 
 		std::vector<ConsoleDescriptor> Complete(const std::string& query, std::size_t maxResults)
 		{
-			ConsoleFeatures::EnsureRegistered();
 			return ConsoleManager::Instance().Complete(query, maxResults);
 		}
 
@@ -61,11 +98,12 @@ namespace fury
 			results.reserve(pending.size());
 			for (const std::string& line : pending)
 			{
-				AppendOutput("> " + line);
-				ConsoleResult result = Execute(line);
+				ConsoleResult result = ExecuteInteractive(line);
 				if (result.status == ConsoleStatus::Unhandled)
+				{
 					result = ConsoleResult::Error(result.text);
-				if (!result.text.empty()) AppendOutput(result.text);
+					if (!result.text.empty()) FURYE << result.text;
+				}
 				results.push_back(std::move(result));
 			}
 			return results;
@@ -74,19 +112,32 @@ namespace fury
 		void AppendOutput(const std::string& text)
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
+			if (s_Output.size() >= 4096)
+			{
+				s_Output.pop_front();
+				++s_DroppedOutput;
+			}
 			s_Output.push_back(text);
-			while (s_Output.size() > 100) s_Output.pop_front();
+		}
+
+		void ClearOutput()
+		{
+			std::lock_guard<std::mutex> lock(s_Mutex);
+			s_Output.clear();
+			s_DroppedOutput = 0;
 		}
 
 		std::deque<std::string> RecentOutput()
 		{
 			std::lock_guard<std::mutex> lock(s_Mutex);
-			return s_Output;
+			auto output = s_Output;
+			if (s_DroppedOutput > 0)
+				output.push_front("[" + std::to_string(s_DroppedOutput) + " earlier log lines dropped]");
+			return output;
 		}
 
 		bool WriteDocumentation(const std::string& path, std::string& error)
 		{
-			ConsoleFeatures::EnsureRegistered();
 			error.clear();
 			std::filesystem::path output_path(path);
 			std::error_code filesystem_error;

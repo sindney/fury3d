@@ -1,3 +1,4 @@
+#include "Fury/RenderMetrics.h"
 #include "Fury/RHI/Vulkan/VulkanCommandList.h"
 
 #if FURY_RHI_VULKAN
@@ -1167,7 +1168,11 @@ namespace fury
 
 	void VulkanCommandList::Draw(unsigned int vertexCount, unsigned int firstVertex)
 	{
-		if (FlushDrawState()) vkCmdDraw(m_Device->GetCommandBuffer(), vertexCount, 1, firstVertex, 0);
+		if (FlushDrawState())
+		{
+			RenderMetrics::RecordDraw(vertexCount, 1, m_Primitive);
+			vkCmdDraw(m_Device->GetCommandBuffer(), vertexCount, 1, firstVertex, 0);
+		}
 	}
 
 	void VulkanCommandList::DrawIndexed(unsigned int indexCount, unsigned int firstIndex, int vertexOffset)
@@ -1177,7 +1182,11 @@ namespace fury
 
 	void VulkanCommandList::DrawInstanced(unsigned int vertexCount, unsigned int instanceCount, unsigned int firstVertex)
 	{
-		if (FlushDrawState()) vkCmdDraw(m_Device->GetCommandBuffer(), vertexCount, instanceCount, firstVertex, 0);
+		if (FlushDrawState())
+		{
+			RenderMetrics::RecordDraw(vertexCount, instanceCount, m_Primitive);
+			vkCmdDraw(m_Device->GetCommandBuffer(), vertexCount, instanceCount, firstVertex, 0);
+		}
 	}
 
 	void VulkanCommandList::DrawIndexedInstanced(unsigned int indexCount, unsigned int instanceCount, unsigned int firstIndex, int vertexOffset)
@@ -1186,6 +1195,7 @@ namespace fury
 			return;
 		const VkIndexType type = m_IndexBuffer->GetDesc().Index32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
 		vkCmdBindIndexBuffer(m_Device->GetCommandBuffer(), m_IndexBuffer->Get(), 0, type);
+		RenderMetrics::RecordDraw(indexCount, instanceCount, m_Primitive);
 		vkCmdDrawIndexed(m_Device->GetCommandBuffer(), indexCount, instanceCount, firstIndex, vertexOffset, 0);
 	}
 
@@ -1353,6 +1363,7 @@ namespace fury
 				return false;
 			}
 		}
+		RenderMetrics::RecordIndirectDraw();
 		return true;
 	}
 

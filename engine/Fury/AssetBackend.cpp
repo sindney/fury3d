@@ -257,6 +257,12 @@ namespace fury
 		return !m_Mounts.empty();
 	}
 
+	std::vector<std::shared_ptr<PakFile>> AssetBackend::MountedPaks()
+	{
+		std::lock_guard<std::mutex> lock(s_MountMutex);
+		return m_Mounts;
+	}
+
 	std::vector<std::string> AssetBackend::ListPackedKeys(const std::string& prefix)
 	{
 		std::vector<std::shared_ptr<PakFile>> mounts;

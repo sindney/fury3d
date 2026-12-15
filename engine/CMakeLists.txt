@@ -538,6 +538,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleFeatures.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleInput.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConsoleSettings.cpp
 	${PROJECT_SOURCE_DIR}/Fury/CookPipeline.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Engine.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Entity.cpp
@@ -601,9 +602,15 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ProfilerGpu.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Quaternion.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderQuery.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RenderMetrics.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderSettings.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderTarget.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderThread.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnostics.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsDumps.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsFormat.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsOverlay.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsProviders.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SkyAtmosphere.cpp
 	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
@@ -1106,6 +1113,36 @@ if(BUILD_TESTING)
 		target_compile_definitions(console_manager_tests PRIVATE FURY_API_EXPORT)
 	endif()
 	add_test(NAME console_manager COMMAND console_manager_tests)
+
+	add_executable(console_settings_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ConsoleSettingsTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConsoleSettings.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp)
+	target_include_directories(console_settings_tests PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
+	if(MSVC)
+		target_compile_definitions(console_settings_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME console_settings COMMAND console_settings_tests)
+
+	add_executable(log_fanout_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/LogFanoutTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Editor/EditorLog.cpp)
+	target_include_directories(log_fanout_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(log_fanout_tests PRIVATE Threads::Threads)
+	if(MSVC)
+		target_compile_definitions(log_fanout_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME log_fanout COMMAND log_fanout_tests)
+
+	add_executable(runtime_diagnostics_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/RuntimeDiagnosticsTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RenderMetrics.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsFormat.cpp)
+	target_include_directories(runtime_diagnostics_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(runtime_diagnostics_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME runtime_diagnostics COMMAND runtime_diagnostics_tests)
 
 	add_executable(gpu_capture_client_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/GpuCaptureClientTests.cpp

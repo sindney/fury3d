@@ -9,6 +9,7 @@
 #include <iostream>
 
 #include "Fury/GLLoader.h"
+#include "Fury/ConsoleManager.h"
 #include "Fury/Log.h"
 #include "Fury/ProfilerGpu.h"
 #include "Fury/RHI/RHIDevice.h"
@@ -17,9 +18,6 @@ namespace fury
 {
 	namespace
 	{
-		// Toggle sources. -1 = unset; resolution order in ResolveEnabled.
-		int s_CliOverride = -1;
-
 		int s_IniDefault = -1;
 	}
 
@@ -36,7 +34,8 @@ namespace fury
 
 	void RenderThread::SetCommandLineOverride(int value)
 	{
-		s_CliOverride = value;
+		if (value == -1) return;
+		ConsoleManager::Instance().Set("r.renderThread", value == 0 ? "0" : "1", ConsoleSetBy::CommandLine);
 	}
 
 	void RenderThread::SetIniDefault(int value)
@@ -46,24 +45,19 @@ namespace fury
 
 	bool RenderThread::ResolveEnabled(int luaOption)
 	{
-		if (s_CliOverride != -1)
-			return s_CliOverride != 0;
-
+		auto entry = ConsoleManager::Instance().Find("r.renderThread");
+		if (entry->LastSetBy() == ConsoleSetBy::Constructor && s_IniDefault != -1)
+			ConsoleManager::Instance().Set("r.renderThread", s_IniDefault == 0 ? "0" : "1", ConsoleSetBy::Settings);
+		if (luaOption != -1)
+			ConsoleManager::Instance().Set("r.renderThread", luaOption == 0 ? "0" : "1", ConsoleSetBy::LuaStartup);
 		if (const char *env = std::getenv("FURY_RENDER_THREAD"))
 		{
-			if (env[0] == '0')
-				return false;
-			if (env[0] == '1')
-				return true;
+			if (env[0] == '0' || env[0] == '1')
+				ConsoleManager::Instance().Set("r.renderThread", env[0] == '0' ? "0" : "1", ConsoleSetBy::Environment);
 		}
-
-		if (luaOption != -1)
-			return luaOption != 0;
-
-		if (s_IniDefault != -1)
-			return s_IniDefault != 0;
-
-		return true;
+		std::string value;
+		std::string error;
+		return entry->GetValue(value, error) && value == "1";
 	}
 
 	bool RenderThread::IsRunning() const

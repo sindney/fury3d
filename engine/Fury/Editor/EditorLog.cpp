@@ -10,13 +10,17 @@ namespace fury
 		{
 			std::mutex g_Mutex;
 			std::deque<LogEntry> g_Entries;
+			std::size_t g_Dropped = 0;
 		}
 
 		void LogBuffer::Push(LogLevel lvl, std::string text)
 		{
 			std::lock_guard<std::mutex> g(g_Mutex);
 			if (g_Entries.size() >= Capacity)
+			{
 				g_Entries.pop_front();
+				++g_Dropped;
+			}
 			g_Entries.push_back({lvl, std::move(text)});
 		}
 
@@ -24,12 +28,16 @@ namespace fury
 		{
 			std::lock_guard<std::mutex> g(g_Mutex);
 			g_Entries.clear();
+			g_Dropped = 0;
 		}
 
 		std::deque<LogEntry> LogBuffer::Snapshot() const
 		{
 			std::lock_guard<std::mutex> g(g_Mutex);
-			return g_Entries;
+			auto entries = g_Entries;
+			if (g_Dropped > 0)
+				entries.push_front({LogLevel::Info, "[" + std::to_string(g_Dropped) + " earlier log lines dropped]"});
+			return entries;
 		}
 
 		std::size_t LogBuffer::Size() const

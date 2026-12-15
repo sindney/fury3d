@@ -16,6 +16,8 @@
 #include "Fury/Color.h"
 #include "Fury/Component.h"
 #include "Fury/Console.h"
+#include "Fury/ConsoleFeatures.h"
+#include "Fury/ConsoleSettings.h"
 #include "Fury/Editor/Editor.h"
 #if defined(FURY_UI_TEST_HOST)
 #include "Fury/Editor/UiTestHost.h"
@@ -2811,6 +2813,24 @@ namespace fury
 					(result.status == ConsoleStatus::Error ? "error" : "unhandled");
 				return std::make_tuple(std::string(status), result.text);
 			};
+			console_tbl["SetStartup"] = [](const std::string& name, const std::string& value) {
+				ConsoleResult result = ConsoleSettings::Instance().SetStartup(name, value);
+				const char* status = result.status == ConsoleStatus::Success ? "success" :
+					(result.status == ConsoleStatus::Error ? "error" : "unhandled");
+				return std::make_tuple(std::string(status), result.text);
+			};
+			console_tbl["GetStartup"] = [](const std::string& name) {
+				return ConsoleSettings::Instance().OverrideValue(name);
+			};
+			console_tbl["GetOutput"] = [](sol::this_state state) {
+				sol::state_view lua(state);
+				sol::table output = lua.create_table();
+				int index = 1;
+				for (const std::string& line : Console::RecentOutput()) output[index++] = line;
+				return output;
+			};
+			console_tbl["Submit"] = [](const std::string& line) { Console::Submit(line); };
+			console_tbl["ClearOutput"] = []() { Console::ClearOutput(); };
 
 			sol::table backend_tbl = lua.create_named_table("AssetBackend");
 			backend_tbl["MountPak"] = [](const std::string& path) {
@@ -3034,7 +3054,13 @@ namespace fury
 							continue;
 						std::string error;
 						if (!SetAssetStreamingOption(opts.streaming, name, text, error))
+						{
 							FURYE << "Engine.run: " << error;
+						}
+						else
+						{
+							ConsoleFeatures::MarkStreamingOptionSource(name, ConsoleSetBy::LuaStartup);
+						}
 					}
 				}
 

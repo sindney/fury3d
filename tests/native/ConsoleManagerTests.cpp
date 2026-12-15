@@ -125,6 +125,39 @@ namespace
 		CHECK(startup == 2);
 		CHECK(manager.Set("readonly", "6", ConsoleSetBy::Console).status == ConsoleStatus::Error);
 		CHECK(readonly == 5);
+
+		int layered = 0;
+		ConsoleVariableRef<int> layered_variable("layered", layered, "Layered priority", "test", ConsoleFlags::Runtime, &manager);
+		CHECK(manager.Set("layered", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "2", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "3", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "3", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "4", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "4", ConsoleSetBy::CommandLine).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "5", ConsoleSetBy::Code).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "6", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "6", ConsoleSetBy::Console).status == ConsoleStatus::Success);
+		CHECK(layered == 6);
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Settings)) == "settings");
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::LuaStartup)) == "lua");
+
+		ConsoleStartupReadOnlyVariable<int> launch("launch", 0, "Launch option", "test", &manager);
+		CHECK(manager.Set("launch", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "2", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "3", ConsoleSetBy::Code).status == ConsoleStatus::Error);
+		CHECK(manager.Set("launch", "3", ConsoleSetBy::Console).status == ConsoleStatus::Error);
+		CHECK(manager.Set("launch", "3", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
+		CHECK(Contains(manager.Execute("launch ?"), "read-only,startup-only"));
+		manager.CloseStartupWindow();
+		CHECK(!manager.StartupWindowOpen());
+		CHECK(manager.Set("launch", "4", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
+		std::string current;
+		std::string get_error;
+		CHECK(manager.Find("launch")->GetValue(current, get_error));
+		CHECK(current == "3");
+		ConsoleStartupReadOnlyVariable<int> late("late", 0, "Late option", "test", &manager);
+		CHECK(manager.Set("late", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
+		CHECK(manager.Set("readonly", "6", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
 	}
 
 	void TestAccessorsAndCommands()
@@ -160,6 +193,29 @@ namespace
 		CHECK(Contains(manager.Execute("test.action hello"), "hello"));
 		CHECK(manager.Execute("test.action").status == ConsoleStatus::Error);
 		CHECK(calls == 2);
+
+		int statCalls = 0;
+		ConsoleCommand stat("stat", "", "Stat root", "stat",
+			[](const std::vector<std::string>&) { return ConsoleResult::Success("root"); }, ConsoleFlags::Runtime, &manager);
+		ConsoleCommand streaming("stat streaming", "", "Show streaming metrics", "stat",
+			[&](const std::vector<std::string>& args) {
+				++statCalls;
+				return ConsoleResult::Success(args.empty() ? "streaming" : args[0]);
+			}, ConsoleFlags::Runtime, &manager);
+		ConsoleCommand memory("dump memory", "", "Dump memory", "dump",
+			[](const std::vector<std::string>&) { return ConsoleResult::Success("memory"); }, ConsoleFlags::Runtime, &manager);
+		CHECK(Contains(manager.Execute("stat"), "root"));
+		CHECK(Contains(manager.Execute("stat streaming"), "streaming"));
+		CHECK(Contains(manager.Execute("stat streaming detail"), "detail"));
+		CHECK(statCalls == 2);
+		CHECK(Contains(manager.Execute("stat streaming ?"), "Show streaming metrics"));
+		CHECK(Contains(manager.Execute("help stat streaming"), "stat streaming"));
+		CHECK(Contains(manager.Execute("dump memory"), "memory"));
+		auto statMatches = manager.Complete("stat");
+		CHECK(statMatches.size() >= 2);
+		CHECK(statMatches[0].name == "stat");
+		CHECK(statMatches[1].name == "stat streaming");
+		CHECK(Contains(manager.Execute("console.list stat stat"), "stat streaming"));
 	}
 
 	void TestDeterministicList()

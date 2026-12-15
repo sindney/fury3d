@@ -7,6 +7,7 @@
 #include <iostream>
 
 #include "Fury/FileUtil.h"
+#include "Fury/ConsoleManager.h"
 #include "Fury/Log.h"
 #include "Fury/ShaderCache.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -138,9 +139,6 @@ namespace fury
 
 		namespace
 		{
-			// Selection sources. Empty = unset; resolution order in ResolveBackend.
-			std::string s_CliBackend;
-
 			std::string s_IniBackend;
 
 			RHIBackend ResolveValue(const std::string &value, const char *source)
@@ -164,7 +162,12 @@ namespace fury
 
 		void SetCommandLineBackend(const std::string &name)
 		{
-			s_CliBackend = name;
+			ConsoleResult result = ConsoleManager::Instance().Set("r.rhi", name, ConsoleSetBy::CommandLine);
+			if (result.status == ConsoleStatus::Error)
+			{
+				FURYW << result.text << "; using 'opengl'";
+				ConsoleManager::Instance().Set("r.rhi", "opengl", ConsoleSetBy::CommandLine);
+			}
 		}
 
 		void SetIniBackend(const std::string &name)
@@ -174,15 +177,36 @@ namespace fury
 
 		RHIBackend ResolveBackend(const std::string &luaOption)
 		{
-			if (!s_CliBackend.empty())
-				return ResolveValue(s_CliBackend, "--rhi");
-			if (const char *env = std::getenv("FURY_RHI"); env != nullptr && env[0] != '\0')
-				return ResolveValue(env, "FURY_RHI");
-			if (!luaOption.empty())
-				return ResolveValue(luaOption, "Engine.run option");
-			if (!s_IniBackend.empty())
-				return ResolveValue(s_IniBackend, "editor ini");
-			return RHIBackend::OPENGL;
+			auto entry = ConsoleManager::Instance().Find("r.rhi");
+			auto apply = [&](const std::string &value, ConsoleSetBy source, const char *sourceName)
+			{
+				if (value.empty()) return;
+				const int previous = static_cast<int>(entry->LastSetBy());
+				ConsoleResult result = ConsoleManager::Instance().Set("r.rhi", value, source);
+				if (result.status == ConsoleStatus::Error && previous <= static_cast<int>(source))
+				{
+					FURYW << result.text << " (" << sourceName << "); using 'opengl'";
+					ConsoleManager::Instance().Set("r.rhi", "opengl", source);
+				}
+			};
+			if (entry->LastSetBy() == ConsoleSetBy::Constructor)
+				apply(s_IniBackend, ConsoleSetBy::Settings, "editor ini");
+			apply(luaOption, ConsoleSetBy::LuaStartup, "Engine.run option");
+			if (const char *env = std::getenv("FURY_RHI"); env != nullptr) apply(env, ConsoleSetBy::Environment, "FURY_RHI");
+			if (entry->LastSetBy() == ConsoleSetBy::Constructor) return RHIBackend::OPENGL;
+
+			const char *source = "console settings";
+			switch (entry->LastSetBy())
+			{
+			case ConsoleSetBy::LuaStartup: source = "Engine.run option"; break;
+			case ConsoleSetBy::Environment: source = "FURY_RHI"; break;
+			case ConsoleSetBy::CommandLine: source = "--rhi"; break;
+			default: break;
+			}
+			std::string value;
+			std::string error;
+			if (!entry->GetValue(value, error)) return RHIBackend::OPENGL;
+			return ResolveValue(value, source);
 		}
 
 		bool ProbeActiveDevice(int width, int height)
