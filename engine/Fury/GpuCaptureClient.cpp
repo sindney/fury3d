@@ -228,11 +228,15 @@ namespace fury
 			error = "capture completion has an invalid frame range";
 			return false;
 		}
-		std::filesystem::path assets(capture.string() + ".assets");
-		if (!std::filesystem::is_directory(assets, filesystemError) || !HasRegularFile(assets))
+		// Vulkan .gfxr captures embed their resources; only apitrace traces carry an adjacent assets manifest.
+		if (m_Api != "vulkan")
 		{
-			error = "capture companion assets are missing or empty: " + assets.string();
-			return false;
+			std::filesystem::path assets(capture.string() + ".assets");
+			if (!std::filesystem::is_directory(assets, filesystemError) || !HasRegularFile(assets))
+			{
+				error = "capture companion assets are missing or empty: " + assets.string();
+				return false;
+			}
 		}
 		return true;
 	}

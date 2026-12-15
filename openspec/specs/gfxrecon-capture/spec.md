@@ -44,7 +44,7 @@ Without that launch wrapper, the engine SHALL NOT load a capture layer or run a 
 
 ### Requirement: The capture client SHALL implement the desktop JSONL protocol
 
-The engine capture client SHALL incrementally read `events.jsonl`, track `armed`, `recording`, `capture_complete`, `capture_failed`, and `session_ended`, and expose status to console and editor UI. `gpucapture [request-id]` SHALL generate a unique valid ID when omitted, write a closed temporary request file, and atomically rename it into the advertised requests inbox. IDs SHALL be unique per session. Completion SHALL be matched by request ID and SHALL validate the absolute capture path, nonempty trace, frame range, and required adjacent asset data before reporting success.
+The engine capture client SHALL incrementally read `events.jsonl`, track `armed`, `recording`, `capture_complete`, `capture_failed`, and `session_ended`, and expose status to console and editor UI. `gpucapture [request-id]` SHALL generate a unique valid ID when omitted, write a closed temporary request file, and atomically rename it into the advertised requests inbox. IDs SHALL be unique per session. Completion SHALL be matched by request ID and SHALL validate the absolute capture path, nonempty trace, frame range, and, for OpenGL traces, the adjacent asset directory before reporting success.
 
 `gpucapture.status` SHALL print current state and the latest artifact or error. `gpucapture.stop` SHALL create the advertised stop file without closing Fury. `gpucapture.open [path]` SHALL open a completed or explicitly named capture in the GUI.
 
@@ -53,6 +53,12 @@ The engine capture client SHALL incrementally read `events.jsonl`, track `armed`
 - **WHEN** an armed OpenGL session receives two unique capture requests sequentially
 - **THEN** each produces a separate finalized trace with the launch-selected frame count
 - **AND** Fury continues presenting after each capture and after the controller stops
+
+#### Scenario: Vulkan completion needs no companion assets
+
+- **WHEN** an armed Windows Vulkan session reports `capture_complete` for a `.gfxr` capture
+- **THEN** the client validates the capture file and frame range and reports success
+- **AND** a missing `<capture>.assets` directory does not fail the capture
 
 #### Scenario: Request publication is atomic
 
