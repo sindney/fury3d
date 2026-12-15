@@ -43,7 +43,7 @@ gpucapture.stop
 gpucapture.open [path]
 ```
 
-`gpucapture` publishes one atomic request and returns an error for duplicate or invalid IDs. Sequential captures can run in one process. Completion validates the trace, frame range, and adjacent `<capture>.assets` directory. Keep the trace and asset directory together when moving them. `gpucapture.stop` stops the controller without closing Fury. Without an armed session, commands print the required wrapper command and explain that capture cannot attach retroactively.
+`gpucapture` publishes one atomic request and returns an error for duplicate or invalid IDs. Sequential captures can run in one process. Completion validates the capture file and frame range; OpenGL traces must also have their adjacent `<capture>.assets` directory, which has to stay with the trace when moving it. Vulkan `.gfxr` captures are self-contained. `gpucapture.stop` stops the controller without closing Fury. Without an armed session, commands print the required wrapper command and explain that capture cannot attach retroactively.
 
 In `furye`, Capture appears immediately before Play only while a compatible session is armed. Active requests disable the button to prevent duplicates. Successful captures offer Open Folder, Open in gfxrecon-gui, and Close; failures preserve the request ID and controller diagnostics. Play continues to launch ordinary, uninstrumented `fury` unless it was separately started through the wrapper.
 
@@ -57,10 +57,16 @@ open -n examples/gfxrecon-gui/gfxrecon-gui.app --args --open /absolute/path/capt
 examples\gfxrecon-gui\gfxrecon-gui.exe --open C:\absolute\path\capture.gfxr
 ```
 
-Replay a frame or selected draw through the staged CLI. Keep each replay output in a fresh directory:
+Replay a frame or selected draw through the staged CLI:
 
 ```sh
-examples/gfxrecon-gui/gfxrecon-cli replay opengl --capture /path/capture.trace --frame 2 --out /tmp/fury-frame-replay
+# OpenGL trace; the JSON result carries the replayed PNG path
+examples/gfxrecon-gui/gfxrecon-cli replay opengl --capture /path/capture.trace --frame 2
+examples/gfxrecon-gui/gfxrecon-cli replay opengl --capture /path/capture.trace --execution 1
+
+# Vulkan capture; keep each replay output in a fresh directory
+examples/gfxrecon-gui/gfxrecon-cli replay frame --capture /path/capture.gfxr --frame 2 --out /tmp/fury-frame-replay
+examples/gfxrecon-gui/gfxrecon-cli replay draw --capture /path/capture.gfxr --execution 1 --full --out /tmp/fury-draw-replay
 ```
 
 See the bundle's `docs/CLI.md` for selected-execution replay and resource export arguments.
