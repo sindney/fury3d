@@ -1126,7 +1126,8 @@ if(BUILD_TESTING)
 
 	add_executable(log_fanout_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/LogFanoutTests.cpp
-		${PROJECT_SOURCE_DIR}/Fury/Editor/EditorLog.cpp)
+		${PROJECT_SOURCE_DIR}/Fury/Editor/EditorLog.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp)
 	target_include_directories(log_fanout_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	target_link_libraries(log_fanout_tests PRIVATE Threads::Threads)
 	if(MSVC)
@@ -1137,7 +1138,8 @@ if(BUILD_TESTING)
 	add_executable(runtime_diagnostics_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/RuntimeDiagnosticsTests.cpp
 		${PROJECT_SOURCE_DIR}/Fury/RenderMetrics.cpp
-		${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsFormat.cpp)
+		${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsFormat.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp)
 	target_include_directories(runtime_diagnostics_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	if(MSVC)
 		target_compile_definitions(runtime_diagnostics_tests PRIVATE FURY_API_EXPORT)
