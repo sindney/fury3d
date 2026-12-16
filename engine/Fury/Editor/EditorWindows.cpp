@@ -23,6 +23,7 @@
 #include "Fury/Editor/EditorFolderTree.h"
 #include "Fury/Editor/EditorLog.h"
 #include "Fury/Editor/EditorThemes.h"
+#include "Fury/Editor/EditorUiRow.h"
 #include "Fury/EntityManager.h"
 #include "Fury/Heightmap.h"
 #include "Fury/Light.h"
@@ -69,11 +70,9 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -140,6 +139,9 @@ static int g_EditChainIndex = -1;
 // ----------------------------------------------------------------
 // Settings window (category sidebar + foldable sections)
 // ----------------------------------------------------------------
+static constexpr float kSettingsSidebarMin = 60.0f;
+static float s_SettingsSidebarWidth = 120.0f;
+
 void RenderSettingsWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(560, 420), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("Settings", open)) {
@@ -150,13 +152,18 @@ void RenderSettingsWindow(bool* open) {
 	// First-level categories in the sidebar; the detail pane folds its sections.
 	static const char *kCategories[] = { "Editor", "Engine", "Rendering" };
 	static int category = 0;
-	ImGui::BeginChild("##settings_sidebar", ImVec2(120.0f, 0.0f), ImGuiChildFlags_Borders);
+	const float sidebar_max = std::max(kSettingsSidebarMin, ImGui::GetContentRegionAvail().x * 0.5f);
+	s_SettingsSidebarWidth = std::clamp(s_SettingsSidebarWidth, kSettingsSidebarMin, sidebar_max);
+
+	ImGui::BeginChild("##settings_sidebar", ImVec2(s_SettingsSidebarWidth, 0.0f), ImGuiChildFlags_Borders);
 	for (int i = 0; i < IM_ARRAYSIZE(kCategories); ++i) {
-		if (ImGui::Selectable(kCategories[i], category == i)) category = i;
+		const std::string label = EditorUi::WidgetLabel(kCategories[i], ImGui::GetContentRegionAvail().x);
+		if (ImGui::Selectable(label.c_str(), category == i)) category = i;
 	}
 	ImGui::EndChild();
 
-	ImGui::SameLine();
+	EditorUi::VerticalSplitter("##settings_split", &s_SettingsSidebarWidth, kSettingsSidebarMin, sidebar_max);
+
 	ImGui::BeginChild("##settings_detail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
 
 	auto scene = Scene::Active;
@@ -178,35 +185,34 @@ void RenderSettingsWindow(bool* open) {
 			// Default ON; toggled via the auto_focus editor setting (same
 			// imgui.ini path as auto_scale_detect / auto_default_sun).
 			bool af = GetImportFlag("auto_focus", true);
-			if (ImGui::Checkbox("Auto-Focus on Open", &af)) {
+			if (EditorUi::CheckboxRow("Auto-Focus on Open", &af)) {
 				SetImportFlag("auto_focus", af);
 			}
 
 			bool v = GetImportFlag("auto_default_sun", true);
-			if (ImGui::Checkbox("Auto-Add Default Sun", &v)) {
+			if (EditorUi::CheckboxRow("Auto-Add Default Sun", &v)) {
 				SetImportFlag("auto_default_sun", v);
 			}
 			bool a = GetImportFlag("auto_scale_detect", true);
-			if (ImGui::Checkbox("Auto-Scale Detection", &a)) {
+			if (EditorUi::CheckboxRow("Auto-Scale Detection", &a)) {
 				SetImportFlag("auto_scale_detect", a);
 			}
 			// Normal generation for NORMAL-less primitives (GltfImporter).
 			int ng = GetImportFlag("normals_smooth", true) ? 0 : 1;
-			ImGui::SetNextItemWidth(170.0f);
-			if (ImGui::Combo("Normal Gen", &ng, "Smooth (default)\0Flat\0")) {
+			if (EditorUi::ComboRow("Normal Gen", &ng, "Smooth (default)\0Flat\0")) {
 				SetImportFlag("normals_smooth", ng == 0);
 			}
 			// Weld/dedup coincident vertices on import (MeshUtil::OptimizeMesh).
 			bool om = GetImportFlag("optimize_mesh", true);
-			if (ImGui::Checkbox("Optimize Mesh (Weld)", &om)) {
+			if (EditorUi::CheckboxRow("Optimize Mesh (Weld)", &om)) {
 				SetImportFlag("optimize_mesh", om);
 			}
 		}
 		if (section("Appearance")) {
 			ImGui::Spacing();
-			ImGui::TextDisabled("Theme");
 			int current = GetCurrentThemeIndex();
-			if (ImGui::BeginCombo("Theme", kThemes[current].display_name)) {
+			const EditorUi::Row themeRow = EditorUi::RowFor("Theme");
+			if (ImGui::BeginCombo(themeRow.label(), kThemes[current].display_name)) {
 				for (std::size_t i = 0; i < kThemesCount; ++i) {
 					bool is_selected = (current == (int)i);
 					if (ImGui::Selectable(kThemes[i].display_name, is_selected)) {
@@ -222,14 +228,14 @@ void RenderSettingsWindow(bool* open) {
 			ImGui::Spacing();
 			// Snap toggle + step sizes (the viewport toolbar carries the
 			// gizmo mode radios only; snapping is configured here).
-			if (ImGui::Checkbox("Snap Enabled", &g_SnapEnabled)) {
+			if (EditorUi::CheckboxRow("Snap Enabled", &g_SnapEnabled)) {
 				ImGui::MarkIniSettingsDirty();
 			}
 
 			ImGui::TextDisabled("Snap Steps");
-			bool snapChanged = ImGui::DragFloat("Translate Step", &g_SnapTranslate, 0.1f, 0.001f, 1000.0f, "%.3f");
-			snapChanged |= ImGui::DragFloat("Rotate Step", &g_SnapRotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
-			snapChanged |= ImGui::DragFloat("Scale Step", &g_SnapScale, 0.01f, 0.001f, 1000.0f, "%.3f");
+			bool snapChanged = EditorUi::DragFloatRow("Translate Step", &g_SnapTranslate, 0.1f, 0.001f, 1000.0f, "%.3f");
+			snapChanged |= EditorUi::DragFloatRow("Rotate Step", &g_SnapRotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
+			snapChanged |= EditorUi::DragFloatRow("Scale Step", &g_SnapScale, 0.01f, 0.001f, 1000.0f, "%.3f");
 			if (snapChanged) ImGui::MarkIniSettingsDirty();
 
 			ImGui::Spacing();
@@ -240,14 +246,14 @@ void RenderSettingsWindow(bool* open) {
 				for (auto& c : g_CameraControls) {
 					if (c.kind == "checkbox") {
 						bool v = c.get_b ? c.get_b() : false;
-						if (ImGui::Checkbox(c.label.c_str(), &v)) {
+						if (EditorUi::CheckboxRow(c.label.c_str(), &v)) {
 							if (c.set_b) try {
 									c.set_b(v);
 								} catch (...) {}
 						}
 					} else {
 						float v = c.get_f ? c.get_f() : 0.0f;
-						if (ImGui::SliderFloat(c.label.c_str(), &v, c.vmin, c.vmax)) {
+						if (EditorUi::SliderFloatRow(c.label.c_str(), &v, c.vmin, c.vmax)) {
 							if (c.set_f) try {
 									c.set_f(v);
 								} catch (...) {}
@@ -270,107 +276,54 @@ void RenderSettingsWindow(bool* open) {
 			ImGui::Spacing();
 			if (requireScene()) {
 				bool hdr = settings->IsHDR();
-				if (ImGui::Checkbox("HDR (rgba16f + ACES tonemap)", &hdr)) {
+				if (EditorUi::CheckboxRow("HDR (rgba16f + ACES tonemap)", &hdr)) {
 					std::string error;
 					if (!ConsoleFeatures::SetHDR(hdr, error)) FURYW << "HDR toggle: " << error;
 					Editor::MarkSceneDirty();
 				}
 
-				ImGui::Spacing();
-				ImGui::Separator();
-				ImGui::TextDisabled("Cluster Rendering");
 				bool clustered = settings->IsClusteredLighting();
-				if (ImGui::Checkbox("Clustered Lighting", &clustered)) {
+				const bool clusteredEffective = Pipeline::Active->IsClusteredLightingEffective();
+				std::string clusteredHint = std::string("requested: ") + (clustered ? "on" : "off")
+					+ "; effective: " + (clusteredEffective ? "on" : "off");
+				const char *clusteredDiagnostic = Pipeline::Active->GetClusteredLightingDiagnostic();
+				if (clustered && !clusteredEffective && clusteredDiagnostic[0] != '\0')
+					clusteredHint += std::string("\nUnavailable: ") + clusteredDiagnostic;
+				if (EditorUi::CheckboxRow("Clustered Lighting", &clustered, clusteredHint.c_str())) {
 					settings->SetClusteredLighting(clustered);
 					Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTERED_LIGHTING, clustered);
 					Editor::MarkSceneDirty();
 				}
-				ImGui::TextDisabled("Clustered requested: %s; effective: %s",
-					clustered ? "on" : "off",
-					Pipeline::Active->IsClusteredLightingEffective() ? "on" : "off");
-				const char *clusteredDiagnostic = Pipeline::Active->GetClusteredLightingDiagnostic();
-				if (clustered && !Pipeline::Active->IsClusteredLightingEffective() && clusteredDiagnostic[0] != '\0')
-					ImGui::TextDisabled("Unavailable: %s", clusteredDiagnostic);
 
 				bool clusterLod = settings->IsClusterLodEnabled();
-				if (ImGui::Checkbox("Cluster LOD", &clusterLod)) {
+				if (EditorUi::CheckboxRow("Cluster LOD", &clusterLod)) {
 					settings->SetClusterLodEnabled(clusterLod);
 					Editor::MarkSceneDirty();
 				}
 				float clusterLodError = settings->GetClusterLodScreenError();
-				if (ImGui::DragFloat("Cluster Screen Error", &clusterLodError, 0.05f, 0.0001f, 64.0f, "%.4f")) {
+				if (EditorUi::DragFloatRow("Cluster Screen Error", &clusterLodError, 0.05f, 0.0001f, 64.0f, "%.4f")) {
 					settings->SetClusterLodScreenError(clusterLodError);
 					Editor::MarkSceneDirty();
 				}
 				bool visibility = settings->IsVisibilityBufferEnabled();
-				if (ImGui::Checkbox("Visibility Buffer", &visibility)) {
+				if (EditorUi::CheckboxRow("Visibility Buffer", &visibility)) {
 					settings->SetVisibilityBufferEnabled(visibility);
 					Editor::MarkSceneDirty();
 				}
 				float visibilityThreshold = settings->GetVisibilitySoftwareThreshold();
-				if (ImGui::DragFloat("Visibility Software Pixels", &visibilityThreshold, 1.0f, 1.0f, 1024.0f, "%.0f")) {
+				if (EditorUi::DragFloatRow("Visibility Software Pixels", &visibilityThreshold, 1.0f, 1.0f, 1024.0f, "%.0f")) {
 					settings->SetVisibilitySoftwareThreshold(visibilityThreshold);
 					Editor::MarkSceneDirty();
 				}
-				static ClusterLodStats s_ClusterLodStats;
-				static std::future<ClusterLodStats> s_ClusterLodStatsWait;
-				if (s_ClusterLodStatsWait.valid()
-					&& s_ClusterLodStatsWait.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-					s_ClusterLodStats = s_ClusterLodStatsWait.get();
-				const bool statsPending = s_ClusterLodStatsWait.valid();
-				if (statsPending) ImGui::BeginDisabled();
-				if (ImGui::Button("Read Cluster Stats")) {
-					auto pipeline = Pipeline::Active;
-					const bool enabled = settings && settings->IsClusterLodEnabled();
-					auto done = std::make_shared<std::promise<ClusterLodStats>>();
-					s_ClusterLodStatsWait = done->get_future();
-					RenderThread::Get().EnqueueJob([pipeline, enabled, done]() {
-						ClusterLodStats result;
-						if (auto deferred = dynamic_cast<DeferredPipeline *>(pipeline.get()))
-							deferred->ReadClusterLodStats(result);
-						else
-							result.unavailableReason = "deferred pipeline is unavailable";
-						if (!enabled)
-							result.unavailableReason = "cluster rendering is disabled";
-						done->set_value(std::move(result));
-					});
-				}
-				if (statsPending) ImGui::EndDisabled();
-				if (s_ClusterLodStats.frameIndex != 0) {
-					if (!s_ClusterLodStats.unavailableReason.empty())
-						ImGui::TextDisabled("Cluster frame %llu: %s",
-							(unsigned long long)s_ClusterLodStats.frameIndex, s_ClusterLodStats.unavailableReason.c_str());
-					else {
-						ImGui::TextDisabled("Cluster frame %llu: candidates %u, accepted %u, fallback %u",
-							(unsigned long long)s_ClusterLodStats.frameIndex, s_ClusterLodStats.candidateInstances,
-							s_ClusterLodStats.instances, s_ClusterLodStats.fallbackInstances);
-						ImGui::TextDisabled("Selected %u, visible %u, commands %u, batches %u, triangles %u",
-							s_ClusterLodStats.selected, s_ClusterLodStats.visible, s_ClusterLodStats.commands,
-							s_ClusterLodStats.batches, s_ClusterLodStats.drawnTriangles);
-						ImGui::TextDisabled("Selection overflow %u, visibility overflow %u",
-							s_ClusterLodStats.selectionOverflow, s_ClusterLodStats.visibilityOverflow);
-						ImGui::TextDisabled("Visibility requested: %s; active: %s%s; material fallbacks %u",
-							s_ClusterLodStats.visibilityRequested ? "on" : "off",
-							s_ClusterLodStats.visibilityActive ? "on" : "off",
-							s_ClusterLodStats.visibilityCompatibility32 ? " (32-bit)" : "",
-							s_ClusterLodStats.visibilityFallbacks);
-						if (!s_ClusterLodStats.visibilityFallbackReason.empty())
-							ImGui::TextDisabled("Visibility: %s", s_ClusterLodStats.visibilityFallbackReason.c_str());
-						ImGui::TextDisabled("Routes SW/HW %u/%u records, %u/%u triangles; resolve %u batches, %u pixels",
-							s_ClusterLodStats.softwareRecords, s_ClusterLodStats.hardwareRecords,
-							s_ClusterLodStats.softwareTriangles, s_ClusterLodStats.hardwareTriangles,
-							s_ClusterLodStats.resolveBatches, s_ClusterLodStats.resolvePixels);
-						ImGui::TextDisabled("Visibility CPU raster %.3f ms, resolve %.3f ms",
-							s_ClusterLodStats.visibilityRasterCpuMs, s_ClusterLodStats.visibilityResolveCpuMs);
-					}
-				}
+				if (EditorUi::FitButton("Dump Cluster Stats", "Log the cluster snapshot to the console"))
+					Console::ExecuteInteractive("dump cluster");
 			}
 		}
 		if (section("Shadows")) {
 			ImGui::Spacing();
 			if (requireScene()) {
 				bool csm = settings->IsCascadedShadowMap();
-				if (ImGui::Checkbox("Cascaded Shadow Map (CSM)", &csm)) {
+				if (EditorUi::CheckboxRow("Cascaded Shadow Map (CSM)", &csm)) {
 					std::string error;
 					if (!ConsoleFeatures::SetCascadedShadowMap(csm, error)) FURYW << "CSM toggle: " << error;
 					Editor::MarkSceneDirty();
@@ -382,7 +335,7 @@ void RenderSettingsWindow(bool* open) {
 					int cur = 1;
 					for (int i = 0; i < 4; i++)
 						if (kValues[i] == settings->GetCsmMapSize()) cur = i;
-					if (ImGui::Combo("CSM Map Size", &cur, kSizes, 4)) {
+					if (EditorUi::ComboRow("CSM Map Size", &cur, kSizes, 4)) {
 						settings->SetCsmMapSize(kValues[cur]);
 						Editor::MarkSceneDirty();
 					}
@@ -390,12 +343,12 @@ void RenderSettingsWindow(bool* open) {
 
 				{
 					float shadowFar = settings->GetShadowFar();
-					if (ImGui::DragFloat("Shadow Far (0 = camera far)", &shadowFar, 100.0f, 0.0f, 500000.0f)) {
+					if (EditorUi::DragFloatRow("Shadow Far (0 = camera far)", &shadowFar, 100.0f, 0.0f, 500000.0f)) {
 						settings->SetShadowFar(shadowFar);
 						Editor::MarkSceneDirty();
 					}
 					float blend = settings->GetCsmSplitBlend();
-					if (ImGui::SliderFloat("CSM Split Blend", &blend, 0.0f, 1.0f, "%.2f (lin/log)")) {
+					if (EditorUi::SliderFloatRow("CSM Split Blend", &blend, 0.0f, 1.0f, "%.2f (lin/log)")) {
 						settings->SetCsmSplitBlend(blend);
 						Editor::MarkSceneDirty();
 					}
@@ -411,6 +364,16 @@ void RenderSettingsWindow(bool* open) {
 						if (chain[i].effectName == name) return static_cast<int>(i);
 					return -1;
 				};
+				// An effect's name takes whatever its row's controls leave over.
+				auto elideName = [](const char *name, float controlsW) {
+					return EditorUi::Elide(name, std::max(0.0f, ImGui::GetContentRegionAvail().x - controlsW));
+				};
+				const float enabledW = ImGui::GetFrameHeight() + EditorUi::LabelGap() + ImGui::CalcTextSize("Enabled").x;
+				const float editW = ImGui::CalcTextSize("Edit").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+				const float effectControlsW = enabledW + editW + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+				const float removeW = ImGui::CalcTextSize("Remove").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+				const float unresolvedControlsW = ImGui::CalcTextSize("(unresolved)").x + removeW
+					+ ImGui::GetStyle().ItemSpacing.x * 2.0f;
 
 				fury::PostProcessStage lastStage = fury::PostProcessStage::POST_TONEMAP;
 				bool firstRow = true;
@@ -440,9 +403,14 @@ void RenderSettingsWindow(bool* open) {
 						: (idx >= 0 && chain[idx].enabled);
 
 					ImGui::AlignTextToFramePadding();
-					ImGui::Text("%s", effect->GetName().c_str());
-					if (!effect->GetDescription().empty() && ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", effect->GetDescription().c_str());
+					const std::string name = elideName(effect->GetName().c_str(), effectControlsW);
+					ImGui::TextUnformatted(name.c_str());
+					if (ImGui::IsItemHovered()) {
+						if (!effect->GetDescription().empty())
+							ImGui::SetTooltip("%s", effect->GetDescription().c_str());
+						else if (name != effect->GetName())
+							ImGui::SetTooltip("%s", effect->GetName().c_str());
+					}
 
 					ImGui::SameLine();
 					if (isTonemap) {
@@ -477,7 +445,10 @@ void RenderSettingsWindow(bool* open) {
 					ImGui::PushID(static_cast<int>(i));
 					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
 					ImGui::AlignTextToFramePadding();
-					ImGui::Text("%s", chain[i].effectName.c_str());
+					const std::string name = elideName(chain[i].effectName.c_str(), unresolvedControlsW);
+					ImGui::TextUnformatted(name.c_str());
+					if (name != chain[i].effectName && ImGui::IsItemHovered())
+						ImGui::SetTooltip("%s", chain[i].effectName.c_str());
 					ImGui::PopStyleColor();
 					ImGui::SameLine();
 					ImGui::TextDisabled("(unresolved)");
@@ -589,17 +560,16 @@ void RenderSettingsWindow(bool* open) {
 			// out entirely unless FURY_WITH_TRACY=ON at configure time.
 			{
 #ifdef TRACY_ENABLE
-				if (ImGui::Checkbox("Tracy Profiler", &g_TracyEnabled)) {
+				const std::string hint = std::string("Armed on-demand; connect tracy-profiler to capture.")
+					+ (getenv("FURY_TRACY") ? " (env override at startup)" : "");
+				if (EditorUi::CheckboxRow("Tracy Profiler", &g_TracyEnabled, hint.c_str())) {
 					Engine::SetTracyEnabled(g_TracyEnabled);
 				}
-				ImGui::TextDisabled("Armed on-demand; connect tracy-profiler to capture.%s",
-					getenv("FURY_TRACY") ? " (env override at startup)" : "");
 #else
 				ImGui::BeginDisabled();
 				bool off = false;
-				ImGui::Checkbox("Tracy Profiler", &off);
+				EditorUi::CheckboxRow("Tracy Profiler", &off, "Unavailable: build with -DFURY_WITH_TRACY=ON");
 				ImGui::EndDisabled();
-				ImGui::TextDisabled("(unavailable: build with -DFURY_WITH_TRACY=ON)");
 #endif
 			}
 
@@ -608,13 +578,13 @@ void RenderSettingsWindow(bool* open) {
 			{
 				extern int g_RenderThreadIni;
 				bool rtOn = (g_RenderThreadIni != 0);
-				if (ImGui::Checkbox("Render Thread", &rtOn))
+				const std::string hint = std::string("Rendering on a dedicated thread; applies at next launch.")
+					+ (RenderThread::ResolveEnabled(-1) ? " (currently ON)" : " (currently OFF)");
+				if (EditorUi::CheckboxRow("Render Thread", &rtOn, hint.c_str()))
 				{
 					g_RenderThreadIni = rtOn ? 1 : 0;
 					RenderThread::SetIniDefault(g_RenderThreadIni);
 				}
-				ImGui::TextDisabled("Rendering on a dedicated thread; applies at next launch.%s",
-					RenderThread::ResolveEnabled(-1) ? " (currently ON)" : " (currently OFF)");
 			}
 
 			// RHI backend for the NEXT launch (device creation is
@@ -625,7 +595,8 @@ void RenderSettingsWindow(bool* open) {
 				int current = 0;
 				for (size_t ni = 0; ni < names.size(); ++ni)
 					if (names[ni] == g_RhiIni) { current = (int)ni; break; }
-				if (ImGui::BeginCombo("RHI Backend", names[current].c_str()))
+				const EditorUi::Row rhiRow = EditorUi::RowFor("RHI Backend");
+				if (ImGui::BeginCombo(rhiRow.label(), names[current].c_str()))
 				{
 					for (size_t ni = 0; ni < names.size(); ++ni)
 					{
@@ -640,8 +611,9 @@ void RenderSettingsWindow(bool* open) {
 					}
 					ImGui::EndCombo();
 				}
-				ImGui::TextDisabled("Render backend; applies at next launch (active: %s).",
-					GRHIDevice != nullptr ? RHI::BackendToString(GRHIDevice->GetBackend()).c_str() : "none");
+				const std::string hint = std::string("Render backend; applies at next launch (active: ")
+					+ (GRHIDevice != nullptr ? RHI::BackendToString(GRHIDevice->GetBackend()) : "none") + ").";
+				EditorUi::HintTooltip(hint.c_str());
 			}
 		}
 	}
@@ -2696,15 +2668,8 @@ void RenderContentBrowserWindow(bool* open) {
 	Editor::RenderAssetFolderTree(g_CBSelectedFolder, g_CBTreeExpanded);
 	ImGui::EndChild();
 
-	ImGui::SameLine(0.0f, 0.0f);
-	ImGui::InvisibleButton("##cb_split", ImVec2(6.0f, -1.0f));
-	if (ImGui::IsItemActive())
-		g_CBTreeWidth = std::clamp(g_CBTreeWidth + ImGui::GetIO().MouseDelta.x,
-								   120.0f, tree_w_max);
-	if (ImGui::IsItemHovered())
-		ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+	EditorUi::VerticalSplitter("##cb_split", &g_CBTreeWidth, 120.0f, tree_w_max);
 
-	ImGui::SameLine();
 	ImGui::BeginChild("##cb_tiles", ImVec2(0, 0), ImGuiChildFlags_None);
 
 	// Reveal-on-pick jumps to the asset's folder before scrolling.

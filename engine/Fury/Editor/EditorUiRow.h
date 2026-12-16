@@ -45,7 +45,7 @@ namespace EditorUi
 	// Hover tooltip for a hint on the last emitted item.
 	inline void HintTooltip(const char* hint)
 	{
-		if (hint && ImGui::IsItemHovered())
+		if (hint && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", hint);
 	}
 
@@ -340,10 +340,13 @@ namespace EditorUi
 
 	// A text run elided to the width the row has left. The full text goes
 	// into a tooltip when it did not fit.
-	inline void TextFitted(const std::string& text, const char* hint = nullptr)
+	inline void TextFitted(const std::string& text, const char* hint = nullptr, bool disabled = false)
 	{
 		const std::string fitted = Elide(text.c_str(), ImGui::GetContentRegionAvail().x);
-		ImGui::TextUnformatted(fitted.c_str());
+		if (disabled)
+			ImGui::TextDisabled("%s", fitted.c_str());
+		else
+			ImGui::TextUnformatted(fitted.c_str());
 		if (fitted != text)
 		{
 			if (ImGui::IsItemHovered())
@@ -353,6 +356,19 @@ namespace EditorUi
 		{
 			HintTooltip(hint);
 		}
+	}
+
+	// Drag handle between two side-by-side panes; call between them on the
+	// same line. `width` is the left pane's width, dragged within the range.
+	inline void VerticalSplitter(const char* id, float* width, float minWidth, float maxWidth)
+	{
+		ImGui::SameLine(0.0f, 0.0f);
+		ImGui::InvisibleButton(id, ImVec2(6.0f, -1.0f));
+		if (ImGui::IsItemActive())
+			*width = std::clamp(*width + ImGui::GetIO().MouseDelta.x, minWidth, maxWidth);
+		if (ImGui::IsItemHovered())
+			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+		ImGui::SameLine();
 	}
 }
 

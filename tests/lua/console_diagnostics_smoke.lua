@@ -30,9 +30,11 @@ for _, name in ipairs({"stat streaming", "stat rendering", "stat pak", "stat eng
     assert(stat_list:find(name, 1, true), name)
 end
 local dump_list = execute("console.list dump dump")
-for _, name in ipairs({"dump memory", "dump streaming", "dump pak"}) do
+for _, name in ipairs({"dump memory", "dump streaming", "dump pak", "dump cluster"}) do
     assert(dump_list:find(name, 1, true), name)
 end
+local cluster_status, cluster_text = Console.Execute("dump cluster")
+assert(cluster_status == "success" or (cluster_status == "error" and cluster_text:find("active scene and pipeline", 1, true)), cluster_text)
 
 Console.ClearOutput()
 execute("dump memory")

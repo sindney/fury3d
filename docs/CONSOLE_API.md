@@ -24,12 +24,14 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.debug.meshbounds` | variable | debug | bool | 0 | `` | runtime | Draw mesh bounds |
 | `r.debug.octreebounds` | variable | debug | bool | 0 | `` | runtime | Draw octree bounds |
 | `r.debug.xray` | variable | debug | bool | 0 | `` | runtime | Draw debug overlays through geometry |
+| `dump cluster` | command | dump | none |  | `` | runtime | Log the GPU cluster rendering and LOD snapshot |
 | `dump memory` | command | dump | none |  | `` | runtime | Log a deterministic asset memory snapshot |
 | `dump pak` | command | dump | none |  | `` | runtime | Log mounted pak summaries |
 | `dump streaming` | command | dump | none |  | `` | runtime | Log streaming pools and per-asset residency |
 | `r.gi` | variable | gi | bool | 1 | `` | runtime | Enable adaptive-probe GI without changing scene data |
 | `r.gi.debug` | variable | gi | int | 0 | `` | runtime | Override probe debug mode; zero disables debug display |
 | `r.gi.skyocclusion` | variable | gi | bool | 1 | `` | runtime | Override probe sky occlusion without changing scene data |
+| `log.filter` | variable | log | string | all | `` | runtime | Log levels to show: all, none, or a comma-separated subset of EROR,WARN,INFO,DBUG |
 | `r.effect` | command | postprocess | none |  | `<name> [0\|1]` | runtime | Get or toggle a registered postprocess chain effect |
 | `r.effect.param` | command | postprocess | none |  | `<name> <uniform> <value>` | runtime | Override a registered postprocess uniform with one to four comma-separated floats |
 | `r.clustered` | variable | render | bool | 0 | `` | runtime | Enable clustered lighting |

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <locale>
 #include <memory>
 #include <optional>
@@ -17,6 +18,8 @@
 #include "Fury/AssetLoader.h"
 #include "Fury/AssetStreamingConfig.h"
 #include "Fury/AssetStreamingRuntime.h"
+#include "Fury/ClusterRenderer.h"
+#include "Fury/DeferredPipeline.h"
 #include "Fury/EntityManager.h"
 #include "Fury/EnumUtil.h"
 #include "Fury/Heightmap.h"
@@ -31,6 +34,8 @@
 #include "Fury/ParticleSystem.h"
 #include "Fury/ProbeVolumeAsset.h"
 #include "Fury/RHI/RHIResources.h"
+#include "Fury/RenderSettings.h"
+#include "Fury/RenderThread.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
 #include "Fury/StreamedRHIResources.h"
@@ -607,6 +612,78 @@ namespace fury
 
 			return ConsoleResult::Success("dump pak: " + std::to_string(rows.size()) + " paks, " +
 				std::to_string(totalEntries) + " entries, " + FormatBytes(totalBytes) + " uncompressed");
+		}
+
+		ConsoleResult DumpCluster()
+		{
+			auto scene = Scene::Active;
+			auto settings = scene ? scene->GetRenderSettings() : nullptr;
+			auto pipeline = Pipeline::Active;
+			if (!settings || !pipeline) return ConsoleResult::Error("an active scene and pipeline are required");
+
+			const bool clustered = settings->IsClusteredLighting();
+			const bool effective = pipeline->IsClusteredLightingEffective();
+			const char* diagnostic = pipeline->GetClusteredLightingDiagnostic();
+			const bool enabled = settings->IsClusterLodEnabled();
+
+			std::promise<ClusterLodStats> done;
+			std::future<ClusterLodStats> wait = done.get_future();
+			RenderThread::Get().EnqueueJob([pipeline, enabled, &done]() {
+				ClusterLodStats result;
+				if (auto deferred = dynamic_cast<DeferredPipeline *>(pipeline.get()))
+					deferred->ReadClusterLodStats(result);
+				else
+					result.unavailableReason = "deferred pipeline is unavailable";
+				if (!enabled)
+					result.unavailableReason = "cluster rendering is disabled";
+				done.set_value(std::move(result));
+			});
+			const ClusterLodStats stats = wait.get();
+
+			FURYI << "[dump cluster] clustered requested=" << (clustered ? 1 : 0)
+				  << " effective=" << (effective ? 1 : 0)
+				  << " diagnostic=" << (diagnostic[0] != '\0' ? diagnostic : "-");
+			{
+				std::ostringstream stream;
+				stream.imbue(std::locale::classic());
+				stream << "[dump cluster] lod enabled=" << (enabled ? 1 : 0)
+					   << " screen_error=" << settings->GetClusterLodScreenError()
+					   << " visibility=" << (settings->IsVisibilityBufferEnabled() ? 1 : 0)
+					   << " software_pixels=" << settings->GetVisibilitySoftwareThreshold();
+				FURYI << stream.str();
+			}
+			FURYI << "[dump cluster] frame=" << stats.frameIndex
+				  << " reason=" << (stats.unavailableReason.empty() ? "-" : stats.unavailableReason);
+			FURYI << "[dump cluster] candidates=" << stats.candidateInstances
+				  << " accepted=" << stats.instances
+				  << " fallback=" << stats.fallbackInstances;
+			FURYI << "[dump cluster] selected=" << stats.selected
+				  << " visible=" << stats.visible
+				  << " commands=" << stats.commands
+				  << " batches=" << stats.batches
+				  << " triangles=" << stats.drawnTriangles;
+			FURYI << "[dump cluster] overflow selection=" << stats.selectionOverflow
+				  << " visibility=" << stats.visibilityOverflow;
+			FURYI << "[dump cluster] visibility requested=" << (stats.visibilityRequested ? 1 : 0)
+				  << " active=" << (stats.visibilityActive ? 1 : 0)
+				  << " compat32=" << (stats.visibilityCompatibility32 ? 1 : 0)
+				  << " fallbacks=" << stats.visibilityFallbacks
+				  << " reason=" << (stats.visibilityFallbackReason.empty() ? "-" : stats.visibilityFallbackReason);
+			FURYI << "[dump cluster] routes sw_records=" << stats.softwareRecords
+				  << " hw_records=" << stats.hardwareRecords
+				  << " sw_triangles=" << stats.softwareTriangles
+				  << " hw_triangles=" << stats.hardwareTriangles
+				  << " resolve_batches=" << stats.resolveBatches
+				  << " resolve_pixels=" << stats.resolvePixels;
+			{
+				std::ostringstream stream;
+				stream.imbue(std::locale::classic());
+				stream << "[dump cluster] visibility_cpu raster_ms=" << stats.visibilityRasterCpuMs
+					   << " resolve_ms=" << stats.visibilityResolveCpuMs;
+				FURYI << stream.str();
+			}
+
+			return ConsoleResult::Success("dump cluster: frame " + std::to_string(stats.frameIndex) + " logged");
 		}
 	}
 }

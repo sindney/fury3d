@@ -63,6 +63,7 @@ namespace fury
 					addDump("dump memory", "Log a deterministic asset memory snapshot", DumpMemory);
 					addDump("dump streaming", "Log streaming pools and per-asset residency", DumpStreaming);
 					addDump("dump pak", "Log mounted pak summaries", DumpPak);
+					addDump("dump cluster", "Log the GPU cluster rendering and LOD snapshot", DumpCluster);
 				}
 			};
 		}

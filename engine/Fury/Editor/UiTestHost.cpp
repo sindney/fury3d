@@ -361,10 +361,9 @@ namespace fury
 				IM_CHECK(pipeline->GetLastShadowTexture(*node) == nullptr);
 			}
 
-			// Same render-thread read the "Read Cluster Stats" button
-			// performs; the static that caches the button result lives in
-			// EditorWindows.cpp, so the probe re-issues the read against
-			// the pipeline for machine-checkable counts.
+			// Same render-thread read `dump cluster` performs; the command
+			// only logs its snapshot, so the probe re-issues the read
+			// against the pipeline for machine-checkable counts.
 			ClusterLodStats ProbeClusterStats()
 			{
 				auto pipeline = Pipeline::Active;
@@ -379,6 +378,13 @@ namespace fury
 					done.set_value(std::move(result));
 				});
 				return wait.get();
+			}
+
+			bool ClusterDumpLogged()
+			{
+				for (const std::string &line : Console::RecentOutput())
+					if (line.find("[dump cluster]") != std::string::npos) return true;
+				return false;
 			}
 
 			// Finds an ImGui child window ("Parent/Prefix_HASH") by its parent
@@ -801,8 +807,9 @@ namespace fury
 
 				// On-demand stats. No cluster payload yet, so the read may
 				// report the legacy-fallback reason; the frame must be valid.
-				ctx->ItemClick("**/Read Cluster Stats");
+				ctx->ItemClick("**/Dump Cluster Stats");
 				ctx->Yield(2);
+				IM_CHECK(ClusterDumpLogged());
 				ClusterLodStats stats = ProbeClusterStats();
 				IM_CHECK(stats.frameIndex != 0);
 				FURYI << "[uitest] pre-rebuild cluster stats: frame " << stats.frameIndex
@@ -871,8 +878,9 @@ namespace fury
 				// With a payload in place the on-demand stats report counts.
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemClick("**/Read Cluster Stats");
+				ctx->ItemClick("**/Dump Cluster Stats");
 				ctx->Yield(2);
+				IM_CHECK(ClusterDumpLogged());
 				stats = ProbeClusterStats();
 				IM_CHECK(stats.frameIndex != 0);
 				IM_CHECK(stats.unavailableReason.empty());

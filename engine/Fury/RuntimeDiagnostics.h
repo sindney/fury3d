@@ -68,6 +68,7 @@ namespace fury
 		FURY_API ConsoleResult DumpMemory();
 		FURY_API ConsoleResult DumpStreaming();
 		FURY_API ConsoleResult DumpPak();
+		FURY_API ConsoleResult DumpCluster();
 	}
 }
 
