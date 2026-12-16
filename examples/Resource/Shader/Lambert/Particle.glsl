@@ -97,6 +97,8 @@ out vec4 fragment_output;
 #ifdef SHADOW
 float ShadowFactor()
 {
+	// shadow_matrix / shadow_matrix_csm are view space -> shadow uv/depth
+	vec3 viewPos = (invert_view_matrix * vec4(v_world_pos, 1.0)).xyz;
 	if (u_shadow_type == 1)
 	{
 		// Point cube: radial distance vs tex*radius (deferred
@@ -114,7 +116,7 @@ float ShadowFactor()
 	{
 		// Dir-single: z>1 lit else z<tex (deferred SunLight.glsl).
 		// Bias lives in the caster polygon offset.
-		vec4 sc = shadow_matrix * vec4(v_world_pos, 1.0);
+		vec4 sc = shadow_matrix * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
 		if (sc.z > 1.0) return 1.0;
 		return float(sc.z < texture(shadow_map, sc.xy).x);
@@ -132,7 +134,7 @@ float ShadowFactor()
 		if (fragDist < 1e-3) return 1.0; // at the light apex
 		float theta = acos(clamp(dot(toFrag / fragDist, u_shadow_light_dir), -1.0, 1.0));
 		if (theta >= u_shadow_half_angles.y) return 0.0;
-		vec4 sc = shadow_matrix * vec4(v_world_pos, 1.0);
+		vec4 sc = shadow_matrix * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
 		if (sc.z > 1.0) return 0.0; // past the light's radius: unlit
 		float vis = float(sc.z < texture(shadow_map, sc.xy).x);
@@ -153,7 +155,7 @@ float ShadowFactor()
 		if (vz > shadow_far.x) index = 0;
 		else if (vz > shadow_far.y) index = 1;
 		else if (vz > shadow_far.z) index = 2;
-		vec4 sc = shadow_matrix_csm[index] * vec4(v_world_pos, 1.0);
+		vec4 sc = shadow_matrix_csm[index] * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
 		if (sc.z > 1.0) return 1.0;
 		return float(sc.z < texture(shadow_buffer_csm, vec3(sc.xy, float(index))).x);

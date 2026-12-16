@@ -240,7 +240,9 @@ float csm_shadow(vec3 worldPos)
 	if (vz > shadow_far.x) index = 0;
 	else if (vz > shadow_far.y) index = 1;
 	else if (vz > shadow_far.z) index = 2;
-	vec4 sc = shadow_matrix_csm[index] * vec4(worldPos, 1.0);
+	// shadow_matrix_csm is view space -> shadow uv/depth (the deferred sun
+	// pass feeds it the view-space position too)
+	vec4 sc = shadow_matrix_csm[index] * vp;
 	sc = sc / sc.w;
 	if (sc.z > 1.0)
 		return 1.0;
