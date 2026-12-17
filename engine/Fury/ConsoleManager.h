@@ -46,13 +46,23 @@ namespace fury
 	enum class ConsoleSetBy : int
 	{
 		Constructor = 0,
-		Settings = 1,
-		LuaStartup = 2,
-		Environment = 3,
-		CommandLine = 4,
-		Code = 5,
-		Console = 6
+		Base = 1,
+		Default = 2,
+		LuaStartup = 3,
+		Scene = 4,
+		Editor = 5,
+		Environment = 6,
+		CommandLine = 7,
+		Code = 8,
+		Console = 9
 	};
+
+	// True for the sources a startup-read-only variable accepts while the
+	// startup window is open: every config layer and the process sources.
+	inline bool IsConsoleStartupSource(ConsoleSetBy source)
+	{
+		return source != ConsoleSetBy::Code && source != ConsoleSetBy::Console;
+	}
 
 	enum class ConsoleFlags : unsigned int
 	{
@@ -122,6 +132,8 @@ namespace fury
 		virtual bool GetValue(std::string& value, std::string& error) const;
 		virtual bool ValidateValue(const std::string& text, std::string& canonical, std::string& error) const;
 		virtual bool SetValue(const std::string& text, ConsoleSetBy source, std::string& error);
+		// Writes the hardcoded default back regardless of priority and flags.
+		virtual bool ResetToDefault(std::string& error);
 		virtual ConsoleResult Execute(const std::vector<std::string>& args);
 
 	protected:
@@ -157,6 +169,9 @@ namespace fury
 		ConsoleResult Set(const std::string& name, const std::string& value,
 			ConsoleSetBy source = ConsoleSetBy::Code);
 		ConsoleResult SetWithCurrentPriority(const std::string& name, const std::string& value);
+		// Resets every runtime-capable variable to its hardcoded default.
+		// Startup-read-only variables keep their live value.
+		void ResetToDefaults();
 		void CloseStartupWindow();
 		bool StartupWindowOpen() const { return m_StartupWindowOpen.load(); }
 
@@ -321,9 +336,7 @@ namespace fury
 			}
 			if (HasConsoleFlag(Descriptor().flags, ConsoleFlags::StartupReadOnly))
 			{
-				const bool startupSource = source == ConsoleSetBy::Settings || source == ConsoleSetBy::LuaStartup ||
-					source == ConsoleSetBy::Environment || source == ConsoleSetBy::CommandLine;
-				if (!StartupWindowOpen() || !startupSource)
+				if (!StartupWindowOpen() || !IsConsoleStartupSource(source))
 				{
 					error = Descriptor().name + " is startup-read-only";
 					return false;
@@ -366,6 +379,29 @@ namespace fury
 				return false;
 			}
 			MarkSetBy(source);
+			return true;
+		}
+
+		bool ResetToDefault(std::string& error) override
+		{
+			auto lock = LockExecution();
+			if (!IsActive())
+			{
+				error = Descriptor().name + " is no longer registered";
+				return false;
+			}
+			T parsed{};
+			if (!ConsoleTypeTraits<T>::FromString(Descriptor().default_text, parsed))
+			{
+				error = Descriptor().name + " has no usable default";
+				return false;
+			}
+			if (!m_Setter(parsed, error))
+			{
+				if (error.empty()) error = Descriptor().name + " is unavailable";
+				return false;
+			}
+			MarkSetBy(ConsoleSetBy::Constructor);
 			return true;
 		}
 

@@ -1,0 +1,5 @@
+{
+    "version": 1,
+    "engine": ["render", "shadow", "streaming", "gi"],
+    "editor": ["debug", "log"]
+}

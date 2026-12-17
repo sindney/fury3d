@@ -234,14 +234,23 @@ namespace fury
 		bool FURY_API GetPersistedWindowSize(int &width, int &height,
 			int &posX, int &posY);
 
-		// Manual imgui.ini scan for the persisted RHI backend (the ImGui
-		// settings handler parses too late for device creation).
-		bool FURY_API GetPersistedRhiBackend(std::string &out);
+		// Records the launcher's arguments (argv[1..]) and the index of the
+		// first positional argument, the startup scene, or -1.
+		void FURY_API SetLaunchArguments(const std::vector<std::string> &arguments, int sceneArgIndex);
+
+		// Saves the scene when dirty, relaunches the editor with `scenePath`
+		// as its startup scene, and closes this instance.
+		bool FURY_API RestartWithScene(const std::string &scenePath);
+
+		// Stores an editor setting for a console variable in the editor
+		// layer files and applies it as the top editor layer.
+		void FURY_API SetEditorCVarValue(const std::string &name, const std::string &value);
 
 		// Redirects the imgui.ini path used by the early manual readers
 		// above (and the s_HadIniOnStartup check). Empty resets to the
 		// default "imgui.ini". The UI test host uses this to isolate runs.
 		void FURY_API SetPersistedIniPath(const std::string &path);
+		void FURY_API LoadStartupCVars();
 
 		void FURY_API SetWindowForPersistence(sf::Window *window);
 
@@ -290,7 +299,9 @@ namespace fury
 		inline void SetFrameSelectionHandler(std::function<void(SceneNode*)>) {}
 		inline void FrameSelection(SceneNode*) {}
 		inline bool GetPersistedWindowSize(int &, int &, int &, int &) { return false; }
-		inline bool GetPersistedRhiBackend(std::string &) { return false; }
+		inline void SetLaunchArguments(const std::vector<std::string> &, int) {}
+		inline bool RestartWithScene(const std::string &) { return false; }
+		inline void SetEditorCVarValue(const std::string &, const std::string &) {}
 		inline void SetPersistedIniPath(const std::string &) {}
 		inline void SetWindowForPersistence(sf::Window *) {}
 #endif

@@ -25,6 +25,11 @@ local function fail(msg)
     os.exit(1)
 end
 
+local function console_set(name, value)
+    local status, text = Console.Execute(name .. " " .. value)
+    if status ~= "success" then fail(name .. ": " .. tostring(text)) end
+end
+
 -- ---------------------------------------------------------------- scenarios
 
 local SCENARIOS = {
@@ -573,7 +578,12 @@ local function on_init()
     pl = Pipeline.GetActive()
     local rs = scene:GetRenderSettings()
     rs_ref = rs
-    if rs and cfg.pipeline_path then rs:SetPipelinePath(cfg.pipeline_path) end
+    local scene_pipeline_path = rs and rs:GetPipelinePath() or ""
+    -- Engine-wide settings are console variables: live-only writes that
+    -- never touch the scene's config.
+    if cfg.hdr ~= nil then console_set("r.hdr", cfg.hdr and "1" or "0") end
+    console_set("r.clustered", clustered_requested and "1" or "0")
+    if rs then rs:SetPipelinePath(cfg.pipeline_path or scene_pipeline_path) end
     if rs and cfg.chain then
         rs:ClearChain()
         for _, effect in ipairs(cfg.chain) do rs:AddEffect(effect, true) end
@@ -583,12 +593,10 @@ local function on_init()
     FileUtil.LoadPipelineFromFile(pl, FileUtil.GetAbsPath(pipe_path))
     PostProcess.LoadFromDirectory("Resource/PostProcess")
     if rs then
-        if cfg.hdr ~= nil then rs:SetHDR(cfg.hdr) end
-        rs:SetClusteredLighting(clustered_requested)
         Pipeline.ApplyRenderSettings(pl, rs)
         print(string.format("render_scenario: hdr=%s csm=%s clustered=%s pipeline=%s",
-            tostring(rs:IsHDR()), tostring(rs:IsCascadedShadowMap()),
-            tostring(rs:IsClusteredLighting()), rs:GetPipelinePath()))
+            tostring(Console.Get("r.hdr") == "1"), tostring(Console.Get("r.csm") == "1"),
+            tostring(Console.Get("r.clustered") == "1"), rs:GetPipelinePath()))
     end
     if cfg.semantic_pipeline then
         if not rs then fail(name .. ": scene has no render settings") end
@@ -676,7 +684,7 @@ local function on_init()
         if not doc then fail("overlay document did not load") end
         local badge = doc:GetElementById("hdr-badge")
         if badge then
-            local on = rs and rs:IsHDR()
+            local on = Console.Get("r.hdr") == "1"
             badge.inner_rml = on and "HDR ON" or "HDR OFF"
             badge:SetClass("active", on and true or false)
         end
@@ -754,7 +762,7 @@ local function on_update(dt)
         end
         print(string.format(
             "SCENARIO_META name=%s backend=%s size=%dx%d hdr=%s cam=%s time=%.3f anim=%.3f temporal=%d particles=%d pipeline=%s clustered=%d clustered_effective=%d",
-            name, backend, w, h, tostring(rs_ref and rs_ref:IsHDR()),
+            name, backend, w, h, tostring(Console.Get("r.hdr") == "1"),
             cfg.camera, cfg.fixed_time, cfg.anim_time or 0.0, temporal and 1 or 0,
             alive, resolved_pipeline, clustered_requested and 1 or 0,
             Pipeline.IsClusteredLightingEffective(pl) and 1 or 0))

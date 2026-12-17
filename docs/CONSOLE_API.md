@@ -11,10 +11,6 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `gpucapture.status` | command | capture | none |  | `` | runtime | Show capture session state, artifact, and errors |
 | `gpucapture.stop` | command | capture | none |  | `` | runtime | Stop the capture controller without closing Fury |
 | `console.list` | command | console | none |  | `[filter] [group]` | runtime | List console variables and commands |
-| `console.reload` | command | console | none |  | `` | runtime | Reload CVar settings; startup-only values apply next launch |
-| `console.reset` | command | console | none |  | `<name>` | runtime | Reset a CVar and remove its persisted override |
-| `console.save` | command | console | none |  | `` | runtime | Flush pending CVar settings to disk |
-| `console.setstartup` | command | console | none |  | `<name> <value>` | runtime | Set a startup-read-only CVar for the next launch |
 | `help` | command | console | none |  | `<name>` | runtime | Show console variable or command help |
 | `r.debug.buoyancy` | variable | debug | bool | 0 | `` | runtime | Draw buoyancy float points |
 | `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
@@ -40,6 +36,7 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.hdr` | variable | render | bool | 0 | `` | runtime | Enable HDR targets and ACES tonemapping |
 | `r.renderthread` | variable | render | bool | 1 | `` | read-only,startup-only | Enable the render thread for startup; restart required |
 | `r.rhi` | variable | render | string | opengl | `` | read-only,startup-only | RHI backend for startup; restart required |
+| `r.tracy` | variable | render | bool | 1 | `` | runtime | Enable Tracy profiler collection |
 | `r.vegetation.prez` | variable | render | bool | 1 | `` | runtime | Enable the vegetation depth pre-pass |
 | `r.visibility` | variable | render | bool | 0 | `` | runtime | Enable visibility-buffer rendering |
 | `r.visibility.threshold` | variable | render | float | 64 | `` | runtime | Software visibility small-triangle threshold in pixels |

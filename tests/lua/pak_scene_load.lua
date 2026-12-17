@@ -16,6 +16,8 @@
 --   arg[3] known texture path    (default "Engine/Trees/PalmTree2/Palm1.tga";
 --                                 path-created textures carry GetName == GetFilePath)
 --   arg[4] optional "check_postprocess": require all 5 registry JSONs from pak
+--   arg[5] optional "check_config": require the scene's sibling config from
+--                                 the pak (r.hdr = "1", applied to the session)
 --
 -- Asserts (same enumeration APIs as scene_asset_path_identity.lua):
 --   1. Scene.ForEachTexture yields exactly arg[1] entries, unique non-empty
@@ -68,6 +70,12 @@ end
 if arg and arg[4] == "check_postprocess" then
     local count = PostProcess.LoadFromDirectory("Resource/PostProcess")
     if count ~= 5 then fail("expected 5 packed postprocess effects, got " .. tostring(count)) end
+end
+
+if arg and arg[5] == "check_config" then
+    local packed = scene:GetConfig("r.hdr")
+    if packed ~= "1" then fail("packed scene config r.hdr=" .. tostring(packed)) end
+    if Console.Get("r.hdr") ~= "1" then fail("the packed scene config was not applied") end
 end
 
 print("pak_scene_load: " .. n .. " textures, " .. nodes ..

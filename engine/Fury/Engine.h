@@ -36,17 +36,17 @@ namespace fury
 		// When true, the system DPI is multiplied with `gui_scale`.
 		bool dpi_aware_override = false;
 
-		// Render-thread toggle from the Lua options table. -1 = unset
-		// (resolve via RenderThread: CLI > env > this > console settings > ini > default ON).
+		// Render-thread toggle from the Lua options table. -1 = unset.
+		// A per-launch default override below the scene config.
 		int render_thread = -1;
 
-		// RHI backend from the Lua options table ("" = unset). Resolution
-		// order in RHI::ResolveBackend: CLI > FURY_RHI env > this > console
-		// settings > editor ini > default opengl.
+		// RHI backend from the Lua options table ("" = unset). A per-launch
+		// default override below the scene config.
 		std::string rhi;
 
 		AssetStreamingConfig streaming;
 		std::set<std::string> streaming_cli_overrides;
+		std::set<std::string> streaming_lua_overrides;
 
 		// Screenshot capture (debug). When `screenshot_path` is non-empty,
 		// the engine reads the back-buffer after frame `screenshot_frame`,
@@ -131,11 +131,12 @@ namespace fury
 		static void SetResolution(int width, int height);
 
 		// Tracy profiler runtime switch (no-op when Tracy is not compiled
-		// in). false disarms all zones for the run; true re-arms. Also
-		// driven at startup by FURY_TRACY=0 and the editor's Tracy=0|1
-		// setting. Safe to toggle at any time (atomic flag, no Tracy
-		// lifetime calls).
+		// in). false disarms all zones for the run; true re-arms. Driven
+		// by the r.tracy console variable. Safe to toggle at any time
+		// (atomic flag, no Tracy lifetime calls).
 		static void SetTracyEnabled(bool value);
+
+		static bool IsTracyEnabled();
 	};
 }
 

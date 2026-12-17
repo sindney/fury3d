@@ -18,12 +18,22 @@ if not Scene.LoadActive(scene_path) then fail("initial scene load") end
 local scene = Scene.GetActive()
 local rs = scene:GetRenderSettings()
 rs:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-rs:SetHDR(true)
-rs:SetClusteredLighting(false)
-rs:SetClusterLodEnabled(true)
-rs:SetClusterLodScreenError(0.0)
-rs:SetVisibilityBufferEnabled(true)
-rs:SetVisibilitySoftwareThreshold(64.0)
+
+local function cvar(name, value)
+    local status, text = Console.Execute(name .. " " .. value)
+    if status ~= "success" then fail(name .. ": " .. tostring(text)) end
+end
+
+local function flag(name)
+    return Console.Get(name) == "1"
+end
+
+cvar("r.hdr", "1")
+cvar("r.clustered", "0")
+cvar("r.clusterLod", "1")
+cvar("r.clusterLod.error", "0.0001")
+cvar("r.visibility", "1")
+cvar("r.visibility.threshold", "64")
 
 local pl = DeferredPipeline.Create("pipeline")
 Pipeline.SetActive(pl)
@@ -47,11 +57,10 @@ local offscreen = 0
 local function on_update()
     frame = frame + 1
     if frame % 10 == 0 then
-        rs:SetVisibilityBufferEnabled(not rs:IsVisibilityBufferEnabled())
+        cvar("r.visibility", flag("r.visibility") and "0" or "1")
         if frame % 20 == 0 then
-            rs:SetClusterLodEnabled(not rs:IsClusterLodEnabled())
+            cvar("r.clusterLod", flag("r.clusterLod") and "0" or "1")
         end
-        Pipeline.ApplyRenderSettings(pl, rs)
         toggles = toggles + 1
     end
     if frame % 5 == 0 then
@@ -73,16 +82,17 @@ local function on_update()
         offscreen = offscreen + 1
     end
     if frame % 30 == 0 then
-        local visibility = rs:IsVisibilityBufferEnabled()
-        local clusters = rs:IsClusterLodEnabled()
+        local visibility = flag("r.visibility")
+        local clusters = flag("r.clusterLod")
         Scene.GetActive():Clear()
         if not Scene.LoadActive(scene_path) then fail("scene reload " .. frame) end
         scene = Scene.GetActive()
         rs = scene:GetRenderSettings()
-        rs:SetVisibilityBufferEnabled(visibility)
-        rs:SetVisibilitySoftwareThreshold(64.0)
-        rs:SetClusterLodEnabled(clusters)
-        rs:SetClusterLodScreenError(0.0)
+        -- A scene load rebuilds the layers; the soak re-applies its choice.
+        cvar("r.visibility", visibility and "1" or "0")
+        cvar("r.visibility.threshold", "64")
+        cvar("r.clusterLod", clusters and "1" or "0")
+        cvar("r.clusterLod.error", "0.0001")
         cam_node = find_node(scene:GetRootNode(), "MainCamera")
         if not cam_node then fail("camera missing after reload") end
         tank_group = find_node(scene:GetRootNode(), "TankGroup")

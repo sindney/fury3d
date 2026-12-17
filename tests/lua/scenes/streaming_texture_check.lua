@@ -66,7 +66,7 @@ local function write_scene()
     end
     records[#records + 1] = string.format(
         '{"name":"duplicate","path":"%s","srgb":false,"mipmap":true}', texture_paths[1])
-    local json = '{"version":3,"name":"streaming_texture_check","textures":[' .. table.concat(records, ",")
+    local json = '{"version":4,"name":"streaming_texture_check","textures":[' .. table.concat(records, ",")
         .. '],"materials":[],"meshes":[],"nodes":{"name":"RootNode","pos":[0,0,0,1],"rot":[0,0,0,1],"scl":[1,1,1,1],"components":[],"childs":[]}}'
     local scene_file = assert(io.open(SCENE, "w"))
     scene_file:write(json)

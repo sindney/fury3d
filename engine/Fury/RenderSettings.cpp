@@ -32,19 +32,24 @@ namespace fury
 	void RenderSettings::Serialize(Archive& ar)
 	{
 		ar << Optional("pipeline", m_PipelinePath);
-		ar << Optional("hdr", m_HDR);
-		ar << Optional("clustered_lighting", m_ClusteredLighting);
-		ar << Optional("cluster_lod", m_ClusterLodEnabled);
-		ar << Optional("cluster_lod_error", m_ClusterLodScreenError);
-		ar << Optional("visibility_buffer", m_VisibilityBufferEnabled);
-		ar << Optional("visibility_software_threshold", m_VisibilitySoftwareThreshold);
-		ar << Optional("cascaded_shadow_map", m_CascadedShadowMap);
-		ar << Optional("csm_split_count", m_CsmSplitCount);
-		ar << Optional("vegetation_prez", m_VegetationPreZ);
-		ar << Optional("csm_map_size", m_CsmMapSize);
-		ar << Optional("shadow_far", m_ShadowFar);
-		ar << Optional("csm_split_blend", m_CsmSplitBlend);
 		ar << Optional("wind_params", m_WindParams);
+
+		if (ar.IsLoading())
+		{
+			// Engine-wide settings live in the scene's config file.
+			static const char* const kEngineWideFields[] = {
+				"hdr", "clustered_lighting", "cluster_lod", "cluster_lod_error",
+				"visibility_buffer", "visibility_software_threshold", "cascaded_shadow_map",
+				"csm_split_count", "vegetation_prez", "csm_map_size", "shadow_far", "csm_split_blend"
+			};
+			for (const char* field : kEngineWideFields)
+			{
+				if (!ar.HasField(field)) continue;
+				ar.SetError(std::string("renderSettings carries engine-wide field '") + field +
+					"'; move it to the scene's config file");
+				return;
+			}
+		}
 
 		// Ordered chain: [{ effect, enabled, uniforms? }, ...]. Entries
 		// without a usable "effect" are dropped.

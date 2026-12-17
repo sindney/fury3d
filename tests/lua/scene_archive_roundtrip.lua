@@ -170,7 +170,7 @@ mkdir(compat_dir)
 local function document(options)
     options = options or {}
     local name = options.name or '"compat"'
-    local version = options.version == nil and '"version": 3,' or options.version
+    local version = options.version == nil and '"version": 4,' or options.version
     local textures = options.textures == nil and '"textures": [],' or options.textures
     local materials = options.materials == nil and '"materials": [],' or options.materials
     local pos = options.pos or "[0.0, 0.0, 0.0, 1.0]"
@@ -196,9 +196,23 @@ local function document(options)
     }]]
 end
 
-local function load_case(name, contents, expected)
+local function config_document(variables)
+    local entries = {}
+    for name, value in pairs(variables) do
+        entries[#entries + 1] = string.format('"%s": "%s"', name, value)
+    end
+    table.sort(entries)
+    return '{"version": 1, "variables": {' .. table.concat(entries, ", ") .. '}}'
+end
+
+local function config_path(path)
+    return (path:gsub("%.[^./\\]+$", "")) .. ".config.json"
+end
+
+local function load_case(name, contents, expected, config)
     local path = compat_dir .. "/" .. name
     write_file(path, contents)
+    if config then write_file(config_path(path), config) end
     local previous = Scene.GetActive()
     local loaded = Importer.LoadScene(path)
     if expected and not loaded then fail(name .. ": expected load success") end
@@ -208,61 +222,68 @@ local function load_case(name, contents, expected)
     return loaded
 end
 
-local legacy = load_case("legacy_optional.json", document({ version = "", textures = "" }), true)
-if legacy:GetRenderSettings():IsHDR() then fail("legacy optional render settings defaulted to HDR") end
-if legacy:GetRenderSettings():IsClusteredLighting() then fail("missing clustered_lighting did not default to false") end
-if legacy:GetRenderSettings():IsClusterLodEnabled() then fail("missing cluster_lod did not default to false") end
-if legacy:GetRenderSettings():GetClusterLodScreenError() ~= 1.0 then fail("missing cluster_lod_error did not default to 1") end
-if legacy:GetRenderSettings():IsVisibilityBufferEnabled() then fail("missing visibility_buffer did not default to false") end
-if legacy:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 64.0 then fail("missing visibility threshold did not default to 64") end
-if #legacy:GetRenderSettings():GetChain() ~= 0 then fail("legacy optional chain is not empty") end
+-- Saves the scene and its sibling config, then reloads both.
+local function save_and_load_config(scene, path)
+    local output_dir = dirname(path)
+    mkdir(output_dir)
+    if not FileUtil.SaveByExtension(scene, path) then fail("save failed: " .. path) end
+    local saved, err = Scene.SaveConfig()
+    if not saved then fail("config save failed: " .. tostring(err)) end
+    local loaded = Importer.LoadScene(path)
+    if not loaded then fail("fresh load failed: " .. path) end
+    Scene.SetActive(loaded)
+    return loaded
+end
 
-local clustered_enabled = load_case("clustered_enabled.json", document({
-    render = ',"renderSettings": {"clustered_lighting": true}',
-}), true)
-if not clustered_enabled:GetRenderSettings():IsClusteredLighting() then
-    fail("clustered_lighting=true was not loaded")
-end
-local clustered_enabled_json = save_and_load(clustered_enabled, compat_dir .. "/clustered_enabled_roundtrip.json")
-if not clustered_enabled_json:GetRenderSettings():IsClusteredLighting() then
-    fail("headless JSON save rewrote the clustered lighting request")
-end
-local clustered_enabled_bin = save_and_load(clustered_enabled_json, compat_dir .. "/clustered_enabled_roundtrip.bin")
-if not clustered_enabled_bin:GetRenderSettings():IsClusteredLighting() then
-    fail("headless BIN save rewrote the clustered lighting request")
-end
-local clustered_disabled = load_case("clustered_disabled.json", document({
-    render = ',"renderSettings": {"clustered_lighting": false}',
-}), true)
-if clustered_disabled:GetRenderSettings():IsClusteredLighting() then
-    fail("clustered_lighting=false was not loaded")
-end
-compare_files(compat_dir .. "/clustered_enabled_roundtrip.bin",
-    compat_dir .. "/clustered_enabled_roundtrip.json", "clustered JSON/BIN")
+-- Scenes saved before engine-wide settings moved to the config file are
+-- rejected by format version.
+load_case("old_version.json", document({ version = '"version": 3,' }), false)
+load_case("legacy_optional.json", document({ version = "", textures = "" }), false)
 
-local cluster_lod_enabled = load_case("cluster_lod_enabled.json", document({
-    render = ',"renderSettings": {"cluster_lod": true, "cluster_lod_error": 2.5}',
-}), true)
-if not cluster_lod_enabled:GetRenderSettings():IsClusterLodEnabled() then fail("cluster_lod=true was not loaded") end
-if cluster_lod_enabled:GetRenderSettings():GetClusterLodScreenError() ~= 2.5 then fail("cluster_lod_error was not loaded") end
-local cluster_lod_json = save_and_load(cluster_lod_enabled, compat_dir .. "/cluster_lod_roundtrip.json")
-local cluster_lod_bin = save_and_load(cluster_lod_json, compat_dir .. "/cluster_lod_roundtrip.bin")
-if not cluster_lod_bin:GetRenderSettings():IsClusterLodEnabled() then fail("cluster_lod did not round trip") end
-if cluster_lod_bin:GetRenderSettings():GetClusterLodScreenError() ~= 2.5 then fail("cluster_lod_error did not round trip") end
-compare_files(compat_dir .. "/cluster_lod_roundtrip.bin",
-    compat_dir .. "/cluster_lod_roundtrip.json", "cluster LOD JSON/BIN")
+local minimal = load_case("minimal.json", document({ textures = "" }), true)
+if #minimal:GetRenderSettings():GetChain() ~= 0 then fail("minimal chain is not empty") end
+if #minimal:GetConfigNames() ~= 0 then fail("a scene without a config file has config entries") end
+if Console.Get("r.hdr") ~= "0" then fail("a scene without a config file did not load the defaults") end
 
-local visibility_enabled = load_case("visibility_enabled.json", document({
-    render = ',"renderSettings": {"visibility_buffer": true, "visibility_software_threshold": 32.5}',
-}), true)
-if not visibility_enabled:GetRenderSettings():IsVisibilityBufferEnabled() then fail("visibility_buffer=true was not loaded") end
-if visibility_enabled:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 32.5 then fail("visibility threshold was not loaded") end
-local visibility_json = save_and_load(visibility_enabled, compat_dir .. "/visibility_roundtrip.json")
-local visibility_bin = save_and_load(visibility_json, compat_dir .. "/visibility_roundtrip.bin")
-if not visibility_bin:GetRenderSettings():IsVisibilityBufferEnabled() then fail("visibility_buffer did not round trip") end
-if visibility_bin:GetRenderSettings():GetVisibilitySoftwareThreshold() ~= 32.5 then fail("visibility threshold did not round trip") end
-compare_files(compat_dir .. "/visibility_roundtrip.bin",
-    compat_dir .. "/visibility_roundtrip.json", "visibility JSON/BIN")
+-- Engine-wide fields no longer belong to renderSettings.
+load_case("engine_wide_field.json", document({ render = ',"renderSettings": {"hdr": true}' }), false)
+
+local configured = load_case("configured.json", document({
+    render = ',"renderSettings": {"pipeline": "Resource/Pipeline/DeferredLightingPBR.json", "chain": [{"effect": "FXAA", "enabled": true}]}',
+}), true, config_document({
+    ["r.clustered"] = "1",
+    ["r.csm.mapSize"] = "1024",
+    ["r.csm.split"] = "9",
+    ["r.future.setting"] = "42",
+}))
+if configured:GetRenderSettings():GetPipelinePath() ~= "Resource/Pipeline/DeferredLightingPBR.json" then
+    fail("pipeline path was not loaded")
+end
+local configured_chain = configured:GetRenderSettings():GetChain()
+if #configured_chain ~= 1 or configured_chain[1].effectName ~= "FXAA" or not configured_chain[1].enabled then
+    fail("chain was not loaded")
+end
+if configured:GetConfig("r.clustered") ~= "1" then fail("r.clustered was not loaded") end
+if configured:GetConfig("r.csm.mapSize") ~= "1024" then fail("r.csm.mapSize was not loaded") end
+if configured:GetConfig("r.csm.split") ~= "9" then fail("an invalid config entry was dropped") end
+if configured:GetConfig("r.future.setting") ~= "42" then fail("an unknown config entry was dropped") end
+if Console.Get("r.clustered") ~= "1" then fail("r.clustered was not applied") end
+if Console.Get("r.csm.mapSize") ~= "1024" then fail("r.csm.mapSize was not applied") end
+if Console.Get("r.csm.split") ~= "4" then fail("an invalid config entry was applied") end
+
+local configured_json = save_and_load_config(configured, compat_dir .. "/configured_roundtrip.json")
+local configured_bin = save_and_load_config(configured_json, compat_dir .. "/configured_roundtrip.bin")
+for _, scene in ipairs({ configured_json, configured_bin }) do
+    if scene:GetConfig("r.clustered") ~= "1" or scene:GetConfig("r.csm.mapSize") ~= "1024" or
+        scene:GetConfig("r.csm.split") ~= "9" or scene:GetConfig("r.future.setting") ~= "42" then
+        fail("the scene config did not round-trip")
+    end
+end
+compare_files(compat_dir .. "/configured_roundtrip.bin",
+    compat_dir .. "/configured_roundtrip.json", "configured JSON/BIN")
+local saved_document = read_file(compat_dir .. "/configured_roundtrip.json")
+if saved_document:find('"config"', 1, true) then fail("the saved document carries console variable values") end
+if saved_document:find('"hdr"', 1, true) then fail("the saved document carries engine-wide render settings") end
 
 load_case("invalid_required.json", document({ name = "42" }), false)
 load_case("future_version.json", document({ version = '"version": 999,' }), false)
@@ -308,9 +329,9 @@ local truncated = compat_dir .. "/truncated.bin"
 write_file(truncated, string.char(0, 0, 0, 20))
 if Importer.LoadScene(truncated) then fail("truncated LZ4 loaded successfully") end
 
-save_and_load(legacy, compat_dir .. "/minimal.json")
-save_and_load(legacy, compat_dir .. "/minimal.bin")
-compare_files(compat_dir .. "/minimal.json", compat_dir .. "/minimal.bin", "minimal JSON/BIN")
+save_and_load(minimal, compat_dir .. "/minimal_roundtrip.json")
+save_and_load(minimal, compat_dir .. "/minimal_roundtrip.bin")
+compare_files(compat_dir .. "/minimal_roundtrip.json", compat_dir .. "/minimal_roundtrip.bin", "minimal JSON/BIN")
 
 print("scene_archive_roundtrip: compatibility cases OK")
 print("scene_archive_roundtrip: OK")

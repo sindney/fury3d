@@ -355,9 +355,20 @@ namespace fury
 				billboardMat = bbMat->GetName();
 		}
 		ar << Conditional("lod_billboard_material", billboardMat, !billboardMat.empty());
-		if (!streamShell && ar.EnterArray("lod_meshes", ArchiveFieldPolicy::Optional, !m_LodMeshes.empty()))
+		if (ar.EnterArray("lod_meshes", ArchiveFieldPolicy::Optional, !m_LodMeshes.empty()))
 		{
-			if (ar.IsLoading())
+			if (streamShell)
+			{
+				const std::size_t count = std::min(ar.GetArraySize(), m_LodMeshes.size());
+				for (std::size_t i = 0; i < count; ++i)
+				{
+					ar.SetArrayIndex(i);
+					if (!ar.EnterObject()) break;
+					m_LodMeshes[i]->SerializeFields(ar);
+					ar.LeaveObject();
+				}
+			}
+			else if (ar.IsLoading())
 			{
 				std::size_t count = ar.GetArraySize();
 				for (std::size_t i = 0; i < count; ++i)

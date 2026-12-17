@@ -9,6 +9,7 @@
 #include <iostream>
 
 #include "Fury/GLLoader.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/ConsoleManager.h"
 #include "Fury/Log.h"
 #include "Fury/ProfilerGpu.h"
@@ -16,11 +17,6 @@
 
 namespace fury
 {
-	namespace
-	{
-		int s_IniDefault = -1;
-	}
-
 	RenderThread& RenderThread::Get()
 	{
 		static RenderThread s_Instance;
@@ -35,26 +31,20 @@ namespace fury
 	void RenderThread::SetCommandLineOverride(int value)
 	{
 		if (value == -1) return;
-		ConsoleManager::Instance().Set("r.renderThread", value == 0 ? "0" : "1", ConsoleSetBy::CommandLine);
-	}
-
-	void RenderThread::SetIniDefault(int value)
-	{
-		s_IniDefault = value;
+		ConfigLayers::Instance().Remember("r.renderThread", value == 0 ? "0" : "1", ConsoleSetBy::CommandLine);
 	}
 
 	bool RenderThread::ResolveEnabled(int luaOption)
 	{
-		auto entry = ConsoleManager::Instance().Find("r.renderThread");
-		if (entry->LastSetBy() == ConsoleSetBy::Constructor && s_IniDefault != -1)
-			ConsoleManager::Instance().Set("r.renderThread", s_IniDefault == 0 ? "0" : "1", ConsoleSetBy::Settings);
+		ConfigLayers &layers = ConfigLayers::Instance();
 		if (luaOption != -1)
-			ConsoleManager::Instance().Set("r.renderThread", luaOption == 0 ? "0" : "1", ConsoleSetBy::LuaStartup);
+			layers.Remember("r.renderThread", luaOption == 0 ? "0" : "1", ConsoleSetBy::LuaStartup);
 		if (const char *env = std::getenv("FURY_RENDER_THREAD"))
 		{
 			if (env[0] == '0' || env[0] == '1')
-				ConsoleManager::Instance().Set("r.renderThread", env[0] == '0' ? "0" : "1", ConsoleSetBy::Environment);
+				layers.Remember("r.renderThread", env[0] == '0' ? "0" : "1", ConsoleSetBy::Environment);
 		}
+		auto entry = ConsoleManager::Instance().Find("r.renderThread");
 		std::string value;
 		std::string error;
 		return entry->GetValue(value, error) && value == "1";

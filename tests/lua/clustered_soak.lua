@@ -18,8 +18,18 @@ if not Scene.LoadActive(scene_path) then fail("initial scene load") end
 local scene = Scene.GetActive()
 local rs = scene:GetRenderSettings()
 rs:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-rs:SetHDR(true)
-rs:SetClusteredLighting(false)
+
+local function cvar(name, value)
+    local status, text = Console.Execute(name .. " " .. value)
+    if status ~= "success" then fail(name .. ": " .. tostring(text)) end
+end
+
+local function clustered()
+    return Console.Get("r.clustered") == "1"
+end
+
+cvar("r.hdr", "1")
+cvar("r.clustered", "0")
 
 local pl = DeferredPipeline.Create("pipeline")
 Pipeline.SetActive(pl)
@@ -40,8 +50,7 @@ local resizes = 0
 local function on_update()
     frame = frame + 1
     if frame % 10 == 0 then
-        rs:SetClusteredLighting(not rs:IsClusteredLighting())
-        Pipeline.ApplyRenderSettings(pl, rs)
+        cvar("r.clustered", clustered() and "0" or "1")
         toggles = toggles + 1
     end
     if frame % 5 == 0 then
@@ -54,12 +63,13 @@ local function on_update()
         resizes = resizes + 1
     end
     if frame % 30 == 0 then
-        local requested = rs:IsClusteredLighting()
+        local requested = clustered()
         Scene.GetActive():Clear()
         if not Scene.LoadActive(scene_path) then fail("scene reload " .. frame) end
         scene = Scene.GetActive()
         rs = scene:GetRenderSettings()
-        rs:SetClusteredLighting(requested)
+        -- A scene load rebuilds the layers; the soak re-applies its choice.
+        cvar("r.clustered", requested and "1" or "0")
         cam_node = find_node(scene:GetRootNode(), "MainCamera")
         if not cam_node then fail("camera missing after reload") end
         pl:SetCurrentCamera(cam_node)

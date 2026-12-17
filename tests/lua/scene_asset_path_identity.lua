@@ -86,7 +86,7 @@ local DIR = "../tests/lua/_fixtures/terrain_mini/"
 
 local scene_json = [[{
   "name": "scene_asset_path_identity_b",
-  "version": 3,
+  "version": 4,
   "textures": [
     {"name": "t", "path": "]] .. DIR .. [[splat.png", "srgb": false},
     {"name": "t", "path": "]] .. DIR .. [[grass.png", "srgb": true},

@@ -130,6 +130,9 @@ examples/Resource/Scene/scene_saved.json
 # does File→Save or the CLI's `convert` writes both; .bin is canonical.
 examples/Projects/*/*.json
 examples/Projects/samples/*/*.json
+# ... except a scene's sibling config file, which the engine reads.
+!examples/Projects/*/*.config.json
+!examples/Projects/samples/*/*.config.json
 
 # Per-user settings file written by game demos (Options panel persistence)
 examples/Projects/*/game_settings.cfg

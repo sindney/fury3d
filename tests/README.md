@@ -62,6 +62,8 @@ the complete save path.
 
 ## Fixtures
 
+`pak_scene_load_pak` packages the current island scene into the run’s artifact directory and loads the resulting pak with an isolated working directory.
+
 Canonical scenes are checked in. Rebuild them only when authoring content
 changes, from `examples/`:
 
@@ -232,7 +234,7 @@ hooks `FURY_CLUSTER_LOD_DEBUG=lod` and `FURY_CLUSTER_LOD_DEBUG=id`.
 `FURY_CLUSTER_LOD_DEBUG_CYCLE=1` renders LOD, ID, then normal shading in one
 process. `--gpu-dump` adds on-demand selected, visible, command, triangle,
 batch, argument, and Metal execution-range diagnostics without normal-frame
-readback. See `docs/ClusterLOD.md` for backend contracts and open platform lanes.
+readback. See [Geometry cluster LOD](../docs/CLUSTER_LOD.md) for backend contracts and open platform lanes.
 
 Run the real feature scene from an isolated pak with no source assets or host
 DDC on both macOS backends:
@@ -252,12 +254,12 @@ directories are preserved unless `PACKAGED_TEST_REPLACE=1` is set.
 Build and run the native registry/protocol tests with:
 
 ```bash
-cmake --build build --target console_manager_tests console_settings_tests log_fanout_tests runtime_diagnostics_tests gpu_capture_client_tests
-ctest --test-dir build -R '^(console_manager|console_settings|log_fanout|runtime_diagnostics|gpu_capture_client)$' --output-on-failure
+cmake --build build --target console_manager_tests config_layers_tests log_fanout_tests runtime_diagnostics_tests gpu_capture_client_tests
+ctest --test-dir build -R '^(console_manager|config_layers|log_fanout|runtime_diagnostics|gpu_capture_client)$' --output-on-failure
 python3 -I tests/tools/test_gfxrecon_session.py
 ```
 
-The headless manifest includes `console_smoke`, `console_render_smoke`, `console_streaming_smoke`, and `console_diagnostics_smoke`. The settings cases cover offline isolation plus JSON/Lua/environment/CLI startup precedence. `console_diagnostics_smoke` verifies stat discovery/headless errors and byte-identical memory, streaming, and pak dumps. `game_ui_rhi_settings` covers legacy IslandGame RHI migration and preservation of unrelated cfg options. `tests/lua/console_live_render.lua` checks CSM, postprocess, and debug changes in both thread modes:
+The headless manifest includes `console_smoke`, `console_render_smoke`, `console_streaming_smoke`, and `console_diagnostics_smoke`. `config_layers_tests` covers the layer rebuild, the group mapping generator, and sibling config reads (loose first, pak second). `console_diagnostics_smoke` verifies stat discovery/headless errors and byte-identical memory, streaming, and pak dumps. `game_ui_rhi_settings` covers the IslandGame RHI choice persisting beside a staged scene and leaving the cfg untouched. `tests/lua/console_live_render.lua` checks CSM, postprocess, and debug changes in both thread modes:
 
 ```bash
 cd examples

@@ -137,13 +137,10 @@ if cam_node then
     end
 end
 
--- shadow settings live on the scene render settings (single tuning spot)
-local rs = scene:GetRenderSettings()
-if rs then
-    rs:SetShadowFar(20000.0)     -- 200m cascade range
-    rs:SetCsmSplitBlend(0.7)     -- log-heavy: fine near texels + full range
-    rs:SetCsmMapSize(2048)       -- 2k cascades for terrain self-shadowing
-end
+-- shadow settings live in the scene's config (single tuning spot)
+scene:SetConfig("r.csm.far", "20000")        -- 200m cascade range
+scene:SetConfig("r.csm.splitBlend", "0.7")   -- log-heavy: fine near texels + full range
+scene:SetConfig("r.csm.mapSize", "2048")     -- 2k cascades for terrain self-shadowing
 
 scene:ForEachNode(function() end) -- no-op; keeps parity with list scripts
 
@@ -153,5 +150,7 @@ local out = "Projects/outdoor/outdoor_terrain.bin"
 if not FileUtil.SaveCompressedFile(scene, FileUtil.GetAbsPath(out)) then
     fail("save failed: " .. out)
 end
+local saved, err = Scene.SaveConfig()
+if not saved then fail("config save failed: " .. tostring(err)) end
 print("setup_terrain_sky_scene: wrote " .. out)
 print("setup_terrain_sky_scene: DONE")

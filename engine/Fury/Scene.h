@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Fury/ConfigLayers.h"
 #include "Fury/Entity.h"
 #include "Fury/Vector4.h"
 
@@ -31,7 +32,17 @@ namespace fury
 		static Ptr Active;
 
 		// Scene file format version; absent in files = 1.
-		static constexpr int kFormatVersion = 3;
+		static constexpr int kFormatVersion = 4;
+
+		// Sibling config path of a scene document: <stem>.config.json.
+		static std::string ConfigPathFor(const std::string &scenePath);
+
+		// Variables of a scene's sibling config without loading the scene.
+		// A loose file wins over a packed copy.
+		static ConfigVariables ReadConfigFile(const std::string &scenePath);
+
+		// Rebuilds the config layers with the scene's config applied.
+		static void ApplyConfigLayers(const Ptr &scene);
 
 		// Resolves a relative asset path. "Engine/..." -> cwd/Resource/...
 		// (engine-shared); anything else -> scene's working_dir (project).
@@ -63,6 +74,15 @@ namespace fury
 		// Per-scene render settings (pipeline path, HDR, CSM,
 		// postprocess chain). Always non-null.
 		std::shared_ptr<RenderSettings> m_RenderSettings;
+
+		// Console variable values the scene was authored with; written
+		// verbatim to the sibling config file.
+		ConfigVariables m_Config;
+		uint64_t m_ConfigRevision = 0;
+
+		// Path of the scene document this scene was loaded from or saved
+		// to; empty for a scene without a file.
+		std::string m_FilePath;
 
 		// Optional per-scene physics settings ("physics" block). Only
 		// serialized when the block was present at load or set at runtime.
@@ -100,6 +120,33 @@ namespace fury
 		// Per-scene render settings; the editor writes through this.
 		// Mark the scene dirty after edits.
 		std::shared_ptr<RenderSettings> GetRenderSettings() const;
+
+		const std::string &GetFilePath() const { return m_FilePath; }
+
+		void SetFilePath(const std::string &path) { m_FilePath = path; }
+
+		const ConfigVariables &GetConfig() const { return m_Config; }
+		uint64_t GetConfigRevision() const { return m_ConfigRevision; }
+
+		void SetConfigMap(ConfigVariables config) { m_Config = std::move(config); }
+
+		bool GetConfig(const std::string &name, std::string &value) const;
+
+		std::vector<std::string> GetConfigNames() const;
+
+		// Validates and stores a config entry, then applies it to the
+		// running session when the variable is runtime-capable. A
+		// startup-read-only entry is stored and applies at the next launch.
+		bool SetConfig(const std::string &name, const std::string &value, std::string &error);
+
+		// Replaces the config with the sibling config of `scenePath`.
+		bool LoadConfig(const std::string &scenePath);
+
+		// Writes the config to the sibling file of the scene's path.
+		bool SaveConfig(std::string &error) const;
+
+		// Takes another scene's config and rebuilds the layers with it.
+		void AdoptConfig(const Scene &other);
 
 		// Per-scene physics gravity (cm/s^2, default (0,-981,0)). Setting it
 		// marks the physics block for serialization and applies it to the

@@ -37,11 +37,10 @@ namespace fury
 		// tools onto OpenGL (they must ignore every other source).
 		FURY_API void SetCommandLineBackend(const std::string &name);
 
-		FURY_API void SetIniBackend(const std::string &name);
-
-		// CLI > FURY_RHI env > luaOption (Engine.run { rhi = ... }) > console
-		// settings > editor ini > platform default (opengl). The first set source
-		// wins; an unknown or unsupported value logs a warning and resolves to opengl.
+		// r.rhi through the config layers: command line > FURY_RHI env >
+		// scene config > luaOption (Engine.run { rhi = ... }) > default
+		// files > platform default (opengl). An unknown or unsupported
+		// value logs a warning and resolves to opengl.
 		FURY_API RHIBackend ResolveBackend(const std::string &luaOption);
 
 		// Basic sanity check after device creation: one texture upload, one

@@ -33,8 +33,8 @@ end)
 
 local rs = scene:GetRenderSettings()
 if not rs then fail(kind .. " render settings missing") end
-if not rs:IsHDR() then fail(kind .. " HDR setting was not retained") end
-if not rs:IsCascadedShadowMap() then fail(kind .. " CSM setting was not retained") end
+if scene:GetConfig("r.hdr") ~= "1" then fail(kind .. " HDR setting was not retained") end
+if scene:GetConfig("r.csm") ~= "1" then fail(kind .. " CSM setting was not retained") end
 
 if kind == "feature" then
     for _, name in ipairs({

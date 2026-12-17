@@ -446,6 +446,7 @@ bool FileUtil::LoadFile(const Serializable::Ptr& source, const std::string& file
 		if (!LoadDocument(source, dom))
 			return false;
 
+		if (auto scene = std::dynamic_pointer_cast<Scene>(source)) scene->LoadConfig(filePath);
 		FURYD << filePath << " successfully deserialized!";
 		return true;
 	} else {
@@ -472,6 +473,7 @@ bool FileUtil::SaveFile(const Serializable::Ptr& source, const std::string& file
 		output.write(sb.GetString(), sb.GetSize());
 		output.close();
 
+		if (auto scene = std::dynamic_pointer_cast<Scene>(source)) scene->SetFilePath(filePath);
 		FURYD << filePath << " successfully serialized!";
 		return true;
 	} else {
@@ -500,6 +502,7 @@ bool FileUtil::LoadCompressedFile(const std::shared_ptr<Serializable>& source, c
 		if (!LoadDocument(source, dom))
 			return false;
 
+		if (auto scene = std::dynamic_pointer_cast<Scene>(source)) scene->LoadConfig(filePath);
 		FURYD << filePath << " successfully deserialized!";
 		return true;
 	} else {
@@ -549,6 +552,7 @@ bool FileUtil::SaveCompressedFile(const std::shared_ptr<Serializable>& source, c
 
 		delete[] buffer;
 
+		if (auto scene = std::dynamic_pointer_cast<Scene>(source)) scene->SetFilePath(filePath);
 		FURYD << filePath << " successfully serialized!";
 		return true;
 	} else {

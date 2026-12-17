@@ -3,9 +3,7 @@
 ## Purpose
 
 Editor-only infinite reference grid rendered on the world XZ plane as a screen-space pass over the final scene color. Provides spatial grounding for scene authoring without imposing a fixed-size ground quad.
-
 ## Requirements
-
 ### Requirement: The editor viewport SHALL render a toggleable infinite reference grid
 
 The editor SHALL render a reference grid on the world XZ plane (Y = 0) in the Viewport window, implemented as a screen-space pass over the final scene color: world position reconstructed from the scene's depth, grid lines emitted with derivative-based (`fwidth`) anti-aliasing, alpha-blended over the scene. The pass SHALL NOT write depth and SHALL NOT disturb subsequent passes (gizmo, selection outlines, joint overlays, editor UI). The grid SHALL extend to the horizon (distance-faded) rather than being a fixed-size quad, and SHALL remain visible regardless of scene content or camera position.
@@ -24,14 +22,14 @@ The editor SHALL render a reference grid on the world XZ plane (Y = 0) in the Vi
 
 ### Requirement: Grid visibility SHALL be user-toggleable and persisted
 
-A `Grid` checkbox SHALL live in the Viewport toolbar's left group and a `Show Grid` checkbox in Settings → Editor; both SHALL bind the same editor-owned state (equivalent controls). The state SHALL **default to ON** and SHALL persist across runs via the FuryEditor imgui.ini settings handler (`ShowGrid=0|1` under `[FuryEditor][Editor]`, same mechanism as the `Gizmo` line). The persisted state SHALL be applied to `PipelineSwitch::EDITOR_GRID` every frame the Viewport is visible, so pipeline recreation (scene reload) cannot silently reset the user's choice. Toggles SHALL take effect on the next rendered frame without a scene reload or editor restart.
+The Viewport debug menu SHALL expose the **Show Grid** toggle. The grid SHALL default to on. The toggle SHALL persist the `r.debug.grid` editor-layer value under `[FuryEditor][Editor]` in `imgui.ini` and set `PipelineSwitch::EDITOR_GRID` on the active pipeline. Changes SHALL take effect on the next rendered frame and survive scene loads and editor restarts.
 
 #### Scenario: Toggle persists across runs
 
-- **WHEN** the user turns the grid off in the toolbar and restarts the editor
-- **THEN** the next launch starts with the grid hidden and the checkbox unchecked
+- **WHEN** the user turns the grid off in the Viewport debug menu and restarts the editor
+- **THEN** the grid starts hidden and **Show Grid** is unchecked
 
 #### Scenario: Default is visible
 
-- **WHEN** the editor starts with no prior persisted setting
-- **THEN** the grid renders and both checkboxes are checked
+- **WHEN** the editor starts without a grid preference
+- **THEN** the grid renders and **Show Grid** is checked

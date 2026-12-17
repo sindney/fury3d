@@ -88,9 +88,9 @@ Scene.SetActive(scene)
 local root = scene:GetRootNode()
 local render_settings = scene:GetRenderSettings()
 render_settings:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-render_settings:SetHDR(true)
-render_settings:SetClusteredLighting(true)
 render_settings:AddEffect("ACES", true)
+scene:SetConfig("r.hdr", "1")
+scene:SetConfig("r.clustered", "1")
 
 local cube = MeshUtil.CreateCube()
 local canonical = SubMesh.Create()
@@ -128,6 +128,11 @@ end
 
 if not FileUtil.SaveFile(scene, out) then
     io.stderr:write("build_scene FAIL: SaveFile failed\n")
+    os.exit(1)
+end
+local config_saved, config_error = Scene.SaveConfig()
+if not config_saved then
+    io.stderr:write("build_scene FAIL: config save failed: " .. tostring(config_error) .. "\n")
     os.exit(1)
 end
 print("build_scene: saved " .. out)
@@ -386,7 +391,7 @@ for _ in range(count):
 boot = idx[pos:pos + blen].decode("utf-8"); pos += blen
 assert pos == idx_size, "trailing bytes in index"
 manifest = json.load(open(manifest_path))
-expect = {"scene.json", "sky_cloud.png", "sky_moon.png", "terrain_rock.png"}
+expect = {"scene.json", "scene.config.json", "sky_cloud.png", "sky_moon.png", "terrain_rock.png"}
 expect.update(e["key"] for e in manifest["shaders"])
 expect.update(e["key"] for e in manifest["passthrough"])
 expect.update(e["key"] for e in manifest["cluster_meshes"])
@@ -493,7 +498,8 @@ def extract(data, e):
     return out
 
 manifest = json.load(open(manifest_path))
-sources = {"scene.json": open(os.path.join(proj, "scene.json"), "rb").read()}
+sources = {"scene.json": open(os.path.join(proj, "scene.json"), "rb").read(),
+           "scene.config.json": open(os.path.join(proj, "scene.config.json"), "rb").read()}
 for e in manifest["textures"]:
     sources[e["key"]] = open(os.path.join(ddc, *e["ddc"].split("/")), "rb").read()
 for e in manifest["cluster_meshes"]:
@@ -572,7 +578,7 @@ grep -q "repack OK" "$LOGS/i_roundtrip.log" || die "stage i: repack verification
 # asset byte must come from the pak itself
 mkdir -p "$TMP/iso"
 cp "$TMP/roundtrip.pak" "$TMP/iso/roundtrip.pak"
-if ! (cd "$TMP/iso" && "$FURY" exec roundtrip.pak "$LUA_TEST" 3 4 sky_moon.png check_postprocess \
+if ! (cd "$TMP/iso" && "$FURY" exec roundtrip.pak "$LUA_TEST" 3 4 sky_moon.png check_postprocess check_config \
         > "$LOGS/i_remount.log" 2>&1); then
     cat "$LOGS/i_remount.log" >&2; die "stage i: exec on repacked pak failed"
 fi

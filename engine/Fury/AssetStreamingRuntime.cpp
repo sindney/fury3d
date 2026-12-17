@@ -21,6 +21,7 @@ namespace
 {
 	fury::AssetStreamingConfig s_Config;
 	bool s_Enabled = false;
+	bool s_Started = false;
 	std::unique_ptr<fury::AssetStreamingManager> s_Manager;
 	std::unique_ptr<fury::StreamedRHIUploadService> s_Uploads;
 	std::map<std::string, std::weak_ptr<fury::Texture>> s_Textures;
@@ -156,6 +157,7 @@ namespace fury
 		for (const auto& mesh : meshes) MaterializeMesh(mesh, true);
 
 		Shutdown();
+		s_Started = true;
 		AssetLoader::Limits limits;
 		limits.maxRequests = config.queue_requests;
 		limits.maxPendingBytes = config.queue_mib * 1024ull * 1024;
@@ -187,6 +189,13 @@ namespace fury
 	bool AssetStreamingRuntime::ApplyConfiguration(const AssetStreamingConfig& config, std::string& error)
 	{
 		if (!config.Validate(error)) return false;
+		// Until Configure starts the runtime (engine startup, headless
+		// runs) the configuration is only recorded.
+		if (!s_Started)
+		{
+			s_Config = config;
+			return true;
+		}
 		if (!s_Manager || config.enabled != Enabled())
 		{
 			Configure(config);
@@ -209,6 +218,7 @@ namespace fury
 			s_Manager->Shutdown();
 		s_Manager.reset();
 		s_Enabled = false;
+		s_Started = false;
 		s_ActiveFrame = nullptr;
 	}
 

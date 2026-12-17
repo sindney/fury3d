@@ -26,7 +26,7 @@ local function on_init()
         lod_count = 2, reduction_ratio = 0.5, target_error = 0.1, method = 0,
     })
     if not simplified.lod_meshes or #simplified.lod_meshes ~= 2 then fail("LOD generation") end
-    source:SetLodMeshes(simplified.lod_meshes, simplified.thresholds)
+    source:SetLodMeshes(simplified.lod_meshes, { 0.5, 0.01 })
     local submesh = SubMesh.Create()
     submesh:SetIndices(source:GetIndices())
     source:AddSubMesh(submesh)

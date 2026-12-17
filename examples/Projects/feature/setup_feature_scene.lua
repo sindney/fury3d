@@ -311,14 +311,14 @@ aim_at(cam_node, { 0.0, 1.5, 0.0 })
 -- ---- 7. render settings -----------------------------------------------------
 local rs = scene:GetRenderSettings()
 rs:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-rs:SetHDR(true)
-rs:SetCascadedShadowMap(true)
-rs:SetCsmMapSize(2048)
-rs:SetShadowFar(6000.0)
-rs:SetCsmSplitBlend(0.7)
 rs:ClearChain()
 rs:AddEffect("ACES", true)
 rs:AddEffect("FXAA", true)
+scene:SetConfig("r.hdr", "1")
+scene:SetConfig("r.csm", "1")
+scene:SetConfig("r.csm.mapSize", "2048")
+scene:SetConfig("r.csm.far", "6000")
+scene:SetConfig("r.csm.splitBlend", "0.7")
 
 -- ---- 8. save ----------------------------------------------------------------
 root:Recompose(true)
@@ -327,5 +327,7 @@ local out = FEATURE_DIR .. "/feature.bin"
 if not FileUtil.SaveCompressedFile(scene, FileUtil.GetAbsPath(out)) then
     fail("save failed: " .. out)
 end
+local saved, err = Scene.SaveConfig()
+if not saved then fail("config save failed: " .. tostring(err)) end
 print("setup_feature_scene: wrote " .. out)
 print("setup_feature_scene: DONE")

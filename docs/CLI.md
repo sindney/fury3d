@@ -185,53 +185,17 @@ before the engine exits). True offscreen rendering is out of scope for v1.
 
 ## Console and GPU capture
 
-Grave-accent (`~`/backtick) opens the native developer console overlay in `fury` and focuses the existing Console window input in `furye`. Both inputs provide session history and ranked fuzzy command suggestions. Up/Down navigates visible suggestions, or history when no suggestions are shown; Enter or Tab accepts the highlighted suggestion, and suggestions can also be clicked. Enter submits a completed command line. Escape closes the game overlay. The editor Console tries native dispatch first and falls back to Lua for unknown input; the game overlay is native-only. Both output areas also mirror ordinary engine logs through bounded 4096-entry rings and report dropped lines. See `docs/CONSOLE_API.md` for generated command metadata and `docs/GFXRECON.md` for `gpucapture` workflows.
+Press backtick to open the developer console in `fury` or focus the Console window in `furye`. For commands, value precedence, and scripting examples, see [Console and configuration](CONSOLE.md).
 
-```text
-console.list [filter] [group]
-r.csm 0
-r.csm.split 3
-r.effect FXAA 0
-r.streaming.pause 1
-r.gi 0
-```
+`fury --console-doc <path> [config-directory]` regenerates the [console API reference](CONSOLE_API.md) and the `BaseEngine.json` and `BaseEditor.json` config layers without opening a window. The config directory defaults to `Resource/Config`. `FURY_DOCGEN` runs the generator as part of the build.
 
-`fury --console-doc <path>` regenerates the Markdown registry reference without creating a window. Repeated generation on one build is byte-identical. The existing `FURY_DOCGEN` post-build flow also updates `docs/CONSOLE_API.md`.
+### Config layers and the scene config
 
-### Persistent CVar settings
-
-Windowed launches load `Saved/Config/Console.json` beneath the launch working directory before Lua, RHI, and render-thread startup. This is a direct loose file, not a pak asset. Set `FURY_CONSOLE_CONFIG` to use another path, or to `off` to disable loading and saving. Offline/headless subcommands that do not initialize the engine do not load or save this file.
-
-```json
-{
-  "version": 1,
-  "variables": {
-    "r.csm.split": "3",
-    "r.renderthread": "1",
-    "r.rhi": "metal"
-  }
-}
-```
-
-Names are case-insensitive registry names; values are strings parsed by the normal CVar validators. Source priority is `constructor < settings < lua startup < environment < command line < code < console`. Scene-backed values apply once after Lua `on_init` and before the first frame. Unknown entries survive later saves, and malformed files are reported without aborting startup or being overwritten.
-
-Successful interactive edits to ordinary runtime CVars autosave at frame end and shutdown. Programmatic `code` writes and per-launch CLI overrides do not autosave. Saves are atomic. `console.save` flushes immediately, `console.reload` reloads ordinary runtime values, and `console.reset <name>` restores a default and removes its override.
-
-`r.rhi` and `r.renderThread` are startup-read-only: JSON, Lua startup options, environment, and CLI can set them during startup, while runtime code/console writes are rejected. `console.setstartup <name> <value>` and Lua `Console.SetStartup(name, value)` change only the next-run JSON value. The active RHI or thread mode never changes at runtime.
+The launcher applies environment variables and command-line flags over the authored settings. See [Config layers](CONSOLE.md#config-layers) for precedence, file locations, and how to save scene overrides.
 
 ### Live stats and snapshot dumps
 
-`stat rendering`, `stat streaming`, `stat pak`, `stat engine`, and `stat memory` toggle fixed, translucent metric panels at the game viewport's top-left. In the editor they anchor to the Viewport content top-left. Multiple panels stack in activation order and repack when one closes. Repeating a command toggles its panel. Stats are session-only, require GUI support, and contain metrics rather than asset lists. Byte values use KiB/MiB and durations use ms/s.
-
-- **Rendering:** FPS, game/render CPU time, draw calls, primitives, executed passes, meshes, lights, and thread mode. GPU time is `N/A` without a backend-neutral timer; indirect primitive totals are marked partial when GPU-generated counts are unavailable.
-- **Streaming:** pool configuration/usage/peak/base/in-flight bytes, queues, over-budget state, and transition/failure counters. Shared pools are counted once.
-- **Pak:** mounted pak, entry, boot-entry, and uncompressed-byte totals.
-- **Engine:** active-scene node, component, and supported resource-type counts.
-- **Memory:** explicitly scoped tracked texture, streaming, loader, and active-scene resource metrics, not process RSS or complete allocator totals.
-
-`dump memory`, `dump streaming`, and `dump pak` write deterministic one-shot snapshots through the normal logging system, including headless logs. `dump memory` lists deduplicated active-scene assets by type; `dump streaming` adds per-asset desired/resident detail, pending/failure state, and bytes; `dump pak` lists one brief row per mounted pak. Use these instead of the former Profiler Streaming tab for detailed listings.
-
-The editor Profiler has Perf and GBuffer tabs. Perf keeps the FPS plot and copyable Metric/Value rows. GBuffer combines render-target and per-light shadow previews with a persistent light selector; CSM remains controlled from Settings and `r.csm`. Streaming controls remain available through `r.streaming.*`, summary metrics through `stat streaming`, and detailed residency snapshots through `dump streaming`.
+Use `stat rendering` for an on-screen performance panel, `dump streaming` for a log snapshot of residency, or `dump cluster` to inspect cluster rendering. See [the diagnostics command guide](CONSOLE.md#live-stats-and-snapshot-dumps).
 
 API capture is opt-in at launch through `tools/gfxrecon_session.py`; ordinary launches install no capture layer and show no Capture button. gfxrecon-gui v0.1.3 supports OpenGL on macOS arm64 and Windows x64, and Vulkan on Windows x64. OpenGL history is limited to 4 GiB. See `docs/GFXRECON.md` for startup examples, repeated captures, replay, GUI opening, tool overrides, and acceptance tests.
 
@@ -253,9 +217,9 @@ at engine startup, first source winning:
 
 1. `--rhi=` CLI arg
 2. `FURY_RHI` environment variable
-3. Lua `Engine.run` option (`Engine.run(cb, { rhi = "vulkan" })`)
-4. shared JSON CVar setting (`r.rhi`)
-5. editor ini setting (`imgui.ini` `[FuryEditor][Editor] RHI=<name>`)
+3. the boot scene's config (`r.rhi`)
+4. Lua `Engine.run` option (`Engine.run(cb, { rhi = "vulkan" })`)
+5. `Config/DefaultEngine.json`, then `Resource/Config/BaseEngine.json`
 6. platform default: `opengl`
 
 Platform support matrix: Windows `opengl, vulkan`; macOS
@@ -848,8 +812,8 @@ manifest into the output pak:
   and other external file assets;
 - the scene file itself, stored byte-for-byte as the pak's **boot
   entry**, keyed by its canonical path;
-- `Player.lua` when a loose one exists in the working directory, so
-  `fury <game.pak>` runs it from the pak.
+- the scene's sibling config, when present;
+- `Player.lua`, `BootConfig.lua`, and `Resource/Config/BaseEngine.json` when present in the working directory, so `fury <game.pak>` can boot directly from the pak.
 
 **Compression.** `lz4` stores each entry as LZ4 in 64 KB blocks; an entry
 whose compressed blocks total >= its source size is stored raw instead

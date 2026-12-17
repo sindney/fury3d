@@ -3,8 +3,11 @@
 --   ./fury IslandGame.lua
 --
 -- Flow: main menu over a drifting island camera -> Start -> FPS player on
--- the beach -> ESC pause menu -> options (shared) / exit paths. Settings
--- persist to Projects/ocean/game_settings.cfg (flat key=value).
+-- the beach -> ESC pause menu -> options (shared) / exit paths. Window and
+-- input options persist to Projects/ocean/game_settings.cfg (flat key=value);
+-- engine-wide rows persist to the scene's sibling config file.
+
+local BootConfig = dofile("BootConfig.lua")
 
 local octree = nil
 local scene = nil
@@ -39,6 +42,9 @@ local DOC_PAUSE = "ui/pause_menu.rml"
 local DOC_OPTIONS = "ui/options.rml"
 local DOC_HUD = "ui/hud.rml"
 
+-- Tests stage an isolated copy and point the game at it.
+local BOOT_SCENE = _G.ISLAND_SCENE or os.getenv("FURY_ISLAND_SCENE") or "Projects/ocean/ocean_island.bin"
+
 -- ---------------------------------------------------------------- settings
 
 local S = {
@@ -50,8 +56,12 @@ local S = {
 	sens = 1.0,
 	hdr = true,
 	hide_cursor = true,
-	rhi = "",   -- "" = platform default; applies at next launch
+	rhi = "",   -- scene config (r.rhi); "" = platform default; applies at next launch
 }
+
+-- Engine-wide rows live in the scene's sibling config file; the cfg keeps
+-- only window, input and postprocess options.
+local ENGINE_KEYS = { shadow_quality = true, hdr = true, rhi = true }
 
 local CFG_PATH = os.getenv("FURY_GAME_SETTINGS") or "Projects/ocean/game_settings.cfg"
 
@@ -59,7 +69,7 @@ local function settings_save()
 	local f = io.open(CFG_PATH, "w")
 	if not f then return end
 	for k, v in pairs(S) do
-		if k:sub(1, 1) ~= "_" and k ~= "rhi" then   -- "_"-prefixed keys are session state
+		if k:sub(1, 1) ~= "_" and not ENGINE_KEYS[k] then   -- "_"-prefixed keys are session state
 			f:write(tostring(k) .. "=" .. tostring(v) .. "\n")
 		end
 	end
@@ -71,7 +81,7 @@ local function settings_load()
 	if not f then return end
 	for line in f:lines() do
 		local k, v = line:match("^([%w_]+)=(.+)$")
-		if k and v and S[k] ~= nil then
+		if k and v and S[k] ~= nil and not ENGINE_KEYS[k] then
 			if type(S[k]) == "number" then S[k] = tonumber(v) or S[k]
 			elseif type(S[k]) == "boolean" then S[k] = (v == "true")
 			else S[k] = v end
@@ -79,12 +89,27 @@ local function settings_load()
 		end
 	end
 	f:close()
-	local startup_rhi = Console.GetStartup("r.rhi")
-	if startup_rhi ~= "" then
-		S.rhi = startup_rhi
-	elseif S.rhi ~= "" then
-		Console.SetStartup("r.rhi", S.rhi)
-	end
+end
+
+-- Engine-wide rows read the scene's config, falling back to the live value.
+local function config_value(name)
+	local value = scene and scene:GetConfig(name)
+	if value == nil then value = Console.Get(name) end
+	return value
+end
+
+local function settings_sync_engine()
+	S.rhi = config_value("r.rhi") or ""
+	S.hdr = config_value("r.hdr") == "1"
+	local sizes = { [1024] = 1, [2048] = 2, [4096] = 3 }
+	local size = tonumber(config_value("r.csm.mapSize")) or 2048
+	S.shadow_quality = (config_value("r.csm") == "1") and (sizes[size] or 2) or 0
+end
+
+-- Writes the engine-wide rows to the scene's sibling config file.
+local function config_save()
+	local ok, err = Scene.SaveConfig()
+	if not ok then print("IslandGame: config save failed: " .. tostring(err)) end
 end
 
 local function rs_apply()
@@ -130,14 +155,13 @@ local function settings_apply(key)
 			rs_apply()
 		end
 	elseif key == "shadow_quality" then
-		if rs then
-			local q = S.shadow_quality
-			rs:SetCascadedShadowMap(q > 0)
-			if q > 0 then rs:SetCsmMapSize(({ 0, 1024, 2048, 4096 })[q]) end
-			rs_apply()
-		end
+		local q = S.shadow_quality
+		scene:SetConfig("r.csm", q > 0 and "1" or "0")
+		if q > 0 then scene:SetConfig("r.csm.mapSize", tostring(({ 1024, 2048, 4096 })[q])) end
+		rs_apply()
 	elseif key == "hdr" then
-		if rs then rs:SetHDR(S.hdr); rs_apply() end
+		scene:SetConfig("r.hdr", S.hdr and "1" or "0")
+		rs_apply()
 	elseif key == "sens" then
 		if controller then controller:SetMouseSensitivity(S.sens) end
 	elseif key == "hide_cursor" then
@@ -149,8 +173,6 @@ local function settings_apply_all()
 	settings_apply("fps_cap")
 	settings_apply("vsync")
 	settings_apply("postfx")
-	settings_apply("shadow_quality")
-	settings_apply("hdr")
 	settings_apply("sens")
 end
 
@@ -293,6 +315,7 @@ end
 
 function Menu_CloseOptions()
 	settings_save()
+	config_save()
 	options_open = false
 	if options_from == "pause" then
 		show_only(false, true, false, false)
@@ -326,10 +349,11 @@ function Opt_ShadowQuality(n)
 	options_sync()
 end
 
--- Backend switching is startup-read-only; the shared CVar store applies it next launch.
+-- Backend switching is startup-read-only: the choice is stored in the
+-- scene's config and applied by BootConfig before the next launch.
 function Opt_Rhi(name)
 	S.rhi = name
-	Console.SetStartup("r.rhi", name)
+	if scene then scene:SetConfig("r.rhi", name) end
 	options_sync()
 end
 
@@ -371,7 +395,7 @@ local function on_init()
 	octree = OcTree.Create()
 
 	Scene.SetActive(Scene.Create("island_game", "Projects/ocean/", octree))
-	if not Scene.LoadActive("Projects/ocean/ocean_island.bin") then
+	if not Scene.LoadActive(BOOT_SCENE) then
 		io.stderr:write("IslandGame: failed to load ocean_island.bin\n")
 		Window.Close()
 		return
@@ -494,6 +518,7 @@ local function on_init()
 	rmlui.contexts["main"]:Update()
 
 	settings_load()
+	settings_sync_engine()
 	-- Resolution is special: a persisted value is applied to the window,
 	-- otherwise the panel must show the window's real size, not the S default.
 	if S._res_persisted then
@@ -1026,7 +1051,8 @@ if _G.ISLANDGAME_NO_RUN then
 		is_swimming = function() return swimming end,
 	}
 else
-	-- Load gameplay options before Engine.run; r.rhi resolves from the shared CVar store.
+	-- The boot scene's config decides startup settings before Engine.run.
+	BootConfig.apply(BOOT_SCENE)
 	settings_load()
 	Engine.run({ on_init = on_init, on_update = on_update })
 end

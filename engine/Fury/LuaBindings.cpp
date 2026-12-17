@@ -16,8 +16,7 @@
 #include "Fury/Color.h"
 #include "Fury/Component.h"
 #include "Fury/Console.h"
-#include "Fury/ConsoleFeatures.h"
-#include "Fury/ConsoleSettings.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/Editor/Editor.h"
 #if defined(FURY_UI_TEST_HOST)
 #include "Fury/Editor/UiTestHost.h"
@@ -400,6 +399,28 @@ namespace fury
 					return false;
 				},
 				"GetRenderSettings", &Scene::GetRenderSettings,
+				// Scene config: the console variable values saved beside
+				// the scene document.
+				"GetConfig", [](Scene &s, const std::string &name, sol::this_state ts) -> sol::object {
+					std::string value;
+					if (!s.GetConfig(name, value)) return sol::nil;
+					return sol::make_object(sol::state_view(ts), value);
+				},
+				"SetConfig", [](Scene &s, const std::string &name, const std::string &value) {
+					std::string error;
+					const bool ok = s.SetConfig(name, value, error);
+					return std::make_tuple(ok, error);
+				},
+				"GetConfigNames", [](Scene &s, sol::this_state ts) {
+					sol::state_view sv(ts);
+					sol::table out = sv.create_table();
+					int index = 1;
+					for (const std::string &name : s.GetConfigNames()) out[index++] = name;
+					return out;
+				},
+				"AdoptConfig", [](Scene &s, const Scene::Ptr &other) {
+					if (other) s.AdoptConfig(*other);
+				},
 				"GetWorkingDir", &Scene::GetWorkingDir,
 				"SetWorkingDir", &Scene::SetWorkingDir,
 				// Per-scene physics block: writing gravity marks the block
@@ -439,7 +460,10 @@ namespace fury
 				});
 			// Scene::Active static property -- same convention as Pipeline.Active.
 			lua["Scene"]["GetActive"] = []() -> Scene::Ptr { return Scene::Active; };
-			lua["Scene"]["SetActive"] = [](Scene::Ptr p) { Scene::Active = p; };
+			lua["Scene"]["SetActive"] = [](Scene::Ptr p) {
+				Scene::Active = p;
+				Scene::ApplyConfigLayers(p);
+			};
 			// Convenience alias: matches the existing
 			// `Scene.SetActive(scene)` style and the FileUtil SaveByExtension
 			// Lua entry point that callers use right after mutation.
@@ -450,7 +474,23 @@ namespace fury
 			// of `path` (.json / .bin). Returns false on failure.
 			lua["Scene"]["LoadActive"] = [](const std::string &path) -> bool {
 				if (!Scene::Active) return false;
-				return FileUtil::LoadByExtension(Scene::Active, path);
+				if (!FileUtil::LoadByExtension(Scene::Active, path)) return false;
+				Scene::ApplyConfigLayers(Scene::Active);
+				return true;
+			};
+			// The variables of a scene's sibling config, without loading
+			// the scene; empty when the scene has no config file.
+			lua["Scene"]["ReadConfig"] = [lua_state = lua.lua_state()](const std::string &path) {
+				sol::state_view sv(lua_state);
+				sol::table out = sv.create_table();
+				for (const auto &pair : Scene::ReadConfigFile(path)) out[pair.first] = pair.second;
+				return out;
+			};
+			lua["Scene"]["SaveConfig"] = []() {
+				if (!Scene::Active) return std::make_tuple(false, std::string("no active scene"));
+				std::string error;
+				const bool ok = Scene::Active->SaveConfig(error);
+				return std::make_tuple(ok, error);
 			};
 
 			// Saved-document comparison for the round-trip harness: a
@@ -1680,34 +1720,13 @@ namespace fury
 			// ordered postprocess chain. The editor's Engine settings
 			// panel + the postprocess chain editor drive these; the
 			// scene's `renderSettings` block serializes them.
+			// Scene data only: pipeline path, wind and the postprocess
+			// chain. Engine-wide settings are console variables in the
+			// scene's config (Scene.SetConfig).
 			lua.new_usertype<RenderSettings>("RenderSettings",
 				sol::no_constructor,
 				"GetPipelinePath", &RenderSettings::GetPipelinePath,
 				"SetPipelinePath", &RenderSettings::SetPipelinePath,
-				"IsHDR", &RenderSettings::IsHDR,
-				"SetHDR", &RenderSettings::SetHDR,
-				"IsClusteredLighting", &RenderSettings::IsClusteredLighting,
-				"SetClusteredLighting", &RenderSettings::SetClusteredLighting,
-				"IsClusterLodEnabled", &RenderSettings::IsClusterLodEnabled,
-				"SetClusterLodEnabled", &RenderSettings::SetClusterLodEnabled,
-				"GetClusterLodScreenError", &RenderSettings::GetClusterLodScreenError,
-				"SetClusterLodScreenError", &RenderSettings::SetClusterLodScreenError,
-				"IsVisibilityBufferEnabled", &RenderSettings::IsVisibilityBufferEnabled,
-				"SetVisibilityBufferEnabled", &RenderSettings::SetVisibilityBufferEnabled,
-				"GetVisibilitySoftwareThreshold", &RenderSettings::GetVisibilitySoftwareThreshold,
-				"SetVisibilitySoftwareThreshold", &RenderSettings::SetVisibilitySoftwareThreshold,
-				"IsCascadedShadowMap", &RenderSettings::IsCascadedShadowMap,
-				"SetCascadedShadowMap", &RenderSettings::SetCascadedShadowMap,
-				"GetCsmSplitCount", &RenderSettings::GetCsmSplitCount,
-				"SetCsmSplitCount", &RenderSettings::SetCsmSplitCount,
-				"IsVegetationPreZ", &RenderSettings::IsVegetationPreZ,
-				"SetVegetationPreZ", &RenderSettings::SetVegetationPreZ,
-				"GetCsmMapSize", &RenderSettings::GetCsmMapSize,
-				"SetCsmMapSize", &RenderSettings::SetCsmMapSize,
-				"GetShadowFar", &RenderSettings::GetShadowFar,
-				"SetShadowFar", &RenderSettings::SetShadowFar,
-				"GetCsmSplitBlend", &RenderSettings::GetCsmSplitBlend,
-				"SetCsmSplitBlend", &RenderSettings::SetCsmSplitBlend,
 				"GetChain", [lua_state = lua.lua_state()](RenderSettings &self) {
 					sol::state_view sv(lua_state);
 					const auto &c = self.GetChain();
@@ -1774,6 +1793,11 @@ namespace fury
 				[](const std::string &source) { return FileUtil::GetAbsPath(source, false); },
 				static_cast<std::string(*)(const std::string&, bool)>(&FileUtil::GetAbsPath));
 			fu_tbl["FileExist"] = &FileUtil::FileExist;
+			fu_tbl["LoadString"] = [](const std::string& path) -> sol::optional<std::string> {
+				std::string text;
+				if (!FileUtil::LoadString(path, text)) return sol::nullopt;
+				return text;
+			};
 			// Bind separate, distinctly-named functions for each Serializable subtype.
 			// sol2's overload resolution from Lua usertype to a C++ shared_ptr<Base>
 			// is fragile in v3.5; concrete signatures sidestep that.
@@ -2813,14 +2837,27 @@ namespace fury
 					(result.status == ConsoleStatus::Error ? "error" : "unhandled");
 				return std::make_tuple(std::string(status), result.text);
 			};
+			// Applies a boot scene's config entry before Engine.run: a
+			// live write with the scene source, rejected once the startup
+			// window is closed.
 			console_tbl["SetStartup"] = [](const std::string& name, const std::string& value) {
-				ConsoleResult result = ConsoleSettings::Instance().SetStartup(name, value);
+				auto& console = ConsoleManager::Instance();
+				const ConsoleResult result = console.StartupWindowOpen()
+					? console.Set(name, value, ConsoleSetBy::Scene)
+					: ConsoleResult::Error("The startup window is closed");
 				const char* status = result.status == ConsoleStatus::Success ? "success" :
 					(result.status == ConsoleStatus::Error ? "error" : "unhandled");
 				return std::make_tuple(std::string(status), result.text);
 			};
-			console_tbl["GetStartup"] = [](const std::string& name) {
-				return ConsoleSettings::Instance().OverrideValue(name);
+			// Current value of a console variable, or nil when the name is
+			// not a registered variable.
+			console_tbl["Get"] = [](sol::this_state state, const std::string& name) -> sol::object {
+				auto entry = ConsoleManager::Instance().Find(name);
+				std::string value;
+				std::string error;
+				if (!entry || entry->Descriptor().kind != ConsoleKind::Variable || !entry->GetValue(value, error))
+					return sol::nil;
+				return sol::make_object(sol::state_view(state), value);
 			};
 			console_tbl["GetOutput"] = [](sol::this_state state) {
 				sol::state_view lua(state);
@@ -2841,12 +2878,14 @@ namespace fury
 			backend_tbl["MountedBootEntry"] = [] { return AssetBackend::MountedBootEntry(); };
 
 			sol::table streaming_tbl = lua.create_named_table("Streaming");
+			// Starts the runtime explicitly; the r.streaming variables only
+			// reconfigure a runtime that is already running.
 			streaming_tbl["Configure"] = [](bool enabled) {
 				AssetStreamingConfig config = AssetStreamingRuntime::Configuration();
 				config.enabled = enabled;
 				std::string error;
-				if (!AssetStreamingRuntime::ApplyConfiguration(config, error))
-					return std::make_tuple(false, error);
+				if (!config.Validate(error)) return std::make_tuple(false, error);
+				AssetStreamingRuntime::Configure(config);
 				return std::make_tuple(true, error);
 			};
 			streaming_tbl["GetConfig"] = [](sol::this_state s) -> sol::object {
@@ -3017,7 +3056,7 @@ namespace fury
 					// (no-op when Tracy is not compiled in).
 					sol::object tracy = o["tracy"];
 					if (tracy.valid() && tracy.get_type() == sol::type::boolean)
-						Engine::SetTracyEnabled(tracy.as<bool>());
+						ConfigLayers::Instance().Remember("r.tracy", tracy.as<bool>() ? "1" : "0", ConsoleSetBy::LuaStartup);
 					// render_thread = false forces the synchronous render
 					// path (debug). Resolution order lives in
 					// RenderThread::ResolveEnabled.
@@ -3059,7 +3098,7 @@ namespace fury
 						}
 						else
 						{
-							ConsoleFeatures::MarkStreamingOptionSource(name, ConsoleSetBy::LuaStartup);
+							opts.streaming_lua_overrides.insert(name);
 						}
 					}
 				}

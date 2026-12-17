@@ -148,14 +148,14 @@ add_camera("Camera_Receivers", { 0.0, 300.0, 300.0 }, { 0.0, 150.0, 0.0 })
 
 local settings = scene:GetRenderSettings()
 settings:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-settings:SetHDR(true)
-settings:SetCascadedShadowMap(true)
-settings:SetCsmMapSize(2048)
-settings:SetShadowFar(6000.0)
-settings:SetCsmSplitBlend(0.7)
 settings:ClearChain()
 settings:AddEffect("ACES", true)
 settings:AddEffect("FXAA", true)
+scene:SetConfig("r.hdr", "1")
+scene:SetConfig("r.csm", "1")
+scene:SetConfig("r.csm.mapSize", "2048")
+scene:SetConfig("r.csm.far", "6000")
+scene:SetConfig("r.csm.splitBlend", "0.7")
 root:Recompose(true)
 
 local inspected, snapshot = ProbeBaker.Inspect(gi)
@@ -164,4 +164,6 @@ if snapshot.triangles < 100000 then fail("probe snapshot lost full-detail Sponza
 print(string.format("setup_sponza_gi: triangles=%d materials=%d lights=%d textures=%d",
     snapshot.triangles, snapshot.materials, snapshot.lights, texture_count))
 if not FileUtil.SaveCompressedFile(scene, FileUtil.GetAbsPath(OUT)) then fail("save failed: " .. OUT) end
+local saved, err = Scene.SaveConfig()
+if not saved then fail("config save failed: " .. tostring(err)) end
 print("setup_sponza_gi: wrote " .. OUT)
