@@ -3,9 +3,7 @@
 ## Purpose
 
 UE-inspired typed console variable and command registry shared by `fury` and `furye`: case-insensitive namespaced registration, get/set/help/command execution semantics, multi-word command dispatch, deterministic grouped listing, the `~` game overlay and editor Console focus routing, core log fan-out to bounded console buffers, shared fuzzy completion, headless `Console.Execute` dispatch, frame-safe-point application, live rendering/streaming/adaptive-probe-GI controls, and deterministic checked-in console documentation.
-
 ## Requirements
-
 ### Requirement: The engine SHALL provide a unified typed console registry
 
 The engine SHALL provide a core console manager shared by `fury` and `furye`. It SHALL register console variables and commands in one case-insensitive namespace with RAII lifetime management. Each descriptor SHALL contain a canonical lowercase name, kind, explicit group, nonempty compact help, default text, flags, and last-set source. Variables SHALL support bool, int, float, and string values through owned storage, static-storage references, or getter/setter accessors. Static references SHALL NOT bind destroyed or replaceable scene/pipeline objects.
@@ -37,7 +35,7 @@ The dispatcher SHALL implement `name` as get, `name value` as set-and-echo, `nam
 
 Registered commands MAY contain spaces. The dispatcher SHALL resolve the longest registered command-name prefix before treating remaining tokens as arguments, so `stat streaming` and `dump memory` are individual registry commands rather than hidden subcommands. Help, completion, and listing SHALL preserve the full multi-word command name.
 
-The supported set-source priorities SHALL be constructor, settings, Lua startup options, environment, command line, code, and console, in ascending order. Lower-priority writes SHALL be rejected, and a programmatic set-with-current-priority operation SHALL preserve the current source. The Lua startup source SHALL be reserved for `Engine.run` startup options; arbitrary runtime Lua execution SHALL NOT gain that source. Unknown native input SHALL return `Unhandled`. The existing editor Console SHALL attempt native dispatch before falling back to its Lua command handler; the game `~` overlay SHALL NOT evaluate fallback Lua.
+The supported set-source priorities SHALL be constructor, engine base file, engine default file, Lua startup default overrides, scene config, editor layers, environment, command line, code, and console, in ascending order. Lower-priority writes SHALL be rejected, and a programmatic set-with-current-priority operation SHALL preserve the current source. The Lua startup source SHALL be reserved for `Engine.run` startup options; arbitrary runtime Lua execution SHALL NOT gain that source. `Console.SetStartup` SHALL write the live startup value with the scene source while the startup window is open and SHALL be rejected afterwards. Unknown native input SHALL return `Unhandled`. The existing editor Console SHALL attempt native dispatch before falling back to its Lua command handler; the game `~` overlay SHALL NOT evaluate fallback Lua. A successful console set SHALL change the running session only and SHALL NOT write any persisted value.
 
 #### Scenario: Get and set round trip
 
@@ -64,10 +62,34 @@ The supported set-source priorities SHALL be constructor, settings, Lua startup 
 
 #### Scenario: Startup source priority is deterministic
 
-- **GIVEN** JSON selects a startup value and a Lua `Engine.run` option selects another
-- **WHEN** neither environment nor command line overrides that value
-- **THEN** the Lua startup value wins over settings
-- **AND** a later environment or command-line value wins over Lua according to the documented priority
+- **GIVEN** a Lua startup default override set a value before `Engine.run`
+- **WHEN** the boot scene's config sets the same name
+- **THEN** the scene config value wins
+- **AND** an environment or command-line value wins over the scene config according to the documented priority
+
+#### Scenario: Editor layer wins over scene config in the editor
+
+- **GIVEN** an editor layer file sets a name
+- **WHEN** the editor opens a scene whose config sets the same name
+- **THEN** the editor layer value applies in the editor
+
+#### Scenario: Scene load keeps a startup default override
+
+- **GIVEN** a Lua startup default override set `r.csm` = 0 before `Engine.run`
+- **WHEN** a scene whose config omits `r.csm` is loaded
+- **THEN** `r.csm` reports 0 with the Lua startup source
+
+#### Scenario: Scene config overrides a startup default override
+
+- **GIVEN** a Lua startup default override set `r.csm` = 0 before `Engine.run`
+- **WHEN** a scene whose config has `r.csm` = `"1"` is loaded
+- **THEN** `r.csm` reports 1 with the scene source
+
+#### Scenario: Console set is live-only
+
+- **WHEN** the user enters `r.streaming.poolMiB 768`
+- **THEN** the running session uses 768
+- **AND** no scene config or settings file is written
 
 #### Scenario: Unknown editor input retains Lua compatibility
 

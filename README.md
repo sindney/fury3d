@@ -164,7 +164,7 @@ If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the I
 * **File → Import...** / **Ctrl+Shift+I** — native multi-select open dialog (merges into the active scene).
 * **File → Save As...** / **Ctrl+Shift+S** — native OS save dialog.
 * **Menu bar** — `File`, `Edit`, `Window`, plus the project-emitted `Camera` menu.
-* **Settings → Editor** — `Snap Enabled`, snap-step sizes, **`Auto-Focus on Open`** (default ON; toggled via the `auto_focus` editor setting in `imgui.ini`). Camera controls (Move Speed, Mouse Sensitivity).
+* **Settings → Editor → Misc** — Theme, import flags such as **`Auto-Focus on Open`**, camera controls and gizmo snapping. Use Viewport’s debug menu for the grid and the Console toolbar for log filtering. These preferences persist in `imgui.ini`.
 
 ### Editor windows
 
@@ -174,7 +174,7 @@ If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the I
 | **Viewport**        | Render surface + toolbar (gizmo mode, debug-view, overlay toggles).            |
 | **Node Properties** | Mode switch (Local/World), transform (the root node is locked to identity — non-identity there shrinks the gizmo), MeshRender material slots, Animator state inspector. |
 | **Content Browser** | In-scene tiles (Mesh, Material, Texture, AnimationClip), type filter, fuzzy search, F2 / right-click rename, double-click opens the asset editor. |
-| **Settings**        | RenderSettings (HDR toggle, CSM, postprocess chain per-effect enabled + Edit dialog for uniform overrides), Camera controls, import flags (auto-scale, normal gen, mesh weld). |
+| **Settings**        | **Project → Render** holds HDR, clustered lighting, cluster LOD, visibility buffer, shadows, GI and the postprocess chain. **Project → Engine** holds streaming, RHI, render thread and Tracy. **Editor → Misc** holds theme, import, camera and snap settings. |
 | **Profiler**        | Perf, Streaming, and GBuffer tabs: FPS plot, copyable metric/asset tables, pool-utilization bars, streaming diagnostics, and GBuffer/per-light shadow previews. CSM remains in Settings. |
 | **Developer Console** | Grave-accent opens the bottom overlay in `fury` and focuses the existing Console input in `furye`; typed native rendering/streaming/GI commands and `gpucapture`, with fuzzy completion and history. Generated reference in `docs/CONSOLE_API.md`. |
 | **Console**         | `FURY_INFO`/`WARN`/`ERROR` log buffer + native command dispatch with Lua fallback for unknown input. |

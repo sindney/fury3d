@@ -100,41 +100,39 @@ local function replace_active_scene(new_scene)
         end)
         print("verify_shadows: cast_shadows=true on every light")
     end
-    -- MergeInto doesn't transfer renderSettings; copy them so
-    -- HDR/CSM/chain survive File → Open. CopyChainFrom preserves
+    -- MergeInto doesn't transfer renderSettings; copy the pipeline path
+    -- and chain so they survive File → Open. CopyChainFrom preserves
     -- per-entry uniform overrides (the old AddEffect loop dropped
-    -- them).
+    -- them). AdoptConfig brings the scene's config (engine-wide
+    -- settings) and rebuilds the config layers with it.
     local src_rs = new_scene:GetRenderSettings()
     local dst_rs = active:GetRenderSettings()
     if src_rs and dst_rs then
         dst_rs:SetPipelinePath(src_rs:GetPipelinePath())
-        dst_rs:SetHDR(src_rs:IsHDR())
-        dst_rs:SetCascadedShadowMap(src_rs:IsCascadedShadowMap())
         dst_rs:CopyChainFrom(src_rs)
     end
+    active:AdoptConfig(new_scene)
     ensure_default_sun(active)
     -- Reload the pipeline when the opened scene references a
     -- different JSON (g_LoadedPipelinePath tracks what's loaded).
-    if src_rs and dst_rs then
-        local saved_path = src_rs:GetPipelinePath()
-        if saved_path and saved_path ~= "" and saved_path ~= g_LoadedPipelinePath then
-            local full = FileUtil.GetAbsPath(saved_path)
-            if FileUtil.FileExist(full) then
-                local active_pl = Pipeline.GetActive()
-                if active_pl then
-                    FileUtil.LoadPipelineFromFile(active_pl, full)
-                    g_LoadedPipelinePath = saved_path
-                    print("Editor: reloaded pipeline " .. saved_path)
-                end
-            else
-                print("Editor: saved pipeline not found: " .. full)
+    local saved_path = dst_rs and dst_rs:GetPipelinePath() or ""
+    if saved_path ~= "" and saved_path ~= g_LoadedPipelinePath then
+        local full = FileUtil.GetAbsPath(saved_path)
+        if FileUtil.FileExist(full) then
+            local active_pl = Pipeline.GetActive()
+            if active_pl then
+                FileUtil.LoadPipelineFromFile(active_pl, full)
+                g_LoadedPipelinePath = saved_path
+                print("Editor: reloaded pipeline " .. saved_path)
             end
+        else
+            print("Editor: saved pipeline not found: " .. full)
         end
-        -- Apply the scene's HDR + chain to the (possibly reloaded) pipeline.
-        local active_pl = Pipeline.GetActive()
-        if active_pl then
-            Pipeline.ApplyRenderSettings(active_pl, dst_rs)
-        end
+    end
+    -- Apply the scene's switches + chain to the (possibly reloaded) pipeline.
+    local active_pl = Pipeline.GetActive()
+    if active_pl and dst_rs then
+        Pipeline.ApplyRenderSettings(active_pl, dst_rs)
     end
     -- active:Clear() destroyed the old editor camera; create a
     -- fresh one and point the pipeline at it.
@@ -305,6 +303,11 @@ end
 local function write_scene_to_path(full)
     local ok = FileUtil.SaveByExtension(Scene.GetActive(), full)
     if ok then
+        local saved, err = Scene.SaveConfig()
+        if not saved then
+            set_status("config save failed: " .. tostring(err))
+            return false
+        end
         Editor.SetCurrentScene(full, true)
         set_status("wrote " .. full)
     else
@@ -677,11 +680,11 @@ local function on_init()
     -- only routes the menu / shortcut events.
     Editor.SetSceneIO({
         on_new     = function()
-            -- Clear the C++ selection before active:Clear() orphans the
-            -- node (same ordering as replace_active_scene — File → Open
-            -- goes through that path, so this matches it).
+            -- Clear the C++ selection before the scene is replaced: the
+            -- old nodes are orphaned (same ordering as replace_active_scene).
             Editor.SetSelectedSceneNode(nil)
-            Scene.GetActive():Clear()
+            -- A fresh scene starts from the config layers, no scene config.
+            Scene.SetActive(Scene.Create("main", FileUtil.GetAbsPath(), octree))
             Editor.ClearCurrentScene()
             set_status("scene cleared")
         end,

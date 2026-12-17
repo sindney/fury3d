@@ -4,11 +4,14 @@
 -- (PBR pipeline + CSM + ACES/FXAA); hdr= overrides the saved HDR flag.
 -- No IslandGame menus, options, or player state machine here.
 
+local BootConfig = dofile("BootConfig.lua")
+
 local octree = nil
 local scene = nil
 local pl = nil
 
 local DOC_OVERLAY = "ui/feature_overlay.rml"
+local BOOT_SCENE = "Projects/feature/feature.bin"
 
 -- ---------------------------------------------------------------- hdr seam
 
@@ -33,7 +36,7 @@ local function on_init()
 	octree = OcTree.Create()
 
 	Scene.SetActive(Scene.Create("feature_game", "Projects/feature/", octree))
-	if not Scene.LoadActive("Projects/feature/feature.bin") then
+	if not Scene.LoadActive(BOOT_SCENE) then
 		io.stderr:write("FeatureGame: failed to load feature.bin\n")
 		Window.Close()
 		return
@@ -56,10 +59,11 @@ local function on_init()
 
 	-- HDR seam: identical scene/camera/content, only the output config flips.
 	if rs then
-		if hdr_override then rs:SetHDR(hdr_override == "1") end
+		-- A live console write: the override never touches the scene's config.
+		if hdr_override and not _G.FEATUREGAME_NO_RUN then Console.Execute("r.hdr " .. hdr_override) end
 		Pipeline.ApplyRenderSettings(pl, rs)
 		print(string.format("FeatureGame: hdr=%s csm=%s pipeline=%s",
-			tostring(rs:IsHDR()), tostring(rs:IsCascadedShadowMap()),
+			tostring(Console.Get("r.hdr") == "1"), tostring(Console.Get("r.csm") == "1"),
 			rs:GetPipelinePath()))
 	end
 
@@ -77,7 +81,7 @@ local function on_init()
 	if doc then
 		local badge = doc:GetElementById("hdr-badge")
 		if badge then
-			local on = rs and rs:IsHDR()
+			local on = Console.Get("r.hdr") == "1"
 			badge.inner_rml = on and "HDR ON" or "HDR OFF"
 			badge:SetClass("active", on and true or false)
 		end
@@ -122,11 +126,12 @@ if _G.FEATUREGAME_NO_RUN then
 		on_init = on_init,
 		on_update = on_update,
 		hdr = function()
-			local rs = scene and scene:GetRenderSettings()
-			if rs == nil then return nil end
-			return rs:IsHDR()
+			local value = Console.Get("r.hdr")
+			if value == nil then return nil end
+			return value == "1"
 		end,
 	}
 else
+	BootConfig.apply(BOOT_SCENE)
 	Engine.run({ on_init = on_init, on_update = on_update })
 end

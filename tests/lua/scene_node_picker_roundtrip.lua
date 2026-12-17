@@ -104,7 +104,6 @@ local function on_init()
     end
 
     io.stderr:write("scene_node_picker_roundtrip OK\n")
-    os.exit(0)
 end
 
-Engine.run({ on_init = on_init, on_update = function() end })
+Engine.run({ on_init = on_init, on_update = Window.Close })

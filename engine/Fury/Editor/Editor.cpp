@@ -8,8 +8,10 @@
 #include "Fury/Editor/EditorPackageDialog.h"
 #include "Fury/Editor/EditorPicking.hpp"
 #include "Fury/Editor/EditorThemes.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/ConsoleFeatures.h"
 #include "Fury/Console.h"
+#include "Fury/ConsoleManager.h"
 #include "Fury/GpuCapture.h"
 #include "Fury/Engine.h"
 #include "Fury/FileUtil.h"
@@ -21,6 +23,9 @@
 #include "Fury/RHI/RHIBackend.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
+#if defined(FURY_UI_TEST_HOST)
+#include "Fury/Editor/UiTestHost.h"
+#endif
 
 #include <SFML/Window.hpp>
 
@@ -31,10 +36,12 @@
 #include "ImGuizmo.h"
 #include "nfd.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -57,6 +64,7 @@ ImRect g_PlayButtonRect;
 // Forward declarations of window-rendering functions (defined in
 // EditorWindows.cpp / EditorNodeProperties.cpp).
 void RenderSettingsWindow(bool* open);
+void RenderRestartModal();
 void RenderProfilerWindow(bool* open);
 void RenderSceneInspectorWindow(bool* open);
 void RenderConsoleWindow(bool* open);
@@ -81,13 +89,10 @@ extern bool g_SnapEnabled;
 extern float g_SnapTranslate;
 extern float g_SnapRotate;
 extern float g_SnapScale;
-extern bool g_ShowGrid;
-// Defined in EditorWindows.cpp next to g_ShowGrid; persisted Tracy toggle.
-extern bool g_TracyEnabled;
-// Persisted render-thread default (EditorWindows.cpp).
-extern int g_RenderThreadIni;
-// Persisted RHI backend name (EditorWindows.cpp).
-extern std::string g_RhiIni;
+
+// Editor settings for console variables in the editor layer files,
+// persisted as CVar=<name>=<value> lines.
+static std::map<std::string, std::string> g_EditorCVarValues;
 
 // Public-ish accessors used by the window rendering code, kept in
 // this TU so we don't multiply globals.
@@ -235,6 +240,15 @@ void* SettingsHandler_ReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char*
 	return (void*)1; // non-null sentinel -- we have a single entry
 }
 
+bool ReadCVarLine(const char* line, std::string& name, std::string& value) {
+	char cvarName[128];
+	char cvarValue[256];
+	if (std::sscanf(line, "CVar=%127[^=]=%255[^\r\n]", cvarName, cvarValue) != 2) return false;
+	name = ConsoleManager::CanonicalName(cvarName);
+	value = cvarValue;
+	return true;
+}
+
 void SettingsHandler_ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
 	int v = 0;
 	if (std::sscanf(line, "Theme=%d", &v) == 1) {
@@ -247,38 +261,18 @@ void SettingsHandler_ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const
 		return;
 	}
 
-	// Reference-grid toggle (EditorWindows.cpp owns the global).
 	int grid = -1;
 	if (std::sscanf(line, "ShowGrid=%d", &grid) == 1 && (grid == 0 || grid == 1)) {
-		g_ShowGrid = (grid != 0);
-		ConsoleFeatures::SetEditorGrid(g_ShowGrid);
+		g_EditorCVarValues.try_emplace("r.debug.grid", grid ? "1" : "0");
 		return;
 	}
 
-	// Tracy profiler toggle. Default on (armed; with TRACY_ON_DEMAND an
-	// armed profiler still does nothing until a client connects).
-	int tracy = -1;
-	if (std::sscanf(line, "Tracy=%d", &tracy) == 1 && (tracy == 0 || tracy == 1)) {
-		g_TracyEnabled = (tracy != 0);
-		return;
-	}
-
-	// Render-thread default (applied at startup; resolution order in
-	// RenderThread::ResolveEnabled). Runtime switching is not supported
-	// mid-session -- the toggle resolves before the first frame.
-	int rt = -1;
-	if (std::sscanf(line, "RenderThread=%d", &rt) == 1 && (rt == 0 || rt == 1)) {
-		RenderThread::SetIniDefault(rt);
-		g_RenderThreadIni = rt;
-		return;
-	}
-
-	// RHI backend default (applied at startup; resolution order in
-	// RHI::ResolveBackend). Startup-only, no runtime switching.
-	char rhi[32];
-	if (std::sscanf(line, "RHI=%31s", rhi) == 1) {
-		g_RhiIni = rhi;
-		RHI::SetIniBackend(g_RhiIni);
+	// Editor value for a console variable. Only names the editor layer
+	// files contain are applied (see SettingsHandler_ApplyAll).
+	std::string cvarName;
+	std::string cvarValue;
+	if (ReadCVarLine(line, cvarName, cvarValue)) {
+		g_EditorCVarValues[cvarName] = cvarValue;
 		return;
 	}
 
@@ -386,9 +380,11 @@ void SettingsHandler_ApplyAll(ImGuiContext*, ImGuiSettingsHandler*) {
 	// Apply the persisted theme once ImGui finishes loading the ini.
 	ApplyPersistedTheme();
 
-	// Tracy profiler switch (change: add-tracy-profiler), default on;
-	// FURY_TRACY=0 still overrides per run.
-	Engine::SetTracyEnabled(g_TracyEnabled);
+	ConfigLayers& layers = ConfigLayers::Instance();
+	for (const auto& kv : g_EditorCVarValues) {
+		if (!layers.IsEditorLayerName(kv.first)) continue;
+		layers.Remember(kv.first, kv.second, ConsoleSetBy::Editor);
+	}
 
 	// One-time layout migration: if the ini predates the current
 	// layout version (e.g. an ini from before the Viewport window
@@ -403,11 +399,9 @@ void SettingsHandler_WriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGu
 	buf->appendf("[%s][Editor]\n", handler->TypeName);
 	buf->appendf("Theme=%d\n", GetCurrentThemeIndex());
 	buf->appendf("Layout=%d\n", kCurrentLayoutVersion);
-	buf->appendf("ShowGrid=%d\n", g_ShowGrid ? 1 : 0);
-	buf->appendf("Tracy=%d\n", g_TracyEnabled ? 1 : 0);
-	buf->appendf("RenderThread=%d\n", g_RenderThreadIni);
-	if (!g_RhiIni.empty())
-		buf->appendf("RHI=%s\n", g_RhiIni.c_str());
+	for (const auto& kv : g_EditorCVarValues)
+		if (ConfigLayers::Instance().IsEditorLayerName(kv.first))
+			buf->appendf("CVar=%s=%s\n", kv.first.c_str(), kv.second.c_str());
 	// Import flags -- one line per flag so adding/removing flags
 	// doesn't break the format.
 	for (const auto& kv : g_ImportFlags)
@@ -1027,6 +1021,7 @@ void Tick() {
 	// It also serializes after Save As / Open / Import modals so
 	// an in-flight delete confirm doesn't stack on top of them.
 	RenderConfirmDialog();
+	RenderRestartModal();
 
 	// Package flow (File -> Package...) owns its modal spawn + progress
 	// view; no-op unless a package dialog is open.
@@ -1144,6 +1139,24 @@ void SetPersistedIniPath(const std::string &path) {
 	s_PersistedIniPath = path.empty() ? "imgui.ini" : path;
 }
 
+void LoadStartupCVars() {
+	std::ifstream input(s_PersistedIniPath);
+	bool editorSection = false;
+	auto& console = ConsoleManager::Instance();
+	auto& layers = ConfigLayers::Instance();
+	for (std::string line; std::getline(input, line);) {
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		if (!line.empty() && line.front() == '[') editorSection = line == "[FuryEditor][Editor]";
+		if (!editorSection) continue;
+		std::string name;
+		std::string value;
+		if (!ReadCVarLine(line.c_str(), name, value) || !layers.IsEditorLayerName(name)) continue;
+		auto entry = console.Find(name);
+		if (entry && HasConsoleFlag(entry->Descriptor().flags, ConsoleFlags::StartupReadOnly))
+			layers.Remember(name, value, ConsoleSetBy::Editor);
+	}
+}
+
 bool GetPersistedWindowSize(int &width, int &height, int &posX, int &posY) {
 	std::ifstream in(s_PersistedIniPath);
 	if (!in.good()) return false;
@@ -1170,26 +1183,84 @@ bool GetPersistedWindowSize(int &width, int &height, int &posX, int &posY) {
 	return false;
 }
 
-bool GetPersistedRhiBackend(std::string &out) {
-	std::ifstream in(s_PersistedIniPath);
-	if (!in.good()) return false;
+namespace {
+	std::vector<std::string> s_LaunchArguments;
+	int s_LaunchSceneArgIndex = -1;
+}
 
-	std::string line;
-	bool in_section = false;
-	while (std::getline(in, line))
-	{
-		if (line.rfind("[FuryEditor][Editor]", 0) == 0) { in_section = true; continue; }
-		if (!in_section) continue;
-		if (!line.empty() && line[0] == '[') break;
+void SetLaunchArguments(const std::vector<std::string>& arguments, int sceneArgIndex) {
+	s_LaunchArguments = arguments;
+	s_LaunchSceneArgIndex = sceneArgIndex;
+}
 
-		char name[32];
-		if (std::sscanf(line.c_str(), "RHI=%31s", name) == 1)
-		{
-			out = name;
-			return true;
-		}
+bool RestartWithScene(const std::string& scenePath) {
+	if (scenePath.empty()) return false;
+	if (IsSceneDirty()) {
+		if (!g_CurrentSceneIsNative || g_CurrentScenePath != scenePath) return false;
+		TriggerSave();
+		if (IsSceneDirty()) return false;
 	}
-	return false;
+
+	const std::string executable = FileUtil::GetExecutablePath();
+	if (executable.empty()) {
+		FURYE << "restart: cannot resolve the editor executable";
+		return false;
+	}
+	std::vector<std::string> arguments = s_LaunchArguments;
+	if (s_LaunchSceneArgIndex >= 0 && s_LaunchSceneArgIndex < static_cast<int>(arguments.size()))
+		arguments[s_LaunchSceneArgIndex] = scenePath;
+	else
+		arguments.insert(arguments.begin() + std::min<std::size_t>(1, arguments.size()), scenePath);
+
+#if defined(FURY_UI_TEST_HOST)
+	UiTestHost::RecordRestartRequest(scenePath);
+#else
+#if defined(_WIN32)
+	std::string command = "\"" + executable + "\"";
+	for (const std::string& argument : arguments) command += " \"" + argument + "\"";
+	STARTUPINFOA startup{};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process{};
+	if (!CreateProcessA(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+			nullptr, nullptr, &startup, &process)) {
+		FURYE << "restart: cannot launch '" << executable << "'";
+		return false;
+	}
+	CloseHandle(process.hProcess);
+	CloseHandle(process.hThread);
+#else
+	std::vector<char*> argv;
+	argv.push_back(const_cast<char*>(executable.c_str()));
+	for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
+	argv.push_back(nullptr);
+	pid_t pid = 0;
+	if (posix_spawn(&pid, executable.c_str(), nullptr, nullptr, argv.data(), environ) != 0) {
+		FURYE << "restart: cannot launch '" << executable << "'";
+		return false;
+	}
+#endif
+	Gui::CloseWindow();
+#endif
+	return true;
+}
+
+void SetEditorCVarValue(const std::string& name, const std::string& value) {
+	const std::string canonical = ConsoleManager::CanonicalName(name);
+	auto& console = ConsoleManager::Instance();
+	auto& layers = ConfigLayers::Instance();
+	const bool persisted = layers.IsEditorLayerName(canonical);
+	if (persisted) {
+		g_EditorCVarValues[canonical] = value;
+		ImGui::MarkIniSettingsDirty();
+		if (layers.Remember(canonical, value, ConsoleSetBy::Editor)) return;
+	}
+	if (auto entry = console.Find(canonical)) {
+		const auto source = entry->LastSetBy();
+		if (source == ConsoleSetBy::Code || source == ConsoleSetBy::Console)
+			console.SetWithCurrentPriority(canonical, value);
+		else if (!persisted)
+			console.Set(canonical, value, ConsoleSetBy::Code);
+	}
 }
 
 void SetWindowForPersistence(sf::Window *window) {

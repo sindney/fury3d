@@ -58,7 +58,6 @@ namespace fury
 		// Toggle resolution order: CLI flag > FURY_RENDER_THREAD env > Lua
 		// Engine.run option > console settings > editor ini default > ON.
 		static void SetCommandLineOverride(int value); // -1 unset, 0/1
-		static void SetIniDefault(int value);          // -1 unset, 0/1
 		static bool ResolveEnabled(int luaOption);     // -1 unset, 0/1
 
 		// True while the thread is alive and owns the GL context.

@@ -159,7 +159,7 @@ cd examples && ./furye Editor.lua
 * **File → Import...** / **Ctrl+Shift+I** — 原生多选打开对话框（合并到当前场景中）。
 * **File → Save As...** / **Ctrl+Shift+S** — 原生系统保存对话框。
 * **菜单栏** — `File`、`Edit`、`Window`，以及项目发出的 `Camera` 菜单。
-* **Settings → Editor** — `Snap Enabled`、吸附步长、**`Auto-Focus on Open`**（默认开启；通过 `imgui.ini` 中的 `auto_focus` 编辑器设置切换）。相机控制（Move Speed、Mouse Sensitivity）。
+* **Settings → Editor → Misc** — 主题、导入标志（如 **`Auto-Focus on Open`**）、相机与 Gizmo 吸附。参考网格在 Viewport 的调试菜单中，日志过滤在 Console 工具栏中。这些设置保存在 `imgui.ini`。
 
 ### 编辑器窗口
 
@@ -169,7 +169,7 @@ cd examples && ./furye Editor.lua
 | **Viewport**        | 渲染表面 + 工具栏（Gizmo 模式、调试视图、叠层开关）。                  |
 | **Node Properties** | Mode 切换（Local/World）、变换（根节点的变换锁定为 identity——在那里改变它会缩小 Gizmo）、MeshRender 材质槽、Animator 状态检视。 |
 | **Content Browser** | 当前场景中的 Mesh、Material、Texture、AnimationClip 卡片，类型筛选 + 模糊搜索，F2 / 右键重命名，双击打开资产编辑器。 |
-| **Settings**        | RenderSettings（HDR 开关、CSM、每个特效的启用 + Uniform 覆盖 Edit 对话框）、相机控制、导入标志（自动缩放、法线生成、网格焊接）。 |
+| **Settings**        | **Project → Render** 包含 HDR、聚簇光照、Cluster LOD、可见性缓冲、阴影、GI 和后处理链。**Project → Engine** 包含流式加载、RHI、渲染线程与 Tracy。**Editor → Misc** 包含主题、导入、相机与吸附。 |
 | **Profiler**        | FPS 折线图、DrawCall / 三角形计数、级联光的阴影贴图查看、GBuffer 纹理预览。 |
 | **Console**         | `FURY_INFO` / `WARN` / `ERROR` 日志缓冲 + 即时 Lua 求值（错误就地显示）。 |
 

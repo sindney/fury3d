@@ -138,7 +138,6 @@ local function on_init()
     if sky2:GetSunLightName() ~= "RoundTripSun" then fail("sun_light_name") end
 
     io.stderr:write("cloud_sky_roundtrip OK\n")
-    os.exit(0)
 end
 
-Engine.run({ on_init = on_init, on_update = function() end })
+Engine.run({ on_init = on_init, on_update = Window.Close })

@@ -139,6 +139,12 @@ namespace fury
 		return m_Impl->Current();
 	}
 
+	bool JsonReadArchive::HasField(const char* name) const
+	{
+		const rapidjson::Value* current = m_Impl->Current();
+		return name != nullptr && current != nullptr && current->IsObject() && current->HasMember(name);
+	}
+
 	std::string JsonReadArchive::GetCurrentPath() const
 	{
 		return m_Impl->CurrentPath();

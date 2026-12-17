@@ -534,11 +534,11 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ClusterLodValidation.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Color.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Component.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ConfigLayers.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Console.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleFeatures.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleInput.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp
-	${PROJECT_SOURCE_DIR}/Fury/ConsoleSettings.cpp
 	${PROJECT_SOURCE_DIR}/Fury/CookPipeline.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Engine.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Entity.cpp
@@ -1114,15 +1114,29 @@ if(BUILD_TESTING)
 	endif()
 	add_test(NAME console_manager COMMAND console_manager_tests)
 
-	add_executable(console_settings_tests
-		${PROJECT_SOURCE_DIR}/../tests/native/ConsoleSettingsTests.cpp
-		${PROJECT_SOURCE_DIR}/Fury/ConsoleSettings.cpp
-		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp)
-	target_include_directories(console_settings_tests PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
-	if(MSVC)
-		target_compile_definitions(console_settings_tests PRIVATE FURY_API_EXPORT)
+	add_executable(config_layers_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ConfigLayersTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConfigLayers.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+		${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+		${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+		${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+		${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
+		${LZ4_SRC} ${SHA1_SRC})
+	target_include_directories(config_layers_tests PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
+	target_link_libraries(config_layers_tests PRIVATE Threads::Threads)
+	if(FURY_WITH_TRACY)
+		target_link_libraries(config_layers_tests PRIVATE tracy)
 	endif()
-	add_test(NAME console_settings COMMAND console_settings_tests)
+	if(MSVC)
+		target_compile_definitions(config_layers_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME config_layers COMMAND config_layers_tests)
 
 	add_executable(log_fanout_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/LogFanoutTests.cpp

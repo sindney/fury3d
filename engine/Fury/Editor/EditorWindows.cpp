@@ -10,8 +10,10 @@
 #include "Fury/Camera.h"
 #include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/ClusterRenderer.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/Console.h"
 #include "Fury/ConsoleFeatures.h"
+#include "Fury/ConsoleManager.h"
 #include "Fury/ConsoleInput.h"
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
@@ -114,16 +116,6 @@ bool g_ShowGrid = true;
 bool g_FocusConsoleInput = false;
 int g_SelectedShadowLightIndex = 0;
 
-// Tracy profiler toggle (persisted via the FuryEditor settings handler,
-// applied by Engine::SetTracyEnabled). Default ON = armed; with
-// TRACY_ON_DEMAND an armed profiler still idles until a client connects.
-bool g_TracyEnabled = true;
-// Persisted render-thread default (next launch's ResolveEnabled input).
-int g_RenderThreadIni = 1;
-// Persisted RHI backend name (next launch's ResolveBackend ini input).
-// Empty = unset (platform default).
-std::string g_RhiIni;
-
 // Content Browser view/sort state. Persisted via the FuryEditor Settings
 // handler in Editor.cpp. Defined at namespace scope (not the anonymous
 // namespace below) so the Editor.cpp externs resolve.
@@ -137,484 +129,573 @@ int g_CBSortDir = 0;   // 0 = Asc, 1 = Desc
 static int g_EditChainIndex = -1;
 
 // ----------------------------------------------------------------
-// Settings window (category sidebar + foldable sections)
+// Settings window
 // ----------------------------------------------------------------
 static constexpr float kSettingsSidebarMin = 60.0f;
-static float s_SettingsSidebarWidth = 120.0f;
+static float s_SettingsSidebarWidth = 150.0f;
+
+namespace {
+	enum class SettingsPage { Render, Engine, Misc };
+
+	// Startup-read-only names whose scene config value differs from the
+	// live value; a restart applies them.
+	std::vector<std::pair<std::string, std::string>> PendingRestartEntries()
+	{
+		std::vector<std::pair<std::string, std::string>> pending;
+		auto scene = Scene::Active;
+		if (!scene) return pending;
+		for (const auto& pair : scene->GetConfig())
+		{
+			auto entry = ConsoleManager::Instance().Find(pair.first);
+			if (!entry || !HasConsoleFlag(entry->Descriptor().flags, ConsoleFlags::StartupReadOnly)) continue;
+			std::string canonical;
+			std::string live;
+			std::string error;
+			if (!entry->ValidateValue(pair.second, canonical, error)) continue;
+			if (entry->GetValue(live, error) && live == canonical) continue;
+			pending.emplace_back(pair.first, canonical);
+		}
+		return pending;
+	}
+
+	bool IsPendingRestart(const std::string& name)
+	{
+		const std::string canonical = ConsoleManager::CanonicalName(name);
+		for (const auto& pair : PendingRestartEntries())
+			if (pair.first == canonical) return true;
+		return false;
+	}
+
+	const char* const kRestartHint = "The scene's value differs from the running editor; restart to apply it.";
+
+	std::string SceneConfigValue(const Scene& scene, const std::string& name)
+	{
+		std::string value;
+		if (scene.GetConfig(name, value)) {
+			auto entry = ConsoleManager::Instance().Find(name);
+			std::string canonical;
+			std::string error;
+			if (entry && entry->ValidateValue(value, canonical, error)) return canonical;
+		}
+		return ConfigLayers::Instance().LayerDefault(name);
+	}
+
+	bool WriteSceneConfig(Scene& scene, const std::string& name, const std::string& value)
+	{
+		std::string error;
+		const bool ok = scene.SetConfig(name, value, error);
+		if (ok) {
+			Editor::MarkSceneDirty();
+		} else {
+			FURYW << "Settings: " << error;
+		}
+		return ok;
+	}
+
+	struct PendingRestartScope
+	{
+		explicit PendingRestartScope(bool pending) : m_Pending(pending)
+		{
+			if (m_Pending) ImGui::BeginDisabled();
+		}
+
+		~PendingRestartScope()
+		{
+			if (m_Pending) ImGui::EndDisabled();
+		}
+
+		bool m_Pending;
+	};
+
+	bool ConfigCheckboxRow(Scene& scene, const char* name, const char* label, const char* hint = nullptr)
+	{
+		const bool pending = IsPendingRestart(name);
+		bool value = SceneConfigValue(scene, name) == "1";
+		PendingRestartScope scope(pending);
+		if (!EditorUi::CheckboxRow(label, &value, pending ? kRestartHint : hint)) return false;
+		return WriteSceneConfig(scene, name, value ? "1" : "0");
+	}
+
+	bool ConfigFloatRow(Scene& scene, const char* name, const char* label,
+		float speed, float vmin, float vmax, const char* format = "%.3f", const char* hint = nullptr)
+	{
+		const bool pending = IsPendingRestart(name);
+		float value = 0.0f;
+		ConsoleTypeTraits<float>::FromString(SceneConfigValue(scene, name), value);
+		PendingRestartScope scope(pending);
+		if (!EditorUi::DragFloatRow(label, &value, speed, vmin, vmax, format, pending ? kRestartHint : hint)) return false;
+		return WriteSceneConfig(scene, name, ConsoleTypeTraits<float>::ToString(value));
+	}
+
+	bool ConfigSliderRow(Scene& scene, const char* name, const char* label,
+		float vmin, float vmax, const char* format)
+	{
+		const bool pending = IsPendingRestart(name);
+		float value = 0.0f;
+		ConsoleTypeTraits<float>::FromString(SceneConfigValue(scene, name), value);
+		PendingRestartScope scope(pending);
+		if (!EditorUi::SliderFloatRow(label, &value, vmin, vmax, format)) return false;
+		return WriteSceneConfig(scene, name, ConsoleTypeTraits<float>::ToString(value));
+	}
+
+	bool ConfigIntRow(Scene& scene, const char* name, const char* label, int vmin, int vmax)
+	{
+		const bool pending = IsPendingRestart(name);
+		int value = 0;
+		ConsoleTypeTraits<int>::FromString(SceneConfigValue(scene, name), value);
+		PendingRestartScope scope(pending);
+		if (!EditorUi::DragIntRow(label, &value, 1.0f, vmin, vmax, "%d")) return false;
+		return WriteSceneConfig(scene, name, std::to_string(value));
+	}
+}
+
+// Modal for startup-read-only scene values the running editor cannot
+// apply. Runs from the editor tick so it shows with the Settings window
+// closed.
+void RenderRestartModal() {
+	static std::weak_ptr<Scene> s_LastScene;
+	static std::string s_LastScenePath;
+	static uint64_t s_LastConfigRevision = 0;
+	static bool s_WasEmpty = true;
+
+	const auto pending = PendingRestartEntries();
+	const auto scene = Scene::Active;
+	const std::string scenePath = scene ? scene->GetFilePath() : std::string();
+	const uint64_t revision = scene ? scene->GetConfigRevision() : 0;
+	const bool sceneChanged = scene != s_LastScene.lock() || scenePath != s_LastScenePath || revision != s_LastConfigRevision;
+	const bool becameNonEmpty = s_WasEmpty && !pending.empty();
+	s_LastScene = scene;
+	s_LastScenePath = scenePath;
+	s_LastConfigRevision = revision;
+	s_WasEmpty = pending.empty();
+
+	if (!pending.empty() && (sceneChanged || becameNonEmpty) && !ImGui::IsPopupOpen("RestartRequired"))
+		ImGui::OpenPopup("RestartRequired");
+	if (!ImGui::BeginPopupModal("RestartRequired", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+	ImGui::TextUnformatted("The scene's startup settings differ from the running editor:");
+	ImGui::Spacing();
+	for (const auto& pair : pending) {
+		std::string live;
+		std::string error;
+		if (auto entry = ConsoleManager::Instance().Find(pair.first)) entry->GetValue(live, error);
+		ImGui::BulletText("%s: scene '%s', running '%s'", pair.first.c_str(), pair.second.c_str(), live.c_str());
+	}
+	ImGui::Spacing();
+
+	const bool canRestart = !scenePath.empty();
+	ImGui::BeginDisabled(!canRestart);
+	if (ImGui::Button("Restart") && RestartWithScene(scenePath)) ImGui::CloseCurrentPopup();
+	ImGui::EndDisabled();
+	if (!canRestart && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("The scene has no file path; save it first.");
+	ImGui::SameLine();
+	if (ImGui::Button("Ignore")) ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
 
 void RenderSettingsWindow(bool* open) {
-	ImGui::SetNextWindowSize(ImVec2(560, 420), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(640, 460), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("Settings", open)) {
 		ImGui::End();
 		return;
 	}
 
-	// First-level categories in the sidebar; the detail pane folds its sections.
-	static const char *kCategories[] = { "Editor", "Engine", "Rendering" };
-	static int category = 0;
+	static SettingsPage page = SettingsPage::Render;
+	bool resetScroll = false;
 	const float sidebar_max = std::max(kSettingsSidebarMin, ImGui::GetContentRegionAvail().x * 0.5f);
 	s_SettingsSidebarWidth = std::clamp(s_SettingsSidebarWidth, kSettingsSidebarMin, sidebar_max);
 
 	ImGui::BeginChild("##settings_sidebar", ImVec2(s_SettingsSidebarWidth, 0.0f), ImGuiChildFlags_Borders);
-	for (int i = 0; i < IM_ARRAYSIZE(kCategories); ++i) {
-		const std::string label = EditorUi::WidgetLabel(kCategories[i], ImGui::GetContentRegionAvail().x);
-		if (ImGui::Selectable(label.c_str(), category == i)) category = i;
+	auto selectPage = [&](const char* name, SettingsPage candidate) {
+		const std::string label = EditorUi::WidgetLabel(name, ImGui::GetContentRegionAvail().x);
+		if (ImGui::Selectable(label.c_str(), page == candidate)) {
+			page = candidate;
+			resetScroll = true;
+		}
+	};
+	if (ImGui::TreeNodeEx("Project", ImGuiTreeNodeFlags_DefaultOpen)) {
+		selectPage("Render", SettingsPage::Render);
+		selectPage("Engine", SettingsPage::Engine);
+		ImGui::TreePop();
+	}
+	if (ImGui::TreeNodeEx("Editor", ImGuiTreeNodeFlags_DefaultOpen)) {
+		selectPage("Misc", SettingsPage::Misc);
+		ImGui::TreePop();
 	}
 	ImGui::EndChild();
 
 	EditorUi::VerticalSplitter("##settings_split", &s_SettingsSidebarWidth, kSettingsSidebarMin, sidebar_max);
 
+	if (resetScroll) ImGui::SetNextWindowScroll(ImVec2(0, 0));
 	ImGui::BeginChild("##settings_detail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
+	ImGui::Spacing();
 
 	auto scene = Scene::Active;
 	auto settings = scene ? scene->GetRenderSettings() : nullptr;
-	auto section = [](const char *name) {
-		ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
-		return ImGui::CollapsingHeader(name);
-	};
-	auto requireScene = [&]() {
-		if (Pipeline::Active && settings) return true;
-		ImGui::TextDisabled("(no active pipeline or scene)");
-		return false;
-	};
+	constexpr ImGuiTreeNodeFlags sectionFlags = ImGuiTreeNodeFlags_DefaultOpen;
+	if (page != SettingsPage::Misc && !scene) {
+		ImGui::TextDisabled("(no active scene)");
+	} else switch (page) {
+		case SettingsPage::Render: {
+			if (ImGui::CollapsingHeader("Lighting", sectionFlags)) {
+				ConfigCheckboxRow(*scene, "r.hdr", "HDR", "RGBA16F with ACES tonemapping");
 
-	if (category == 0) {
-		if (section("Import")) {
-			ImGui::Spacing();
-			// Auto-focus: frame the scene's whole AABB on open / startup.
-			// Default ON; toggled via the auto_focus editor setting (same
-			// imgui.ini path as auto_scale_detect / auto_default_sun).
-			bool af = GetImportFlag("auto_focus", true);
-			if (EditorUi::CheckboxRow("Auto-Focus on Open", &af)) {
-				SetImportFlag("auto_focus", af);
-			}
-
-			bool v = GetImportFlag("auto_default_sun", true);
-			if (EditorUi::CheckboxRow("Auto-Add Default Sun", &v)) {
-				SetImportFlag("auto_default_sun", v);
-			}
-			bool a = GetImportFlag("auto_scale_detect", true);
-			if (EditorUi::CheckboxRow("Auto-Scale Detection", &a)) {
-				SetImportFlag("auto_scale_detect", a);
-			}
-			// Normal generation for NORMAL-less primitives (GltfImporter).
-			int ng = GetImportFlag("normals_smooth", true) ? 0 : 1;
-			if (EditorUi::ComboRow("Normal Gen", &ng, "Smooth (default)\0Flat\0")) {
-				SetImportFlag("normals_smooth", ng == 0);
-			}
-			// Weld/dedup coincident vertices on import (MeshUtil::OptimizeMesh).
-			bool om = GetImportFlag("optimize_mesh", true);
-			if (EditorUi::CheckboxRow("Optimize Mesh (Weld)", &om)) {
-				SetImportFlag("optimize_mesh", om);
-			}
-		}
-		if (section("Appearance")) {
-			ImGui::Spacing();
-			int current = GetCurrentThemeIndex();
-			const EditorUi::Row themeRow = EditorUi::RowFor("Theme");
-			if (ImGui::BeginCombo(themeRow.label(), kThemes[current].display_name)) {
-				for (std::size_t i = 0; i < kThemesCount; ++i) {
-					bool is_selected = (current == (int)i);
-					if (ImGui::Selectable(kThemes[i].display_name, is_selected)) {
-						ApplyTheme(static_cast<ETheme>(i));
-						ImGui::MarkIniSettingsDirty();
-					}
-					if (is_selected) ImGui::SetItemDefaultFocus();
-				}
-				ImGui::EndCombo();
-			}
-		}
-		if (section("Misc")) {
-			ImGui::Spacing();
-			// Snap toggle + step sizes (the viewport toolbar carries the
-			// gizmo mode radios only; snapping is configured here).
-			if (EditorUi::CheckboxRow("Snap Enabled", &g_SnapEnabled)) {
-				ImGui::MarkIniSettingsDirty();
-			}
-
-			ImGui::TextDisabled("Snap Steps");
-			bool snapChanged = EditorUi::DragFloatRow("Translate Step", &g_SnapTranslate, 0.1f, 0.001f, 1000.0f, "%.3f");
-			snapChanged |= EditorUi::DragFloatRow("Rotate Step", &g_SnapRotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
-			snapChanged |= EditorUi::DragFloatRow("Scale Step", &g_SnapScale, 0.01f, 0.001f, 1000.0f, "%.3f");
-			if (snapChanged) ImGui::MarkIniSettingsDirty();
-
-			ImGui::Spacing();
-			ImGui::TextDisabled("Camera");
-			if (g_CameraControls.empty()) {
-				ImGui::TextDisabled("(no camera settings registered)");
-			} else {
-				for (auto& c : g_CameraControls) {
-					if (c.kind == "checkbox") {
-						bool v = c.get_b ? c.get_b() : false;
-						if (EditorUi::CheckboxRow(c.label.c_str(), &v)) {
-							if (c.set_b) try {
-									c.set_b(v);
-								} catch (...) {}
-						}
-					} else {
-						float v = c.get_f ? c.get_f() : 0.0f;
-						if (EditorUi::SliderFloatRow(c.label.c_str(), &v, c.vmin, c.vmax)) {
-							if (c.set_f) try {
-									c.set_f(v);
-								} catch (...) {}
-						}
-					}
-				}
-			}
-			ImGui::Spacing();
-		}
-	} else if (category == 1) {
-		if (section("Units")) {
-			ImGui::Spacing();
-			// Read-only reference info.
-			ImGui::TextDisabled("Unit:   1 unit = 1 cm");
-			ImGui::TextDisabled("Coords: right-handed, +Y up, -Z front");
-			ImGui::Spacing();
-		}
-	} else {
-		if (section("Generic")) {
-			ImGui::Spacing();
-			if (requireScene()) {
-				bool hdr = settings->IsHDR();
-				if (EditorUi::CheckboxRow("HDR (rgba16f + ACES tonemap)", &hdr)) {
-					std::string error;
-					if (!ConsoleFeatures::SetHDR(hdr, error)) FURYW << "HDR toggle: " << error;
-					Editor::MarkSceneDirty();
-				}
-
-				bool clustered = settings->IsClusteredLighting();
-				const bool clusteredEffective = Pipeline::Active->IsClusteredLightingEffective();
-				std::string clusteredHint = std::string("requested: ") + (clustered ? "on" : "off")
+				const bool clusteredRequested = SceneConfigValue(*scene, "r.clustered") == "1";
+				const bool clusteredEffective = Pipeline::Active && Pipeline::Active->IsClusteredLightingEffective();
+				std::string clusteredHint = std::string("requested: ") + (clusteredRequested ? "on" : "off")
 					+ "; effective: " + (clusteredEffective ? "on" : "off");
-				const char *clusteredDiagnostic = Pipeline::Active->GetClusteredLightingDiagnostic();
-				if (clustered && !clusteredEffective && clusteredDiagnostic[0] != '\0')
+				const char *clusteredDiagnostic = Pipeline::Active ? Pipeline::Active->GetClusteredLightingDiagnostic() : "";
+				if (clusteredRequested && !clusteredEffective && clusteredDiagnostic[0] != '\0')
 					clusteredHint += std::string("\nUnavailable: ") + clusteredDiagnostic;
-				if (EditorUi::CheckboxRow("Clustered Lighting", &clustered, clusteredHint.c_str())) {
-					settings->SetClusteredLighting(clustered);
-					Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTERED_LIGHTING, clustered);
-					Editor::MarkSceneDirty();
-				}
-
-				bool clusterLod = settings->IsClusterLodEnabled();
-				if (EditorUi::CheckboxRow("Cluster LOD", &clusterLod)) {
-					settings->SetClusterLodEnabled(clusterLod);
-					Editor::MarkSceneDirty();
-				}
-				float clusterLodError = settings->GetClusterLodScreenError();
-				if (EditorUi::DragFloatRow("Cluster Screen Error", &clusterLodError, 0.05f, 0.0001f, 64.0f, "%.4f")) {
-					settings->SetClusterLodScreenError(clusterLodError);
-					Editor::MarkSceneDirty();
-				}
-				bool visibility = settings->IsVisibilityBufferEnabled();
-				if (EditorUi::CheckboxRow("Visibility Buffer", &visibility)) {
-					settings->SetVisibilityBufferEnabled(visibility);
-					Editor::MarkSceneDirty();
-				}
-				float visibilityThreshold = settings->GetVisibilitySoftwareThreshold();
-				if (EditorUi::DragFloatRow("Visibility Software Pixels", &visibilityThreshold, 1.0f, 1.0f, 1024.0f, "%.0f")) {
-					settings->SetVisibilitySoftwareThreshold(visibilityThreshold);
-					Editor::MarkSceneDirty();
-				}
-				if (EditorUi::FitButton("Dump Cluster Stats", "Log the cluster snapshot to the console"))
-					Console::ExecuteInteractive("dump cluster");
+				ConfigCheckboxRow(*scene, "r.clustered", "Clustered Lighting", clusteredHint.c_str());
+				ConfigCheckboxRow(*scene, "r.gi", "Adaptive Probe GI");
+				ConfigCheckboxRow(*scene, "r.gi.skyOcclusion", "Probe Sky Occlusion");
 			}
-		}
-		if (section("Shadows")) {
 			ImGui::Spacing();
-			if (requireScene()) {
-				bool csm = settings->IsCascadedShadowMap();
-				if (EditorUi::CheckboxRow("Cascaded Shadow Map (CSM)", &csm)) {
-					std::string error;
-					if (!ConsoleFeatures::SetCascadedShadowMap(csm, error)) FURYW << "CSM toggle: " << error;
+			if (ImGui::CollapsingHeader("Geometry", sectionFlags)) {
+				ConfigCheckboxRow(*scene, "r.clusterLod", "Cluster LOD");
+				ConfigFloatRow(*scene, "r.clusterLod.error", "Cluster Screen Error", 0.05f, 0.0001f, 64.0f, "%.4f");
+				ConfigCheckboxRow(*scene, "r.visibility", "Visibility Buffer");
+				ConfigFloatRow(*scene, "r.visibility.threshold", "Visibility Software Pixels", 1.0f, 1.0f, 1024.0f, "%.0f");
+			}
+			ImGui::Spacing();
+			if (ImGui::CollapsingHeader("Shadows", sectionFlags)) {
+				ConfigCheckboxRow(*scene, "r.csm", "Cascaded Shadow Map (CSM)");
+
+				static const char* kSizes[] = { "512", "1024", "2048", "4096" };
+				static const int kValues[] = { 512, 1024, 2048, 4096 };
+				const int mapSize = std::atoi(SceneConfigValue(*scene, "r.csm.mapSize").c_str());
+				int current = 1;
+				for (int i = 0; i < 4; i++)
+					if (kValues[i] == mapSize) current = i;
+				if (EditorUi::ComboRow("CSM Map Size", &current, kSizes, 4))
+					WriteSceneConfig(*scene, "r.csm.mapSize", std::to_string(kValues[current]));
+
+				ConfigFloatRow(*scene, "r.csm.far", "Shadow Far (0 = camera far)", 100.0f, 0.0f, 500000.0f);
+				ConfigSliderRow(*scene, "r.csm.splitBlend", "CSM Split Blend", 0.0f, 1.0f, "%.2f (lin/log)");
+			}
+			ImGui::Spacing();
+			if (!ImGui::CollapsingHeader("Postprocess", sectionFlags)) break;
+
+			auto &chain = settings->GetChainMutable();
+			auto findEntry = [&](const std::string &name) -> int {
+				for (size_t i = 0; i < chain.size(); ++i)
+					if (chain[i].effectName == name) return static_cast<int>(i);
+				return -1;
+			};
+			// An effect's name takes whatever its row's controls leave over.
+			auto elideName = [](const char *name, float controlsW) {
+				return EditorUi::Elide(name, std::max(0.0f, ImGui::GetContentRegionAvail().x - controlsW));
+			};
+			const float enabledW = ImGui::GetFrameHeight() + EditorUi::LabelGap() + ImGui::CalcTextSize("Enabled").x;
+			const float editW = ImGui::CalcTextSize("Edit").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float effectControlsW = enabledW + editW + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+			const float removeW = ImGui::CalcTextSize("Remove").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float unresolvedControlsW = ImGui::CalcTextSize("(unresolved)").x + removeW
+				+ ImGui::GetStyle().ItemSpacing.x * 2.0f;
+
+			fury::PostProcessStage lastStage = fury::PostProcessStage::POST_TONEMAP;
+			bool firstRow = true;
+			for (auto &effect : fury::PostProcessRegistry::GetSortedAll()) {
+				if (!effect) continue;
+				const auto stage = effect->GetStage();
+				const bool isTonemap = (stage == fury::PostProcessStage::TONEMAP);
+
+				if (firstRow || stage != lastStage) {
+					if (!firstRow) ImGui::Spacing();
+					switch (stage) {
+					case fury::PostProcessStage::PRE_TONEMAP:
+						ImGui::TextDisabled("Pre-tonemap (linear HDR)"); break;
+					case fury::PostProcessStage::TONEMAP:
+						ImGui::TextDisabled("Tonemap"); break;
+					default:
+						ImGui::TextDisabled("Post-tonemap (LDR)"); break;
+					}
+					lastStage = stage;
+					firstRow = false;
+				}
+
+				ImGui::PushID(effect->GetName().c_str());
+				const int idx = findEntry(effect->GetName());
+				bool enabled = isTonemap
+					? settings->IsHDR()
+					: (idx >= 0 && chain[idx].enabled);
+
+				ImGui::AlignTextToFramePadding();
+				const std::string name = elideName(effect->GetName().c_str(), effectControlsW);
+				ImGui::TextUnformatted(name.c_str());
+				if (ImGui::IsItemHovered()) {
+					if (!effect->GetDescription().empty())
+						ImGui::SetTooltip("%s", effect->GetDescription().c_str());
+					else if (name != effect->GetName())
+						ImGui::SetTooltip("%s", effect->GetName().c_str());
+				}
+
+				ImGui::SameLine();
+				if (isTonemap) {
+					ImGui::BeginDisabled();
+					ImGui::Checkbox("Enabled", &enabled);
+					ImGui::EndDisabled();
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+						ImGui::SetTooltip("Tonemapping is automatic: on when HDR is enabled.");
+				} else if (ImGui::Checkbox("Enabled", &enabled)) {
+					if (idx >= 0)
+						settings->SetEffectEnabled(static_cast<unsigned int>(idx), enabled);
+					else
+						settings->AddEffect(effect->GetName(), enabled);
 					Editor::MarkSceneDirty();
 				}
 
-				{
-					static const char* kSizes[] = { "512", "1024", "2048", "4096" };
-					static const int kValues[] = { 512, 1024, 2048, 4096 };
-					int cur = 1;
-					for (int i = 0; i < 4; i++)
-						if (kValues[i] == settings->GetCsmMapSize()) cur = i;
-					if (EditorUi::ComboRow("CSM Map Size", &cur, kSizes, 4)) {
-						settings->SetCsmMapSize(kValues[cur]);
+				ImGui::SameLine();
+				if (ImGui::Button("Edit")) {
+					int editIdx = idx;
+					if (editIdx < 0) {
+						settings->AddEffect(effect->GetName(), isTonemap ? settings->IsHDR() : false);
+						editIdx = static_cast<int>(chain.size()) - 1;
 						Editor::MarkSceneDirty();
 					}
+					g_EditChainIndex = editIdx;
 				}
-
-				{
-					float shadowFar = settings->GetShadowFar();
-					if (EditorUi::DragFloatRow("Shadow Far (0 = camera far)", &shadowFar, 100.0f, 0.0f, 500000.0f)) {
-						settings->SetShadowFar(shadowFar);
-						Editor::MarkSceneDirty();
-					}
-					float blend = settings->GetCsmSplitBlend();
-					if (EditorUi::SliderFloatRow("CSM Split Blend", &blend, 0.0f, 1.0f, "%.2f (lin/log)")) {
-						settings->SetCsmSplitBlend(blend);
-						Editor::MarkSceneDirty();
-					}
-				}
+				ImGui::PopID();
 			}
-		}
-		if (section("Postprocess")) {
-			ImGui::Spacing();
-			if (requireScene()) {
-				auto &chain = settings->GetChainMutable();
-				auto findEntry = [&](const std::string &name) -> int {
-					for (size_t i = 0; i < chain.size(); ++i)
-						if (chain[i].effectName == name) return static_cast<int>(i);
-					return -1;
-				};
-				// An effect's name takes whatever its row's controls leave over.
-				auto elideName = [](const char *name, float controlsW) {
-					return EditorUi::Elide(name, std::max(0.0f, ImGui::GetContentRegionAvail().x - controlsW));
-				};
-				const float enabledW = ImGui::GetFrameHeight() + EditorUi::LabelGap() + ImGui::CalcTextSize("Enabled").x;
-				const float editW = ImGui::CalcTextSize("Edit").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-				const float effectControlsW = enabledW + editW + ImGui::GetStyle().ItemSpacing.x * 2.0f;
-				const float removeW = ImGui::CalcTextSize("Remove").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-				const float unresolvedControlsW = ImGui::CalcTextSize("(unresolved)").x + removeW
-					+ ImGui::GetStyle().ItemSpacing.x * 2.0f;
 
-				fury::PostProcessStage lastStage = fury::PostProcessStage::POST_TONEMAP;
-				bool firstRow = true;
-				for (auto &effect : fury::PostProcessRegistry::GetSortedAll()) {
-					if (!effect) continue;
-					const auto stage = effect->GetStage();
-					const bool isTonemap = (stage == fury::PostProcessStage::TONEMAP);
-
-					if (firstRow || stage != lastStage) {
-						if (!firstRow) ImGui::Spacing();
-						switch (stage) {
-						case fury::PostProcessStage::PRE_TONEMAP:
-							ImGui::TextDisabled("Pre-tonemap (linear HDR)"); break;
-						case fury::PostProcessStage::TONEMAP:
-							ImGui::TextDisabled("Tonemap"); break;
-						default:
-							ImGui::TextDisabled("Post-tonemap (LDR)"); break;
-						}
-						lastStage = stage;
-						firstRow = false;
-					}
-
-					ImGui::PushID(effect->GetName().c_str());
-					const int idx = findEntry(effect->GetName());
-					bool enabled = isTonemap
-						? settings->IsHDR()
-						: (idx >= 0 && chain[idx].enabled);
-
-					ImGui::AlignTextToFramePadding();
-					const std::string name = elideName(effect->GetName().c_str(), effectControlsW);
-					ImGui::TextUnformatted(name.c_str());
-					if (ImGui::IsItemHovered()) {
-						if (!effect->GetDescription().empty())
-							ImGui::SetTooltip("%s", effect->GetDescription().c_str());
-						else if (name != effect->GetName())
-							ImGui::SetTooltip("%s", effect->GetName().c_str());
-					}
-
-					ImGui::SameLine();
-					if (isTonemap) {
-						ImGui::BeginDisabled();
-						ImGui::Checkbox("Enabled", &enabled);
-						ImGui::EndDisabled();
-						if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-							ImGui::SetTooltip("Tonemapping is automatic: on when HDR is enabled.");
-					} else if (ImGui::Checkbox("Enabled", &enabled)) {
-						if (idx >= 0)
-							settings->SetEffectEnabled(static_cast<unsigned int>(idx), enabled);
-						else
-							settings->AddEffect(effect->GetName(), enabled);
-						Editor::MarkSceneDirty();
-					}
-
-					ImGui::SameLine();
-					if (ImGui::Button("Edit")) {
-						int editIdx = idx;
-						if (editIdx < 0) {
-							settings->AddEffect(effect->GetName(), isTonemap ? settings->IsHDR() : false);
-							editIdx = static_cast<int>(chain.size()) - 1;
-							Editor::MarkSceneDirty();
-						}
-						g_EditChainIndex = editIdx;
-					}
+			for (size_t i = 0; i < chain.size(); ++i) {
+				if (fury::PostProcessRegistry::Get(chain[i].effectName)) continue;
+				ImGui::PushID(static_cast<int>(i));
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+				ImGui::AlignTextToFramePadding();
+				const std::string name = elideName(chain[i].effectName.c_str(), unresolvedControlsW);
+				ImGui::TextUnformatted(name.c_str());
+				if (name != chain[i].effectName && ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", chain[i].effectName.c_str());
+				ImGui::PopStyleColor();
+				ImGui::SameLine();
+				ImGui::TextDisabled("(unresolved)");
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Remove")) {
+					settings->RemoveEffect(chain[i].effectName);
+					Editor::MarkSceneDirty();
 					ImGui::PopID();
+					break;
 				}
+				ImGui::PopID();
+			}
 
-				for (size_t i = 0; i < chain.size(); ++i) {
-					if (fury::PostProcessRegistry::Get(chain[i].effectName)) continue;
-					ImGui::PushID(static_cast<int>(i));
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-					ImGui::AlignTextToFramePadding();
-					const std::string name = elideName(chain[i].effectName.c_str(), unresolvedControlsW);
-					ImGui::TextUnformatted(name.c_str());
-					if (name != chain[i].effectName && ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", chain[i].effectName.c_str());
-					ImGui::PopStyleColor();
-					ImGui::SameLine();
-					ImGui::TextDisabled("(unresolved)");
-					ImGui::SameLine();
-					if (ImGui::SmallButton("Remove")) {
-						settings->RemoveEffect(chain[i].effectName);
-						Editor::MarkSceneDirty();
-						ImGui::PopID();
-						break;
-					}
-					ImGui::PopID();
-				}
+			if (g_EditChainIndex >= 0 && !ImGui::IsPopupOpen("EffectSettings"))
+				ImGui::OpenPopup("EffectSettings");
 
-				if (g_EditChainIndex >= 0 && !ImGui::IsPopupOpen("EffectSettings"))
-					ImGui::OpenPopup("EffectSettings");
-
-				if (g_EditChainIndex >= 0 &&
-					ImGui::BeginPopupModal("EffectSettings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-					auto &chainRef = settings->GetChainMutable();
-					if (g_EditChainIndex >= static_cast<int>(chainRef.size())) {
+			if (g_EditChainIndex >= 0 &&
+				ImGui::BeginPopupModal("EffectSettings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+				auto &chainRef = settings->GetChainMutable();
+				if (g_EditChainIndex >= static_cast<int>(chainRef.size())) {
+					g_EditChainIndex = -1;
+					ImGui::CloseCurrentPopup();
+				} else {
+					auto &editEntry = chainRef[g_EditChainIndex];
+					auto editEffect = fury::PostProcessRegistry::Get(editEntry.effectName);
+					if (!editEffect) {
 						g_EditChainIndex = -1;
 						ImGui::CloseCurrentPopup();
 					} else {
-						auto &editEntry = chainRef[g_EditChainIndex];
-						auto editEffect = fury::PostProcessRegistry::Get(editEntry.effectName);
-						if (!editEffect) {
-							g_EditChainIndex = -1;
-							ImGui::CloseCurrentPopup();
-						} else {
-							ImGui::Text("%s uniforms", editEffect->GetName().c_str());
-							if (editEffect->GetStage() == fury::PostProcessStage::TONEMAP)
-								ImGui::TextDisabled("(runs automatically while HDR is on)");
-							ImGui::Separator();
+						ImGui::Text("%s uniforms", editEffect->GetName().c_str());
+						if (editEffect->GetStage() == fury::PostProcessStage::TONEMAP)
+							ImGui::TextDisabled("(runs automatically while HDR is on)");
+						ImGui::Separator();
 
-							std::vector<std::string> names;
-							for (const auto &kv : editEffect->GetUniforms())
-								names.push_back(kv.first);
-							std::sort(names.begin(), names.end());
+						std::vector<std::string> names;
+						for (const auto &kv : editEffect->GetUniforms())
+							names.push_back(kv.first);
+						std::sort(names.begin(), names.end());
 
-							for (const auto &uname : names) {
-								auto declared = editEffect->GetUniforms().at(uname);
-								auto it = editEntry.uniformOverrides.find(uname);
-								auto current = (it != editEntry.uniformOverrides.end() && it->second)
-									? it->second : declared;
+						for (const auto &uname : names) {
+							auto declared = editEffect->GetUniforms().at(uname);
+							auto it = editEntry.uniformOverrides.find(uname);
+							auto current = (it != editEntry.uniformOverrides.end() && it->second)
+								? it->second : declared;
 
-								float v[4] = {0, 0, 0, 0};
-								int arity = 0;
-								if (auto p1 = std::dynamic_pointer_cast<Uniform1f>(current)) { v[0] = p1->GetDataAt(0); arity = 1; }
-								else if (auto p2 = std::dynamic_pointer_cast<Uniform2f>(current)) { v[0] = p2->GetDataAt(0); v[1] = p2->GetDataAt(1); arity = 2; }
-								else if (auto p3 = std::dynamic_pointer_cast<Uniform3f>(current)) { v[0] = p3->GetDataAt(0); v[1] = p3->GetDataAt(1); v[2] = p3->GetDataAt(2); arity = 3; }
-								else if (auto p4 = std::dynamic_pointer_cast<Uniform4f>(current)) { v[0] = p4->GetDataAt(0); v[1] = p4->GetDataAt(1); v[2] = p4->GetDataAt(2); v[3] = p4->GetDataAt(3); arity = 4; }
-								if (arity == 0) continue;
+							float v[4] = {0, 0, 0, 0};
+							int arity = 0;
+							if (auto p1 = std::dynamic_pointer_cast<Uniform1f>(current)) { v[0] = p1->GetDataAt(0); arity = 1; }
+							else if (auto p2 = std::dynamic_pointer_cast<Uniform2f>(current)) { v[0] = p2->GetDataAt(0); v[1] = p2->GetDataAt(1); arity = 2; }
+							else if (auto p3 = std::dynamic_pointer_cast<Uniform3f>(current)) { v[0] = p3->GetDataAt(0); v[1] = p3->GetDataAt(1); v[2] = p3->GetDataAt(2); arity = 3; }
+							else if (auto p4 = std::dynamic_pointer_cast<Uniform4f>(current)) { v[0] = p4->GetDataAt(0); v[1] = p4->GetDataAt(1); v[2] = p4->GetDataAt(2); v[3] = p4->GetDataAt(3); arity = 4; }
+							if (arity == 0) continue;
 
-								auto meta = editEffect->GetUniformMeta(uname);
+							auto meta = editEffect->GetUniformMeta(uname);
 
-								ImGui::PushID(uname.c_str());
-								bool changed = false;
-								bool isColor = uname.find("color") != std::string::npos;
-								if (arity == 1) changed = ImGui::DragFloat(uname.c_str(), v, 0.01f);
-								else if (arity == 2) changed = ImGui::DragFloat2(uname.c_str(), v, 0.01f);
-								else if (arity == 3 && isColor) changed = ImGui::ColorEdit3(uname.c_str(), v);
-								else if (arity == 3) changed = ImGui::DragFloat3(uname.c_str(), v, 0.01f);
-								else changed = ImGui::DragFloat4(uname.c_str(), v, 0.01f);
-								if (meta && (!meta->tip.empty() || meta->hasRange) && ImGui::IsItemHovered()) {
-									std::string tip = meta->tip;
-									if (meta->hasRange) {
-										char range[64];
-										std::snprintf(range, sizeof(range), "%sRange: %g - %g",
-													  tip.empty() ? "" : "\n", meta->min, meta->max);
-										tip += range;
-									}
-									ImGui::SetTooltip("%s", tip.c_str());
+							ImGui::PushID(uname.c_str());
+							bool changed = false;
+							bool isColor = uname.find("color") != std::string::npos;
+							if (arity == 1) changed = ImGui::DragFloat(uname.c_str(), v, 0.01f);
+							else if (arity == 2) changed = ImGui::DragFloat2(uname.c_str(), v, 0.01f);
+							else if (arity == 3 && isColor) changed = ImGui::ColorEdit3(uname.c_str(), v);
+							else if (arity == 3) changed = ImGui::DragFloat3(uname.c_str(), v, 0.01f);
+							else changed = ImGui::DragFloat4(uname.c_str(), v, 0.01f);
+							if (meta && (!meta->tip.empty() || meta->hasRange) && ImGui::IsItemHovered()) {
+								std::string tip = meta->tip;
+								if (meta->hasRange) {
+									char range[64];
+									std::snprintf(range, sizeof(range), "%sRange: %g - %g",
+												  tip.empty() ? "" : "\n", meta->min, meta->max);
+									tip += range;
 								}
-								if (changed && meta && meta->hasRange) {
-									for (int c = 0; c < arity; ++c)
-										v[c] = std::min(std::max(v[c], meta->min), meta->max);
-								}
-								if (changed) {
-									switch (arity) {
-									case 1: editEntry.uniformOverrides[uname] = Uniform1f::Create({v[0]}); break;
-									case 2: editEntry.uniformOverrides[uname] = Uniform2f::Create({v[0], v[1]}); break;
-									case 3: editEntry.uniformOverrides[uname] = Uniform3f::Create({v[0], v[1], v[2]}); break;
-									default: editEntry.uniformOverrides[uname] = Uniform4f::Create({v[0], v[1], v[2], v[3]}); break;
-									}
-									Editor::MarkSceneDirty();
-								}
-								ImGui::PopID();
+								ImGui::SetTooltip("%s", tip.c_str());
 							}
-
-							ImGui::Separator();
-							if (ImGui::Button("Reset to defaults")) {
-								editEntry.uniformOverrides.clear();
+							if (changed && meta && meta->hasRange) {
+								for (int c = 0; c < arity; ++c)
+									v[c] = std::min(std::max(v[c], meta->min), meta->max);
+							}
+							if (changed) {
+								switch (arity) {
+								case 1: editEntry.uniformOverrides[uname] = Uniform1f::Create({v[0]}); break;
+								case 2: editEntry.uniformOverrides[uname] = Uniform2f::Create({v[0], v[1]}); break;
+								case 3: editEntry.uniformOverrides[uname] = Uniform3f::Create({v[0], v[1], v[2]}); break;
+								default: editEntry.uniformOverrides[uname] = Uniform4f::Create({v[0], v[1], v[2], v[3]}); break;
+								}
 								Editor::MarkSceneDirty();
 							}
-							ImGui::SameLine();
-							if (ImGui::Button("Close")) {
-								g_EditChainIndex = -1;
-								ImGui::CloseCurrentPopup();
-							}
+							ImGui::PopID();
+						}
+
+						ImGui::Separator();
+						if (ImGui::Button("Reset to defaults")) {
+							editEntry.uniformOverrides.clear();
+							Editor::MarkSceneDirty();
+						}
+						ImGui::SameLine();
+						if (ImGui::Button("Close")) {
+							g_EditChainIndex = -1;
+							ImGui::CloseCurrentPopup();
 						}
 					}
-					ImGui::EndPopup();
 				}
+				ImGui::EndPopup();
 			}
+			break;
 		}
-		if (section("GPU")) {
+		case SettingsPage::Engine: {
+			if (ImGui::CollapsingHeader("Streaming", sectionFlags)) {
+				ConfigCheckboxRow(*scene, "r.streaming", "Enabled");
+				ConfigCheckboxRow(*scene, "r.streaming.separatePools", "Separate Texture and Mesh Pools");
+				ConfigIntRow(*scene, "r.streaming.poolMiB", "Shared Pool (MiB)", 1, 65536);
+				ConfigIntRow(*scene, "r.streaming.texturePoolMiB", "Texture Pool (MiB)", 1, 65536);
+				ConfigIntRow(*scene, "r.streaming.meshPoolMiB", "Mesh Pool (MiB)", 1, 65536);
+			}
 			ImGui::Spacing();
-			// Tracy profiler switch (change: add-tracy-profiler). Compiled
-			// out entirely unless FURY_WITH_TRACY=ON at configure time.
-			{
-#ifdef TRACY_ENABLE
-				const std::string hint = std::string("Armed on-demand; connect tracy-profiler to capture.")
-					+ (getenv("FURY_TRACY") ? " (env override at startup)" : "");
-				if (EditorUi::CheckboxRow("Tracy Profiler", &g_TracyEnabled, hint.c_str())) {
-					Engine::SetTracyEnabled(g_TracyEnabled);
-				}
-#else
-				ImGui::BeginDisabled();
-				bool off = false;
-				EditorUi::CheckboxRow("Tracy Profiler", &off, "Unavailable: build with -DFURY_WITH_TRACY=ON");
-				ImGui::EndDisabled();
-#endif
-			}
-
-			// Render-thread default for the NEXT launch (the toggle
-			// resolves before the frame loop starts; persists via ini).
-			{
-				extern int g_RenderThreadIni;
-				bool rtOn = (g_RenderThreadIni != 0);
-				const std::string hint = std::string("Rendering on a dedicated thread; applies at next launch.")
-					+ (RenderThread::ResolveEnabled(-1) ? " (currently ON)" : " (currently OFF)");
-				if (EditorUi::CheckboxRow("Render Thread", &rtOn, hint.c_str()))
-				{
-					g_RenderThreadIni = rtOn ? 1 : 0;
-					RenderThread::SetIniDefault(g_RenderThreadIni);
-				}
-			}
-
-			// RHI backend for the NEXT launch (device creation is
-			// startup-only; no runtime switching). Platform matrix only.
-			{
-				extern std::string g_RhiIni;
-				const auto names = RHI::GetSupportedBackendNames();
+			if (ImGui::CollapsingHeader("Runtime", sectionFlags)) {
+				const bool pending = IsPendingRestart("r.rhi");
+				std::vector<std::string> names = RHI::GetSupportedBackendNames();
+				const std::string value = SceneConfigValue(*scene, "r.rhi");
 				int current = 0;
-				for (size_t ni = 0; ni < names.size(); ++ni)
-					if (names[ni] == g_RhiIni) { current = (int)ni; break; }
+				bool found = false;
+				for (size_t i = 0; i < names.size(); ++i)
+					if (names[i] == value) { current = static_cast<int>(i); found = true; }
+				if (!found && !value.empty()) {
+					names.insert(names.begin(), value);
+					current = 0;
+				}
 				const EditorUi::Row rhiRow = EditorUi::RowFor("RHI Backend");
-				if (ImGui::BeginCombo(rhiRow.label(), names[current].c_str()))
-				{
-					for (size_t ni = 0; ni < names.size(); ++ni)
-					{
-						const bool selected = ((int)ni == current);
-						if (ImGui::Selectable(names[ni].c_str(), selected))
-						{
-							g_RhiIni = names[ni];
-							RHI::SetIniBackend(g_RhiIni);
-						}
-						if (selected)
-							ImGui::SetItemDefaultFocus();
+				ImGui::BeginDisabled(pending);
+				if (ImGui::BeginCombo(rhiRow.label(), names.empty() ? "" : names[current].c_str())) {
+					for (size_t i = 0; i < names.size(); ++i) {
+						const bool selected = (static_cast<int>(i) == current);
+						if (ImGui::Selectable(names[i].c_str(), selected))
+							WriteSceneConfig(*scene, "r.rhi", names[i]);
+						if (selected) ImGui::SetItemDefaultFocus();
 					}
 					ImGui::EndCombo();
 				}
+				ImGui::EndDisabled();
 				const std::string hint = std::string("Render backend; applies at next launch (active: ")
 					+ (GRHIDevice != nullptr ? RHI::BackendToString(GRHIDevice->GetBackend()) : "none") + ").";
-				EditorUi::HintTooltip(hint.c_str());
+				EditorUi::HintTooltip(pending ? kRestartHint : hint.c_str());
+
+				ConfigCheckboxRow(*scene, "r.renderThread", "Render Thread",
+					"Rendering on a dedicated thread; applies at next launch.");
+				ConfigCheckboxRow(*scene, "r.tracy", "Tracy Profiler",
+					"Armed on-demand; connect tracy-profiler to capture.");
 			}
+			break;
+		}
+		case SettingsPage::Misc: {
+			if (ImGui::CollapsingHeader("Appearance", sectionFlags)) {
+				int current = GetCurrentThemeIndex();
+				const EditorUi::Row themeRow = EditorUi::RowFor("Theme");
+				if (ImGui::BeginCombo(themeRow.label(), kThemes[current].display_name)) {
+					for (std::size_t i = 0; i < kThemesCount; ++i) {
+						bool is_selected = (current == (int)i);
+						if (ImGui::Selectable(kThemes[i].display_name, is_selected)) {
+							ApplyTheme(static_cast<ETheme>(i));
+							ImGui::MarkIniSettingsDirty();
+						}
+						if (is_selected) ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			ImGui::Spacing();
+			if (ImGui::CollapsingHeader("Import", sectionFlags)) {
+				bool af = GetImportFlag("auto_focus", true);
+				if (EditorUi::CheckboxRow("Auto-Focus on Open", &af)) {
+					SetImportFlag("auto_focus", af);
+				}
+
+				bool v = GetImportFlag("auto_default_sun", true);
+				if (EditorUi::CheckboxRow("Auto-Add Default Sun", &v)) {
+					SetImportFlag("auto_default_sun", v);
+				}
+				bool a = GetImportFlag("auto_scale_detect", true);
+				if (EditorUi::CheckboxRow("Auto-Scale Detection", &a)) {
+					SetImportFlag("auto_scale_detect", a);
+				}
+				// Normal generation for NORMAL-less primitives (GltfImporter).
+				int ng = GetImportFlag("normals_smooth", true) ? 0 : 1;
+				if (EditorUi::ComboRow("Normal Gen", &ng, "Smooth (default)\0Flat\0")) {
+					SetImportFlag("normals_smooth", ng == 0);
+				}
+				// Weld/dedup coincident vertices on import (MeshUtil::OptimizeMesh).
+				bool om = GetImportFlag("optimize_mesh", true);
+				if (EditorUi::CheckboxRow("Optimize Mesh (Weld)", &om)) {
+					SetImportFlag("optimize_mesh", om);
+				}
+			}
+			ImGui::Spacing();
+			if (ImGui::CollapsingHeader("Camera and Snap", sectionFlags)) {
+				if (EditorUi::CheckboxRow("Snap Enabled", &g_SnapEnabled)) {
+					ImGui::MarkIniSettingsDirty();
+				}
+
+				bool snapChanged = EditorUi::DragFloatRow("Translate Step", &g_SnapTranslate, 0.1f, 0.001f, 1000.0f, "%.3f");
+				snapChanged |= EditorUi::DragFloatRow("Rotate Step", &g_SnapRotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
+				snapChanged |= EditorUi::DragFloatRow("Scale Step", &g_SnapScale, 0.01f, 0.001f, 1000.0f, "%.3f");
+				if (snapChanged) ImGui::MarkIniSettingsDirty();
+
+				ImGui::Spacing();
+				if (g_CameraControls.empty()) {
+					ImGui::TextDisabled("(no camera settings registered)");
+				} else {
+					for (auto& c : g_CameraControls) {
+						if (c.kind == "checkbox") {
+							bool value = c.get_b ? c.get_b() : false;
+							if (EditorUi::CheckboxRow(c.label.c_str(), &value)) {
+								if (c.set_b) try {
+										c.set_b(value);
+									} catch (...) {}
+							}
+						} else {
+							float value = c.get_f ? c.get_f() : 0.0f;
+							if (EditorUi::SliderFloatRow(c.label.c_str(), &value, c.vmin, c.vmax)) {
+								if (c.set_f) try {
+										c.set_f(value);
+									} catch (...) {}
+							}
+						}
+					}
+				}
+			}
+			break;
 		}
 	}
 
@@ -1703,7 +1784,7 @@ void RenderConsoleWindow(bool* open) {
 			for (int i = 0; i < 4; ++i) {
 				const bool selected = (filterMask & (1 << i)) != 0;
 				if (ImGui::Selectable(levels[i], selected, ImGuiSelectableFlags_DontClosePopups))
-					Console::Execute("log.filter " + ConsoleFeatures::LogFilterText(filterMask ^ (1 << i)));
+					SetEditorCVarValue("log.filter", ConsoleFeatures::LogFilterText(filterMask ^ (1 << i)));
 			}
 			ImGui::EndCombo();
 		}
@@ -2916,10 +2997,8 @@ void RenderViewportToolbar() {
 	if (remaining > combo_w)
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + remaining - combo_w);
 
-	if (g_ShowGrid != ConsoleFeatures::GetEditorGrid()) {
+	if (g_ShowGrid != ConsoleFeatures::GetEditorGrid())
 		g_ShowGrid = ConsoleFeatures::GetEditorGrid();
-		ImGui::MarkIniSettingsDirty();
-	}
 	bool overlayState[] = {
 		g_ShowGrid,
 		draw_light_bounds,
@@ -3089,11 +3168,8 @@ void RenderViewportToolbar() {
 		ImGui::SetTooltip("Debug views: overlay rows are toggles; Ocean and\n"
 						  "PostProcess submenus are single-select views.");
 
-	if (overlayState[0] != g_ShowGrid) {
-		g_ShowGrid = overlayState[0];
-		ConsoleFeatures::SetEditorGrid(g_ShowGrid);
-		ImGui::MarkIniSettingsDirty();
-	}
+	if (overlayState[0] != g_ShowGrid)
+		SetEditorCVarValue("r.debug.grid", overlayState[0] ? "1" : "0");
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS, overlayState[1]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::MESH_BOUNDS, overlayState[2]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS, overlayState[3]);

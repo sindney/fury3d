@@ -97,7 +97,7 @@ When `FURY_WITH_TRACY_GPU` is ON (default ON when `FURY_WITH_TRACY` is ON), the 
 
 ### Requirement: Collection SHALL be on-demand and runtime-controllable
 
-Enabled builds SHALL define `TRACY_ON_DEMAND` so no profiling data is gathered until a profiler connects. Setting the environment variable `FURY_TRACY=0` before startup SHALL disable collection entirely for that run. The editor SHALL persist a `Tracy=0|1` entry in its imgui.ini settings registry, mirroring the env override.
+Enabled builds SHALL define `TRACY_ON_DEMAND` so no profiling data is gathered until a profiler connects. Setting the environment variable `FURY_TRACY=0` before startup SHALL disable collection entirely for that run. The registry SHALL provide a runtime CVar `r.tracy`, stored in the scene's sibling config file when a scene wants it, whose setter enables or disables collection for the running process. The editor SHALL expose it under Project > Engine and SHALL NOT persist a Tracy key in `imgui.ini`.
 
 #### Scenario: Connect mid-session
 
@@ -108,6 +108,16 @@ Enabled builds SHALL define `TRACY_ON_DEMAND` so no profiling data is gathered u
 
 - **WHEN** the app is started with `FURY_TRACY=0`
 - **THEN** a connecting profiler receives no zone data for that run
+
+#### Scenario: Scene config arms collection
+
+- **WHEN** a scene whose config has `r.tracy` = `"1"` is loaded in a Tracy-enabled build
+- **THEN** collection is armed for the running process
+
+#### Scenario: Editor toggle follows the scene
+
+- **WHEN** the user toggles the Tracy row in Project Settings
+- **THEN** the scene's config holds the new `r.tracy` value, the running process follows it, and the scene is marked dirty
 
 ### Requirement: The capture workflow SHALL be documented and validated end-to-end
 

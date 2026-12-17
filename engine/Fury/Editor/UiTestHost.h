@@ -67,6 +67,11 @@ namespace fury
 		void QueueSaveDialogResult(const std::string &path);
 		bool ConsumeOpenDialogResult(std::string &out);
 		bool ConsumeSaveDialogResult(std::string &out);
+
+		// Restart-in-place requests; a run records them instead of
+		// relaunching the editor.
+		void RecordRestartRequest(const std::string &scenePath);
+		const std::string &LastRestartRequest();
 	}
 }
 

@@ -79,8 +79,11 @@ namespace fury
 		switch (source)
 		{
 		case ConsoleSetBy::Constructor: return "constructor";
-		case ConsoleSetBy::Settings: return "settings";
+		case ConsoleSetBy::Base: return "base";
+		case ConsoleSetBy::Default: return "default";
 		case ConsoleSetBy::LuaStartup: return "lua";
+		case ConsoleSetBy::Scene: return "scene";
+		case ConsoleSetBy::Editor: return "editor";
 		case ConsoleSetBy::Environment: return "environment";
 		case ConsoleSetBy::CommandLine: return "commandline";
 		case ConsoleSetBy::Code: return "code";
@@ -157,6 +160,12 @@ namespace fury
 	}
 
 	bool ConsoleEntry::SetValue(const std::string&, ConsoleSetBy, std::string& error)
+	{
+		error = Descriptor().name + " is a command";
+		return false;
+	}
+
+	bool ConsoleEntry::ResetToDefault(std::string& error)
 	{
 		error = Descriptor().name + " is a command";
 		return false;
@@ -433,6 +442,17 @@ namespace fury
 		auto entry = Find(name);
 		if (!entry) return ConsoleResult::Unhandled("Unknown console variable '" + name + "'");
 		return Set(name, value, entry->LastSetBy());
+	}
+
+	void ConsoleManager::ResetToDefaults()
+	{
+		for (const auto& entry : EnumerateEntries())
+		{
+			if (entry->Descriptor().kind != ConsoleKind::Variable) continue;
+			if (HasConsoleFlag(entry->Descriptor().flags, ConsoleFlags::StartupReadOnly)) continue;
+			std::string error;
+			entry->ResetToDefault(error);
+		}
 	}
 
 	void ConsoleManager::CloseStartupWindow()

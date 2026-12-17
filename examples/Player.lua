@@ -5,12 +5,15 @@
 --   ./fury Player.lua Projects/outdoor/outdoor_physics.bin
 --
 -- Contract (play-mode spec):
+--   * apply the boot scene's config before Engine.run (startup settings)
 --   * load the scene named by arg[1]
 --   * apply its renderSettings to a fresh pipeline (HDR/CSM/postfx chain)
 --   * activate the first enabled PlayerController - its bound camera renders
 --   * no enabled controller -> spawn a free-fly camera framed on the scene
 --   * no editor camera, no Editor.* calls (they no-op outside furye anyway)
 --   * Escape closes the window (ends the play session)
+
+local BootConfig = assert(load(assert(FileUtil.LoadString("BootConfig.lua")), "@BootConfig.lua"))()
 
 local octree = nil
 local cluster_lod_debug = os.getenv("FURY_CLUSTER_LOD_DEBUG") or ""
@@ -238,6 +241,8 @@ local run_options = {}
 if os.getenv("FURY_MAX_FPS") == "0" then
     run_options.max_fps = false
 end
+
+BootConfig.apply(arg and arg[1])
 
 Engine.run({
     on_init     = on_init,

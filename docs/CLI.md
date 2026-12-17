@@ -196,11 +196,22 @@ r.streaming.pause 1
 r.gi 0
 ```
 
-`fury --console-doc <path>` regenerates the Markdown registry reference without creating a window. Repeated generation on one build is byte-identical. The existing `FURY_DOCGEN` post-build flow also updates `docs/CONSOLE_API.md`.
+`fury --console-doc <path> [config-directory]` regenerates the Markdown registry reference without creating a window, and with it the generated base layer files `BaseEngine.json` and `BaseEditor.json` in the config directory (default `Resource/Config`). Repeated generation on one build is byte-identical. The existing `FURY_DOCGEN` post-build flow also updates `docs/CONSOLE_API.md`.
 
-### Persistent CVar settings
+### Config layers and the scene config
 
-Windowed launches load `Saved/Config/Console.json` beneath the launch working directory before Lua, RHI, and render-thread startup. This is a direct loose file, not a pak asset. Set `FURY_CONSOLE_CONFIG` to use another path, or to `off` to disable loading and saving. Offline/headless subcommands that do not initialize the engine do not load or save this file.
+Console variables resolve from layers, lowest priority first:
+
+1. hardcoded registry default
+2. `Resource/Config/BaseEngine.json` (generated from the registry)
+3. `Config/DefaultEngine.json` (optional, hand-edited, relative to the working directory)
+4. per-launch default overrides (`Engine.run` options `rhi`, `render_thread`, streaming options)
+5. the scene's config: `<scene file name>.config.json` next to the scene
+6. editor layers, editor only: `Resource/Config/BaseEditor.json` (generated), `Config/DefaultEditor.json`, the editor's `imgui.ini` values
+7. environment, command line
+8. live code and console writes
+
+Layer files and scene configs share one schema:
 
 ```json
 {
@@ -213,11 +224,13 @@ Windowed launches load `Saved/Config/Console.json` beneath the launch working di
 }
 ```
 
-Names are case-insensitive registry names; values are strings parsed by the normal CVar validators. Source priority is `constructor < settings < lua startup < environment < command line < code < console`. Scene-backed values apply once after Lua `on_init` and before the first frame. Unknown entries survive later saves, and malformed files are reported without aborting startup or being overwritten.
+Names are case-insensitive registry names; values are strings parsed by the normal CVar validators. An unknown name, a command name, or an invalid value warns and is not applied; a scene keeps such an entry so a save preserves it. Which registry groups go into which generated base file is decided by `Resource/Config/layers.json`.
 
-Successful interactive edits to ordinary runtime CVars autosave at frame end and shutdown. Programmatic `code` writes and per-launch CLI overrides do not autosave. Saves are atomic. `console.save` flushes immediately, `console.reload` reloads ordinary runtime values, and `console.reset <name>` restores a default and removes its override.
+Loading a scene rebuilds the layers below the scene and applies the scene's config, so opening scenes in any order gives the same values and a console edit never leaks into the next scene. A scene's config is read from the loose file first and from a mounted pak second; a game can save a loose override with `Scene.SaveConfig()` without rewriting the scene document or the pak.
 
-`r.rhi` and `r.renderThread` are startup-read-only: JSON, Lua startup options, environment, and CLI can set them during startup, while runtime code/console writes are rejected. `console.setstartup <name> <value>` and Lua `Console.SetStartup(name, value)` change only the next-run JSON value. The active RHI or thread mode never changes at runtime.
+Console typing and code writes change the running session only. Persisted values come from the editor's Settings window, the Lua scene config API, and direct edits of a config file. There is no global settings file.
+
+`r.rhi` and `r.renderThread` are startup-read-only: they resolve through the layers before device creation (command line > environment > scene config > per-launch default override > default files > hardcoded default), and runtime code/console writes are rejected. A Lua game applies its boot scene's entries with `Scene.ReadConfig` and `Console.SetStartup` before `Engine.run`; the editor launcher applies the config of a scene passed on its command line. A scene loaded without its startup values applied logs a warning naming each entry that differs. The active RHI or thread mode never changes at runtime.
 
 ### Live stats and snapshot dumps
 
@@ -253,9 +266,9 @@ at engine startup, first source winning:
 
 1. `--rhi=` CLI arg
 2. `FURY_RHI` environment variable
-3. Lua `Engine.run` option (`Engine.run(cb, { rhi = "vulkan" })`)
-4. shared JSON CVar setting (`r.rhi`)
-5. editor ini setting (`imgui.ini` `[FuryEditor][Editor] RHI=<name>`)
+3. the boot scene's config (`r.rhi`)
+4. Lua `Engine.run` option (`Engine.run(cb, { rhi = "vulkan" })`)
+5. `Config/DefaultEngine.json`, then `Resource/Config/BaseEngine.json`
 6. platform default: `opengl`
 
 Platform support matrix: Windows `opengl, vulkan`; macOS
@@ -848,8 +861,8 @@ manifest into the output pak:
   and other external file assets;
 - the scene file itself, stored byte-for-byte as the pak's **boot
   entry**, keyed by its canonical path;
-- `Player.lua` when a loose one exists in the working directory, so
-  `fury <game.pak>` runs it from the pak.
+- the scene's sibling config, when present;
+- `Player.lua`, `BootConfig.lua`, and `Resource/Config/BaseEngine.json` when present in the working directory, so `fury <game.pak>` can boot directly from the pak.
 
 **Compression.** `lz4` stores each entry as LZ4 in 64 KB blocks; an entry
 whose compressed blocks total >= its source size is stored raw instead

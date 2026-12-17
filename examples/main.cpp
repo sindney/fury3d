@@ -40,6 +40,7 @@
 
 #include <Fury/AssetBackend.h>
 #include <Fury/Cli.h>
+#include <Fury/ConsoleManager.h>
 #include <Fury/Editor/Editor.h>
 #if defined(FURY_UI_TEST_HOST)
 #include <Fury/Editor/UiTestHost.h>
@@ -55,6 +56,7 @@
 #include <Fury/PhysicsWorld.h>
 #include <Fury/RenderThread.h>
 #include <Fury/RHI/RHIBackend.h>
+#include <Fury/Scene.h>
 
 #undef near
 #undef far
@@ -164,7 +166,8 @@ namespace
 	// of range), in which case main() returns 1.
 	bool ParseLauncherFlags(int argc, char **argv,
 		fury::LuaBindings::LauncherEngineOptions &out_options,
-		std::vector<std::string> &out_filtered)
+		std::vector<std::string> &out_filtered,
+		std::vector<int> &out_filtered_indices)
 	{
 		for (int i = 2; i < argc; ++i)
 		{
@@ -389,6 +392,7 @@ namespace
 				continue;
 #endif
 			out_filtered.push_back(a);
+			out_filtered_indices.push_back(i);
 		}
 		return true;
 	}
@@ -735,6 +739,7 @@ int main(int argc, char *argv[])
 	// the rest of argv flows on to the Lua `arg` table.
 	fury::LuaBindings::LauncherEngineOptions launcher_options;
 	std::vector<std::string> filtered_args;
+	std::vector<int> filtered_arg_indices;
 
 	// A bare `--rhi=<backend>` at argv[1] is a launcher flag, not a script
 	// path: the default launcher script runs with the backend selected.
@@ -750,16 +755,23 @@ int main(int argc, char *argv[])
 		arg1_is_rhi = true;
 	}
 
-	if (!ParseLauncherFlags(argc, argv, launcher_options, filtered_args))
+	if (!ParseLauncherFlags(argc, argv, launcher_options, filtered_args, filtered_arg_indices))
 		return 1;
+
+#if WITH_EDITOR
+	// Restart-in-place relaunches with the original arguments and the
+	// open scene as the first positional argument.
+	fury::Editor::SetLaunchArguments(std::vector<std::string>(argv + 1, argv + argc),
+		filtered_arg_indices.empty() ? -1 : filtered_arg_indices.front() - 1);
+#endif
 
 	// Otherwise: existing Lua launcher behavior.
 	sf::Vector2u window_size{1280, 720};
 	sf::Vector2i window_pos{-1, -1};
 #if defined(FURY_UI_TEST_HOST)
 	// Isolated run: point the editor's early manual ini readers at the
-	// artifact dir BEFORE GetPersistedWindowSize / GetPersistedRhiBackend
-	// scan them, so user settings never shape (or get touched by) a run.
+	// artifact dir BEFORE GetPersistedWindowSize scans them, so user
+	// settings never shape (or get touched by) a run.
 	if (fury::UiTestHost::Active())
 		fury::Editor::SetPersistedIniPath(fury::UiTestHost::IniOverridePath());
 #endif
@@ -811,6 +823,37 @@ int main(int argc, char *argv[])
 	// may still change it later via Log.SetLevel().
 	if (launcher_options.log_level >= 0)
 		fury::Log<0>::Instance()->SetLevel(static_cast<fury::LogLevel>(launcher_options.log_level));
+
+#if WITH_EDITOR
+	// A scene passed on the command line decides its startup-read-only
+	// settings before device creation.
+	if (!filtered_args.empty())
+	{
+		// Same resolution as Editor.lua's resolve_startup_scene.
+		const std::string argument = filtered_args.front();
+		std::string scene;
+		for (const char *prefix : { "", "Projects/", "Resource/Scene/" })
+		{
+			const std::string candidate = fury::FileUtil::GetAbsPath(prefix + argument);
+			if (!fury::FileUtil::FileExist(candidate)) continue;
+			scene = candidate;
+			break;
+		}
+		if (!scene.empty())
+		{
+			for (const auto &pair : fury::Scene::ReadConfigFile(scene))
+			{
+				auto entry = fury::ConsoleManager::Instance().Find(pair.first);
+				if (!entry || !fury::HasConsoleFlag(entry->Descriptor().flags, fury::ConsoleFlags::StartupReadOnly))
+					continue;
+				fury::ConsoleResult result = fury::ConsoleManager::Instance().Set(pair.first, pair.second, fury::ConsoleSetBy::Scene);
+				if (result.status != fury::ConsoleStatus::Success)
+					FURYW << "startup scene config: " << result.text;
+			}
+		}
+	}
+	fury::Editor::LoadStartupCVars();
+#endif
 
 	// Play-mode gate: the plain runtime simulates physics; the editor never
 	// does (it launches a fury child process for play sessions instead).

@@ -128,36 +128,66 @@ namespace
 
 		int layered = 0;
 		ConsoleVariableRef<int> layered_variable("layered", layered, "Layered priority", "test", ConsoleFlags::Runtime, &manager);
-		CHECK(manager.Set("layered", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Success);
-		CHECK(manager.Set("layered", "2", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Success);
-		CHECK(manager.Set("layered", "3", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
-		CHECK(manager.Set("layered", "3", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
-		CHECK(manager.Set("layered", "4", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Error);
-		CHECK(manager.Set("layered", "4", ConsoleSetBy::CommandLine).status == ConsoleStatus::Success);
-		CHECK(manager.Set("layered", "5", ConsoleSetBy::Code).status == ConsoleStatus::Success);
-		CHECK(manager.Set("layered", "6", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
-		CHECK(manager.Set("layered", "6", ConsoleSetBy::Console).status == ConsoleStatus::Success);
-		CHECK(layered == 6);
-		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Settings)) == "settings");
+		CHECK(manager.Set("layered", "1", ConsoleSetBy::Base).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "2", ConsoleSetBy::Default).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "3", ConsoleSetBy::Base).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "3", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "4", ConsoleSetBy::Default).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "4", ConsoleSetBy::Scene).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "5", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "5", ConsoleSetBy::Editor).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "6", ConsoleSetBy::Scene).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "6", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "7", ConsoleSetBy::Editor).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "7", ConsoleSetBy::CommandLine).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "8", ConsoleSetBy::Environment).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "8", ConsoleSetBy::Code).status == ConsoleStatus::Success);
+		CHECK(manager.Set("layered", "9", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
+		CHECK(manager.Set("layered", "9", ConsoleSetBy::Console).status == ConsoleStatus::Success);
+		CHECK(layered == 9);
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Base)) == "base");
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Default)) == "default");
 		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::LuaStartup)) == "lua");
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Scene)) == "scene");
+		CHECK(std::string(ConsoleSetByName(ConsoleSetBy::Editor)) == "editor");
 
 		ConsoleStartupReadOnlyVariable<int> launch("launch", 0, "Launch option", "test", &manager);
-		CHECK(manager.Set("launch", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "1", ConsoleSetBy::Base).status == ConsoleStatus::Success);
 		CHECK(manager.Set("launch", "2", ConsoleSetBy::LuaStartup).status == ConsoleStatus::Success);
-		CHECK(manager.Set("launch", "3", ConsoleSetBy::Code).status == ConsoleStatus::Error);
-		CHECK(manager.Set("launch", "3", ConsoleSetBy::Console).status == ConsoleStatus::Error);
-		CHECK(manager.Set("launch", "3", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "3", ConsoleSetBy::Scene).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "4", ConsoleSetBy::Code).status == ConsoleStatus::Error);
+		CHECK(manager.Set("launch", "4", ConsoleSetBy::Console).status == ConsoleStatus::Error);
+		CHECK(manager.Set("launch", "4", ConsoleSetBy::Environment).status == ConsoleStatus::Success);
 		CHECK(Contains(manager.Execute("launch ?"), "read-only,startup-only"));
 		manager.CloseStartupWindow();
 		CHECK(!manager.StartupWindowOpen());
-		CHECK(manager.Set("launch", "4", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
+		CHECK(manager.Set("launch", "5", ConsoleSetBy::CommandLine).status == ConsoleStatus::Error);
 		std::string current;
 		std::string get_error;
 		CHECK(manager.Find("launch")->GetValue(current, get_error));
-		CHECK(current == "3");
+		CHECK(current == "4");
 		ConsoleStartupReadOnlyVariable<int> late("late", 0, "Late option", "test", &manager);
-		CHECK(manager.Set("late", "1", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
-		CHECK(manager.Set("readonly", "6", ConsoleSetBy::Settings).status == ConsoleStatus::Error);
+		CHECK(manager.Set("late", "1", ConsoleSetBy::Base).status == ConsoleStatus::Error);
+		CHECK(manager.Set("readonly", "6", ConsoleSetBy::Base).status == ConsoleStatus::Error);
+	}
+
+	void TestResetToDefaults()
+	{
+		ConsoleManager manager;
+		int value = 1;
+		int startup = 1;
+		ConsoleVariableRef<int> variable("value", value, "Value", "test", ConsoleFlags::Runtime, &manager);
+		ConsoleVariableRef<int> launch("launch", startup, "Launch option", "test",
+			ConsoleFlags::StartupReadOnly, &manager);
+		CHECK(manager.Set("value", "5", ConsoleSetBy::Console).status == ConsoleStatus::Success);
+		CHECK(manager.Set("launch", "7", ConsoleSetBy::CommandLine).status == ConsoleStatus::Success);
+
+		manager.ResetToDefaults();
+		CHECK(value == 1);
+		CHECK(manager.Find("value")->LastSetBy() == ConsoleSetBy::Constructor);
+		CHECK(startup == 7);
+		CHECK(manager.Find("launch")->LastSetBy() == ConsoleSetBy::CommandLine);
+		CHECK(manager.Set("value", "2", ConsoleSetBy::Base).status == ConsoleStatus::Success);
 	}
 
 	void TestAccessorsAndCommands()
@@ -273,6 +303,7 @@ int main()
 	TestRegistrationAndLifetime();
 	TestParsingAndValidation();
 	TestPrioritiesAndFlags();
+	TestResetToDefaults();
 	TestAccessorsAndCommands();
 	TestDeterministicList();
 	TestFuzzyCompletion();

@@ -1,13 +1,15 @@
 #include "ConsoleFeatures.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <vector>
 
 #include "ConsoleManager.h"
-#include "ConsoleSettings.h"
+#include "ConfigLayers.h"
 #include "AssetStreamingRuntime.h"
+#include "Engine.h"
 #include "FileUtil.h"
 #include "GpuCapture.h"
 #include "PostProcessRegistry.h"
@@ -50,18 +52,20 @@ namespace fury
 				}
 			}
 
-			std::shared_ptr<RenderSettings> Settings(std::string& error)
+			std::atomic<int> s_BatchDepth{ 0 };
+
+			// Scene render state: the active scene's, or a process-wide
+			// fallback while no scene is active.
+			std::shared_ptr<RenderSettings> Settings()
 			{
-				auto settings = Scene::Active ? Scene::Active->GetRenderSettings() : nullptr;
-				if (!settings) error = "an active scene with render settings is required";
-				return settings;
+				if (Scene::Active) return Scene::Active->GetRenderSettings();
+				static std::shared_ptr<RenderSettings> fallback = std::make_shared<RenderSettings>();
+				return fallback;
 			}
 
-			bool RequirePipeline(std::string& error)
+			bool PushToPipeline()
 			{
-				if (Pipeline::Active) return true;
-				error = "an active pipeline is required";
-				return false;
+				return Pipeline::Active != nullptr && s_BatchDepth.load() == 0;
 			}
 
 			template<typename T>
@@ -91,70 +95,76 @@ namespace fury
 					"Enable the render thread for startup; restart required", "render", nullptr));
 
 				AddAccessor<bool>(entries, "r.csm",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsCascadedShadowMap(); return true; },
+					[](bool& value, std::string&) { value = Settings()->IsCascadedShadowMap(); return true; },
 					[](const bool& value, std::string& error) { return SetCascadedShadowMap(value, error); }, true,
 					"Enable cascaded shadow maps", "shadow");
 				AddAccessor<int>(entries, "r.csm.split",
-					[](int& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetCsmSplitCount(); return true; },
-					[](const int& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetCsmSplitCount(value); return true; }, 4,
+					[](int& value, std::string&) { value = Settings()->GetCsmSplitCount(); return true; },
+					[](const int& value, std::string&) { Settings()->SetCsmSplitCount(value); return true; }, 4,
 					"Active cascade count", "shadow", [](const int& value, std::string& error) {
 						if (value >= 1 && value <= 4) return true; error = "r.csm.split must be in 1..4"; return false;
 					});
 				AddAccessor<float>(entries, "r.csm.splitBlend",
-					[](float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetCsmSplitBlend(); return true; },
-					[](const float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetCsmSplitBlend(value); return true; }, 0.7f,
+					[](float& value, std::string&) { value = Settings()->GetCsmSplitBlend(); return true; },
+					[](const float& value, std::string&) { Settings()->SetCsmSplitBlend(value); return true; }, 0.7f,
 					"Blend linear and logarithmic cascade splits", "shadow", [](const float& value, std::string& error) {
 						if (value >= 0.0f && value <= 1.0f) return true; error = "r.csm.splitBlend must be in 0..1"; return false;
 					});
 				AddAccessor<int>(entries, "r.csm.mapSize",
-					[](int& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetCsmMapSize(); return true; },
-					[](const int& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetCsmMapSize(value); return true; }, 2048,
+					[](int& value, std::string&) { value = Settings()->GetCsmMapSize(); return true; },
+					[](const int& value, std::string&) { Settings()->SetCsmMapSize(value); return true; }, 2048,
 					"Cascade depth map resolution", "shadow", [](const int& value, std::string& error) {
 						if (value == 512 || value == 1024 || value == 2048 || value == 4096) return true;
 						error = "r.csm.mapSize must be 512, 1024, 2048, or 4096"; return false;
 					});
 				AddAccessor<float>(entries, "r.csm.far",
-					[](float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetShadowFar(); return true; },
-					[](const float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetShadowFar(value); return true; }, 20000.0f,
+					[](float& value, std::string&) { value = Settings()->GetShadowFar(); return true; },
+					[](const float& value, std::string&) { Settings()->SetShadowFar(value); return true; }, 20000.0f,
 					"Shadow distance in cm; zero uses the camera far plane", "shadow", [](const float& value, std::string& error) {
 						if (value >= 0.0f) return true; error = "r.csm.far must be non-negative"; return false;
 					});
 				AddAccessor<bool>(entries, "r.hdr",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsHDR(); return true; },
+					[](bool& value, std::string&) { value = Settings()->IsHDR(); return true; },
 					[](const bool& value, std::string& error) { return SetHDR(value, error); }, false,
 					"Enable HDR targets and ACES tonemapping", "render");
 				AddAccessor<bool>(entries, "r.clustered",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsClusteredLighting(); return true; },
-					[](const bool& value, std::string& error) {
-						auto settings = Settings(error); if (!settings || !RequirePipeline(error)) return false;
-						settings->SetClusteredLighting(value); Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTERED_LIGHTING, value); return true;
+					[](bool& value, std::string&) { value = Settings()->IsClusteredLighting(); return true; },
+					[](const bool& value, std::string&) {
+						Settings()->SetClusteredLighting(value);
+						if (PushToPipeline()) Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTERED_LIGHTING, value);
+						return true;
 					}, false, "Enable clustered lighting", "render");
 				AddAccessor<bool>(entries, "r.clusterLod",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsClusterLodEnabled(); return true; },
-					[](const bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetClusterLodEnabled(value); return true; }, false,
+					[](bool& value, std::string&) { value = Settings()->IsClusterLodEnabled(); return true; },
+					[](const bool& value, std::string&) { Settings()->SetClusterLodEnabled(value); return true; }, false,
 					"Enable GPU cluster LOD rendering", "render");
 				AddAccessor<float>(entries, "r.clusterLod.error",
-					[](float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetClusterLodScreenError(); return true; },
-					[](const float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetClusterLodScreenError(value); return true; }, 1.0f,
+					[](float& value, std::string&) { value = Settings()->GetClusterLodScreenError(); return true; },
+					[](const float& value, std::string&) { Settings()->SetClusterLodScreenError(value); return true; }, 1.0f,
 					"Cluster LOD screen-space error threshold", "render", [](const float& value, std::string& error) {
 						if (value >= 0.0001f && value <= 64.0f) return true; error = "r.clusterLod.error must be in 0.0001..64"; return false;
 					});
 				AddAccessor<bool>(entries, "r.visibility",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsVisibilityBufferEnabled(); return true; },
-					[](const bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetVisibilityBufferEnabled(value); return true; }, false,
+					[](bool& value, std::string&) { value = Settings()->IsVisibilityBufferEnabled(); return true; },
+					[](const bool& value, std::string&) { Settings()->SetVisibilityBufferEnabled(value); return true; }, false,
 					"Enable visibility-buffer rendering", "render");
 				AddAccessor<float>(entries, "r.visibility.threshold",
-					[](float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->GetVisibilitySoftwareThreshold(); return true; },
-					[](const float& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; settings->SetVisibilitySoftwareThreshold(value); return true; }, 64.0f,
+					[](float& value, std::string&) { value = Settings()->GetVisibilitySoftwareThreshold(); return true; },
+					[](const float& value, std::string&) { Settings()->SetVisibilitySoftwareThreshold(value); return true; }, 64.0f,
 					"Software visibility small-triangle threshold in pixels", "render", [](const float& value, std::string& error) {
 						if (value >= 1.0f) return true; error = "r.visibility.threshold must be at least 1"; return false;
 					});
 				AddAccessor<bool>(entries, "r.vegetation.prez",
-					[](bool& value, std::string& error) { auto settings = Settings(error); if (!settings) return false; value = settings->IsVegetationPreZ(); return true; },
-					[](const bool& value, std::string& error) {
-						auto settings = Settings(error); if (!settings) return false; settings->SetVegetationPreZ(value);
-						if (Pipeline::Active) Pipeline::Active->SetSwitch(PipelineSwitch::VEGETATION_PREZ, value); return true;
+					[](bool& value, std::string&) { value = Settings()->IsVegetationPreZ(); return true; },
+					[](const bool& value, std::string&) {
+						Settings()->SetVegetationPreZ(value);
+						if (PushToPipeline()) Pipeline::Active->SetSwitch(PipelineSwitch::VEGETATION_PREZ, value);
+						return true;
 					}, true, "Enable the vegetation depth pre-pass", "render");
+				AddAccessor<bool>(entries, "r.tracy",
+					[](bool& value, std::string&) { value = Engine::IsTracyEnabled(); return true; },
+					[](const bool& value, std::string&) { Engine::SetTracyEnabled(value); return true; }, true,
+					"Enable Tracy profiler collection", "render");
 			}
 
 			void AddDebugVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
@@ -190,16 +200,25 @@ namespace fury
 			void AddStreamingVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
 			{
 				AddAccessor<bool>(entries, "r.streaming",
-					[](bool& value, std::string&) { value = AssetStreamingRuntime::Enabled(); return true; },
+					[](bool& value, std::string&) { value = AssetStreamingRuntime::Configuration().enabled; return true; },
 					[](const bool& value, std::string& error) { return SetStreamingValue("streaming", value ? "1" : "0", error); }, true,
 					"Enable asynchronous texture and mesh streaming", "streaming");
 				AddAccessor<bool>(entries, "r.streaming.pause",
-					[](bool& value, std::string& error) { auto manager = AssetStreamingRuntime::Manager(); if (!manager) { error = "streaming manager is unavailable"; return false; } value = manager->Paused(); return true; },
-					[](const bool& value, std::string& error) { auto manager = AssetStreamingRuntime::Manager(); if (!manager) { error = "streaming manager is unavailable"; return false; } if (value) manager->Pause(); else manager->Resume(); return true; }, false,
+					[](bool& value, std::string&) { auto manager = AssetStreamingRuntime::Manager(); value = manager && manager->Paused(); return true; },
+					[](const bool& value, std::string& error) {
+						auto manager = AssetStreamingRuntime::Manager();
+						if (manager) { if (value) manager->Pause(); else manager->Resume(); }
+						else if (value) { error = "streaming manager is unavailable"; return false; }
+						return true;
+					}, false,
 					"Pause streaming promotion and eviction", "streaming");
 				AddAccessor<bool>(entries, "r.streaming.forceFullDetail",
-					[](bool& value, std::string& error) { auto manager = AssetStreamingRuntime::Manager(); if (!manager) { error = "streaming manager is unavailable"; return false; } value = manager->FullDetailForced(); return true; },
-					[](const bool& value, std::string& error) { auto manager = AssetStreamingRuntime::Manager(); if (!manager) { error = "streaming manager is unavailable"; return false; } manager->ForceFullDetail(value); return true; }, false,
+					[](bool& value, std::string&) { auto manager = AssetStreamingRuntime::Manager(); value = manager && manager->FullDetailForced(); return true; },
+					[](const bool& value, std::string& error) {
+						if (auto manager = AssetStreamingRuntime::Manager()) manager->ForceFullDetail(value);
+						else if (value) { error = "streaming manager is unavailable"; return false; }
+						return true;
+					}, false,
 					"Force the finest streaming detail", "streaming");
 				AddAccessor<bool>(entries, "r.streaming.separatePools",
 					[](bool& value, std::string&) { value = AssetStreamingRuntime::Configuration().separate_pools; return true; },
@@ -258,32 +277,6 @@ namespace fury
 				if (!AssetStreamingRuntime::Manager()) return ConsoleResult::Error("streaming manager is unavailable");
 				AssetStreamingRuntime::Flush(fullDetail);
 				return ConsoleResult::Success("streaming flush complete");
-			}
-
-			ConsoleResult SettingsSaveCommand(const std::vector<std::string>& args)
-			{
-				if (!args.empty()) return ConsoleResult::Error("usage: console.save");
-				std::string error;
-				if (!ConsoleSettings::Instance().Flush(error)) return ConsoleResult::Error(error);
-				return ConsoleResult::Success("console settings saved");
-			}
-
-			ConsoleResult SettingsReloadCommand(const std::vector<std::string>& args)
-			{
-				if (!args.empty()) return ConsoleResult::Error("usage: console.reload");
-				return ConsoleSettings::Instance().Reload();
-			}
-
-			ConsoleResult SettingsResetCommand(const std::vector<std::string>& args)
-			{
-				if (args.size() != 1) return ConsoleResult::Error("usage: console.reset <name>");
-				return ConsoleSettings::Instance().Reset(args[0]);
-			}
-
-			ConsoleResult SettingsSetStartupCommand(const std::vector<std::string>& args)
-			{
-				if (args.size() != 2) return ConsoleResult::Error("usage: console.setstartup <name> <value>");
-				return ConsoleSettings::Instance().SetStartup(args[0], args[1]);
 			}
 
 			void AddGIVariables(std::vector<std::unique_ptr<ConsoleRegistration>>& entries)
@@ -369,8 +362,7 @@ namespace fury
 
 			RenderChainEntry* FindEffect(const std::string& name, std::string& error)
 			{
-				auto settings = Settings(error);
-				if (!settings) return nullptr;
+				auto settings = Settings();
 				if (!PostProcessRegistry::Get(name))
 				{
 					error = "postprocess effect '" + name + "' is not registered";
@@ -491,14 +483,6 @@ namespace fury
 					AddStreamingVariables(entries);
 					AddGIVariables(entries);
 					AddLogVariables(entries);
-					entries.push_back(std::make_unique<ConsoleCommand>("console.save", "",
-						"Flush pending CVar settings to disk", "console", SettingsSaveCommand));
-					entries.push_back(std::make_unique<ConsoleCommand>("console.reload", "",
-						"Reload CVar settings; startup-only values apply next launch", "console", SettingsReloadCommand));
-					entries.push_back(std::make_unique<ConsoleCommand>("console.reset", "<name>",
-						"Reset a CVar and remove its persisted override", "console", SettingsResetCommand));
-					entries.push_back(std::make_unique<ConsoleCommand>("console.setstartup", "<name> <value>",
-						"Set a startup-read-only CVar for the next launch", "console", SettingsSetStartupCommand));
 					entries.push_back(std::make_unique<ConsoleCommand>("r.effect", "<name> [0|1]",
 						"Get or toggle a registered postprocess chain effect", "postprocess", EffectCommand));
 					entries.push_back(std::make_unique<ConsoleCommand>("r.effect.param", "<name> <uniform> <value>",
@@ -524,37 +508,38 @@ namespace fury
 			Diagnostics::EnsureRegistered();
 		}
 
-		bool SetCascadedShadowMap(bool value, std::string& error)
+		void BeginRenderStateBatch()
 		{
-			auto settings = Settings(error);
-			if (!settings || !RequirePipeline(error)) return false;
-			settings->SetCascadedShadowMap(value);
-			Pipeline::Active->SetSwitch(PipelineSwitch::CASCADED_SHADOW_MAP, value);
+			s_BatchDepth.fetch_add(1);
+		}
+
+		void EndRenderStateBatch()
+		{
+			if (s_BatchDepth.fetch_sub(1) != 1) return;
+			auto& console = ConsoleManager::Instance();
+			if (s_GISkyOcclusion && console.Find("r.gi.skyOcclusion")->LastSetBy() <= ConsoleSetBy::Base)
+				s_GISkyOcclusionActive = false;
+			if (s_GIDebugMode == 0 && console.Find("r.gi.debug")->LastSetBy() <= ConsoleSetBy::Base)
+				s_GIDebugModeActive = false;
+			if (!Pipeline::Active) return;
+			auto settings = Settings();
+			Pipeline::Active->SetHDRMode(settings->IsHDR());
+			Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTERED_LIGHTING, settings->IsClusteredLighting());
+			Pipeline::Active->SetSwitch(PipelineSwitch::CASCADED_SHADOW_MAP, settings->IsCascadedShadowMap());
+			Pipeline::Active->SetSwitch(PipelineSwitch::VEGETATION_PREZ, settings->IsVegetationPreZ());
+		}
+
+		bool SetCascadedShadowMap(bool value, std::string&)
+		{
+			Settings()->SetCascadedShadowMap(value);
+			if (PushToPipeline()) Pipeline::Active->SetSwitch(PipelineSwitch::CASCADED_SHADOW_MAP, value);
 			return true;
 		}
 
-		bool SetHDR(bool value, std::string& error)
+		bool SetHDR(bool value, std::string&)
 		{
-			auto settings = Settings(error);
-			if (!settings || !RequirePipeline(error)) return false;
-			static const char* kLdrPipeline = "Resource/Pipeline/DeferredLightingLambert.json";
-			static const char* kHdrPipeline = "Resource/Pipeline/DeferredLightingPBR.json";
-			const std::string current = settings->GetPipelinePath();
-			if (current.empty() || current == kLdrPipeline || current == kHdrPipeline)
-			{
-				const char* next = value ? kHdrPipeline : kLdrPipeline;
-				if (current != next)
-				{
-					if (!FileUtil::LoadFile(Pipeline::Active, FileUtil::GetAbsPath(next)))
-					{
-						error = std::string("failed to load pipeline '") + next + "'";
-						return false;
-					}
-					settings->SetPipelinePath(next);
-				}
-			}
-			settings->SetHDR(value);
-			Pipeline::Active->SetHDRMode(value);
+			Settings()->SetHDR(value);
+			if (PushToPipeline()) Pipeline::Active->SetHDRMode(value);
 			return true;
 		}
 
@@ -574,7 +559,11 @@ namespace fury
 			for (const auto& option : options)
 			{
 				if (name != option.first) continue;
-				if (auto entry = ConsoleManager::Instance().Find(option.second)) entry->MarkSetBy(source);
+				auto entry = ConsoleManager::Instance().Find(option.second);
+				if (!entry) return;
+				std::string value;
+				std::string error;
+				if (entry->GetValue(value, error)) ConfigLayers::Instance().Remember(option.second, value, source);
 				return;
 			}
 		}

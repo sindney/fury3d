@@ -15,6 +15,11 @@ namespace fury
 
 		FURY_API bool SetHDR(bool value, std::string& error);
 		FURY_API bool SetCascadedShadowMap(bool value, std::string& error);
+
+		// Between begin and end, render-state setters skip the active
+		// pipeline; end pushes the final state once.
+		FURY_API void BeginRenderStateBatch();
+		FURY_API void EndRenderStateBatch();
 		FURY_API bool SetDebugSwitch(PipelineSwitch key, bool value);
 		FURY_API bool GetDebugSwitch(PipelineSwitch key);
 		FURY_API void SetEditorGrid(bool value);

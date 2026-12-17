@@ -1,5 +1,6 @@
 #include <SFML/Window.hpp>
 
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +21,7 @@
 #include "Fury/Camera.h"
 #include "Fury/Console.h"
 #include "Fury/ConsoleFeatures.h"
-#include "Fury/ConsoleSettings.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/GLLoader.h"
 #include "Fury/GameUI.h"
 #include "Fury/GpuDump.h"
@@ -227,21 +228,20 @@ namespace fury
 
 		FURY_SET_THREAD_NAME("main");
 
-		ConsoleSettings& consoleSettings = ConsoleSettings::Instance();
-#if defined(FURY_UI_TEST_HOST)
-		if (std::getenv("FURY_CONSOLE_CONFIG") == nullptr) consoleSettings.SetPath({}, false);
-		else consoleSettings.Initialize();
-#else
-		consoleSettings.Initialize();
-#endif
-		consoleSettings.SetWarningHandler([](const std::string& text) { FURYW << text; });
-		consoleSettings.ApplyStartup();
-
+		ConfigLayers& configLayers = ConfigLayers::Instance();
+		configLayers.SetWarningHandler([](const std::string& text) { FURYW << text; });
 		// FURY_TRACY=0 disarms collection for this run (no-op when Tracy is
-		// not compiled in). The editor's persisted Tracy=0 setting lands
-		// here too, via Editor::Initialize -> Engine::SetTracyEnabled.
+		// not compiled in); the environment outranks every config layer.
 		if (const char* env = std::getenv("FURY_TRACY"); env != nullptr && env[0] == '0')
-			SetTracyEnabled(false);
+			configLayers.Remember("r.tracy", "0", ConsoleSetBy::Environment);
+#if WITH_EDITOR && !defined(FURY_HEADLESS_CLI)
+		const bool editorLayers = true;
+#else
+		const bool editorLayers = false;
+#endif
+		configLayers.Load(editorLayers);
+		configLayers.SetBatchHooks(ConsoleFeatures::BeginRenderStateBatch, ConsoleFeatures::EndRenderStateBatch);
+		configLayers.Rebuild(nullptr, "");
 
 		FURYD << ThreadUtil::Instance()->GetWorkerCount() << " thread launched!";
 		FURYD << "Window width: " << window.getSize().x << ", height: " << window.getSize().y;
@@ -315,12 +315,6 @@ namespace fury
 
 		// GL context is current on this thread (window.setActive in main.cpp);
 		// the render thread takes it over later.
-
-		// Lowest selection source: the editor's imgui.ini. ImGui's settings
-		// handler parses it too late for device creation, so scan manually.
-		std::string iniRhi;
-		if (Editor::GetPersistedRhiBackend(iniRhi))
-			RHI::SetIniBackend(iniRhi);
 
 		const RHIBackend backend = RHI::ResolveBackend(luaRhi);
 
@@ -616,8 +610,6 @@ namespace fury
 
 	void Engine::Shutdown()
 	{
-		std::string settingsError;
-		if (!ConsoleSettings::Instance().Flush(settingsError)) FURYE << settingsError;
 #if PLATFORM_WINDOWS
 		RemoveResizeCursorHook();
 #endif
@@ -703,13 +695,19 @@ namespace fury
 		s_Time = seconds;
 	}
 
+	namespace { bool s_TracyEnabled = true; }
+
 	void Engine::SetTracyEnabled(bool value)
 	{
+		s_TracyEnabled = value;
 #ifdef TRACY_ENABLE
 		profiler::SetArmed(value);
-#else
-		(void)value;
 #endif
+	}
+
+	bool Engine::IsTracyEnabled()
+	{
+		return s_TracyEnabled;
 	}
 
 	void Engine::Run(sf::Window &window, const EngineCallbacks &cb)
@@ -720,8 +718,6 @@ namespace fury
 	void Engine::Run(sf::Window &window, const EngineCallbacks &cb, const EngineOptions &opts)
 	{
 		AssetStreamingConfig streaming = opts.streaming;
-		for (const std::string& name : opts.streaming_cli_overrides)
-			ConsoleFeatures::MarkStreamingOptionSource(name, ConsoleSetBy::CommandLine);
 		std::string streamingError;
 		if (!ApplyAssetStreamingEnvironment(streaming, streamingError, &opts.streaming_cli_overrides) ||
 			!streaming.Validate(streamingError))
@@ -740,10 +736,33 @@ namespace fury
 			return;
 		}
 		AssetStreamingRuntime::Configure(streaming);
+		// The streaming options have no startup window: remember which
+		// source set each one so a scene load rebuilds with it.
+		{
+			size_t optionCount = 0;
+			const char* const* optionNames = AssetStreamingOptionNames(optionCount);
+			for (size_t i = 0; i < optionCount; ++i)
+			{
+				const std::string name = optionNames[i];
+				std::string environment = "FURY_";
+				for (char c : name) environment.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+				ConsoleSetBy source = ConsoleSetBy::Constructor;
+				if (opts.streaming_lua_overrides.find(name) != opts.streaming_lua_overrides.end())
+					source = ConsoleSetBy::LuaStartup;
+				if (std::getenv(environment.c_str()) != nullptr)
+					source = ConsoleSetBy::Environment;
+				if (opts.streaming_cli_overrides.find(name) != opts.streaming_cli_overrides.end())
+					source = ConsoleSetBy::CommandLine;
+				if (source != ConsoleSetBy::Constructor)
+					ConsoleFeatures::MarkStreamingOptionSource(name, source);
+			}
+		}
+		// The streaming runtime is up: re-apply the layers onto it.
+		Scene::ApplyConfigLayers(Scene::Active);
 		const bool renderThread = RenderThread::ResolveEnabled(opts.render_thread);
+		ConsoleManager::Instance().CloseStartupWindow();
 
 		if (cb.OnInit) cb.OnInit();
-		ConsoleSettings::Instance().ApplyDeferred();
 
 
 		// Compute the effective gui_scale from the system DPI. The caller
@@ -1027,8 +1046,6 @@ namespace fury
 			AssetLoader::Get().Pump();
 			AssetStreamingRuntime::CompleteFrame((uint64_t)frame_index);
 			AssetStreamingRuntime::Pump(s_Time);
-			std::string settingsError;
-			if (!ConsoleSettings::Instance().Flush(settingsError)) FURYE << settingsError;
 
 			// End-of-frame summary of dropped key events. One FURYW
 			// line per overflow frame; an active IME can produce

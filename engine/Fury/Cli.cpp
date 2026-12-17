@@ -15,9 +15,11 @@
 #include "Fury/AnimationClip.h"
 #include "Fury/AssetBackend.h"
 #include "Fury/AssetLoader.h"
+#include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Camera.h"
 #include "Fury/ClusterLodImport.h"
 #include "Fury/CookPipeline.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/Console.h"
 #include "Fury/DdcStore.h"
 #include "Fury/BoxBounds.h"
@@ -301,7 +303,8 @@ namespace fury
 			"\n"
 			"The pak contains every cooked texture, targeted shader blob and\n"
 			"reflection sidecar, every passthrough asset, the scene itself as\n"
-			"boot entry, and Player.lua when present in the working directory.\n"
+			"boot entry, and Player.lua, BootConfig.lua and the engine base\n"
+			"config when present in the working directory.\n"
 			"Play it with: fury <scene>.pak\n"
 			"\n"
 			"EXIT CODES: 0 success, 1 user error / missing artifact, 2 internal.\n";
@@ -525,13 +528,20 @@ namespace fury
 
 		int DoConsoleDoc(int argc, char **argv)
 		{
-			if (argc != 3)
+			if (argc != 3 && argc != 4)
 			{
-				std::cerr << "usage: " << kProgName << " --console-doc <path>\n";
+				std::cerr << "usage: " << kProgName << " --console-doc <path> [config-directory]\n";
 				return 1;
 			}
 			std::string error;
 			if (!Console::WriteDocumentation(argv[2], error))
+			{
+				std::cerr << kProgName << " --console-doc: " << error << "\n";
+				return 1;
+			}
+			// The generated base layer files come from the same registry.
+			const std::string directory = argc == 4 ? argv[3] : "Resource/Config";
+			if (!ConfigLayers::Instance().GenerateBaseFiles(directory + "/layers.json", directory, error))
 			{
 				std::cerr << kProgName << " --console-doc: " << error << "\n";
 				return 1;
@@ -585,6 +595,7 @@ namespace fury
 					? FileUtil::LoadFile(scene, boot)
 					: FileUtil::LoadCompressedFile(scene, boot);
 				scene->SetAllowMissingClusterLodForMigration(false);
+				if (ok) Scene::ApplyConfigLayers(scene);
 				Scene::Active = prev_active;
 				return ok ? scene : nullptr;
 			}
@@ -601,6 +612,7 @@ namespace fury
 					? FileUtil::LoadFile(scene, path)
 					: FileUtil::LoadCompressedFile(scene, path);
 				scene->SetAllowMissingClusterLodForMigration(false);
+				if (ok) Scene::ApplyConfigLayers(scene);
 				Scene::Active = prev_active;
 				return ok ? scene : nullptr;
 			}
@@ -700,6 +712,12 @@ namespace fury
 				// and restores the previous value on destruction, covering
 				// every exit path (return / exception) without duplication.
 				ActiveSceneGuard active_guard(scene);
+				// A script may start streaming explicitly; stop it before the
+				// process tears its statics down.
+				struct StreamingGuard
+				{
+					~StreamingGuard() { AssetStreamingRuntime::Shutdown(); }
+				} streaming_guard;
 
 				// Headless stand-in for Engine::Run's InputUtil::Initialize so
 				// scripts can poll input state and cursor getters without a
@@ -1058,6 +1076,20 @@ namespace fury
 			}
 			writer->SetBootEntry(scene_key);
 
+			// The scene's config is a sibling file; a pak carries it so a
+			// packaged scene loads with the settings it was authored with.
+			const std::string config_path = Scene::ConfigPathFor(scene_path);
+			std::error_code config_error;
+			if (std::filesystem::exists(config_path, config_error))
+			{
+				const std::string config_key = FileUtil::ToCanonicalAssetKey(FileUtil::GetAbsPath(config_path, true));
+				if (config_key.empty() || !writer->AddEntryFromFile(config_key, config_path, compress))
+				{
+					std::cerr << "furye-cli package: cannot add scene config " << config_path << "\n";
+					return 1;
+				}
+			}
+
 			auto add_manifest_entries = [&](const char *section, bool from_ddc) -> bool {
 				if (!manifest.HasMember(section) || !manifest[section].IsArray())
 					return true;
@@ -1098,12 +1130,14 @@ namespace fury
 			if (!add_manifest_entries("passthrough", false))
 				return 1;
 
-			// Launcher script: packed when loose in the working directory, so
-			// `fury game.pak` runs it from the pak (loose file wins otherwise).
+			for (const char* path : { "Player.lua", "BootConfig.lua", "Resource/Config/BaseEngine.json" })
 			{
 				std::error_code ec;
-				if (std::filesystem::exists("Player.lua", ec))
-					writer->AddEntryFromFile("Player.lua", "Player.lua", compress);
+				if (std::filesystem::exists(path, ec) && !writer->AddEntryFromFile(path, path, compress))
+				{
+					std::cerr << "furye-cli package: cannot add " << path << "\n";
+					return 1;
+				}
 			}
 
 			std::string err;

@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "variables": {
+        "log.filter": "all",
+        "r.debug.buoyancy": "0",
+        "r.debug.custombounds": "0",
+        "r.debug.grid": "1",
+        "r.debug.lightbounds": "0",
+        "r.debug.lodcolors": "0",
+        "r.debug.meshbounds": "0",
+        "r.debug.octreebounds": "0",
+        "r.debug.xray": "0"
+    }
+}

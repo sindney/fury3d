@@ -147,7 +147,7 @@ local function on_update(dt)
         local ms = (os.clock() - t0) * 1000.0 / (exit_frame - 10)
         io.stderr:write(string.format("PERF avg_frame_ms=%.2f\n", ms))
         io.stderr:write("cloud_visual_check OK\n")
-        os.exit(0)
+        Window.Close()
     end
 end
 

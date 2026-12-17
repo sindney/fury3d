@@ -93,6 +93,7 @@ namespace fury
 
 			std::deque<std::string> s_OpenDialogResults;
 			std::deque<std::string> s_SaveDialogResults;
+			std::string s_LastRestartRequest;
 
 			// Fixture asset identities (stable names; never written to disk).
 			const char *kSubjectName = "UiTestSubject";   // persisted on save
@@ -665,20 +666,21 @@ namespace fury
 				surface->Recompose(true);
 				RegisterWithSceneManager(surface);
 				ctx->Yield(4);
-				settings->SetClusteredLighting(false);
-				Pipeline::Active->ApplyRenderSettings(*settings);
+				IM_CHECK(Console::Execute("r.clustered 0").status == ConsoleStatus::Success);
 				Editor::ClearSceneDirty();
 
 				Editor::SetWindowVisible("Settings", true);
 				ctx->Yield(2);
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemClick("**/Rendering");
+				ctx->ItemClick("**/Project/Render");
 				ctx->Yield(2);
-				ctx->ItemOpen("**/Generic");
 				ctx->ItemClick("**/Clustered Lighting");
 				ctx->Yield(2);
 				IM_CHECK(settings->IsClusteredLighting());
+				std::string configValue;
+				IM_CHECK(Scene::Active->GetConfig("r.clustered", configValue));
+				IM_CHECK(configValue == "1");
 				IM_CHECK(Editor::IsSceneDirty());
 				if (GRHIDevice && GRHIDevice->GetBackend() == RHIBackend::OPENGL)
 				{
@@ -716,6 +718,10 @@ namespace fury
 				IM_CHECK(!Editor::IsSceneDirty());
 				ImGui::ClosePopupToLevel(0, true);
 				ctx->Yield(2);
+
+				Scene::Active->SetConfigMap({});
+				Scene::ApplyConfigLayers(Scene::Active);
+				Editor::ClearSceneDirty();
 			}
 
 			// Cluster LOD render settings (default state, enablement, screen
@@ -744,10 +750,8 @@ namespace fury
 
 				// The isolated run starts from a fresh scene: the setting
 				// must load disabled. Force the known state regardless.
-				IM_CHECK(!settings->IsClusterLodEnabled());
-				settings->SetClusterLodEnabled(false);
-				settings->SetClusterLodScreenError(1.0f);
-				Pipeline::Active->ApplyRenderSettings(*settings);
+				IM_CHECK(Console::Execute("r.clusterLod 0").status == ConsoleStatus::Success);
+				IM_CHECK(Console::Execute("r.clusterLod.error 1").status == ConsoleStatus::Success);
 				Editor::ClearSceneDirty();
 
 				// Eligible cluster surface so stats/debug views have content.
@@ -772,14 +776,13 @@ namespace fury
 				RegisterWithSceneManager(surface);
 				ctx->Yield(4);
 
-				// --- Settings -> Rendering -> Generic -------------------------
+				// --- Settings -> Project -> Render ---------------------------
 				Editor::SetWindowVisible("Settings", true);
 				ctx->Yield(2);
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemClick("**/Rendering");
+				ctx->ItemClick("**/Project/Render");
 				ctx->Yield(2);
-				ctx->ItemOpen("**/Generic");
 
 				// Enablement round-trip: each click must flip model + dirty.
 				ctx->ItemClick("**/Cluster LOD");
@@ -807,7 +810,7 @@ namespace fury
 
 				// On-demand stats. No cluster payload yet, so the read may
 				// report the legacy-fallback reason; the frame must be valid.
-				ctx->ItemClick("**/Dump Cluster Stats");
+				IM_CHECK(Console::ExecuteInteractive("dump cluster").status == ConsoleStatus::Success);
 				ctx->Yield(2);
 				IM_CHECK(ClusterDumpLogged());
 				ClusterLodStats stats = ProbeClusterStats();
@@ -878,7 +881,7 @@ namespace fury
 				// With a payload in place the on-demand stats report counts.
 				ctx->WindowFocus("//Settings");
 				ctx->SetRef("Settings");
-				ctx->ItemClick("**/Dump Cluster Stats");
+				IM_CHECK(Console::ExecuteInteractive("dump cluster").status == ConsoleStatus::Success);
 				ctx->Yield(2);
 				IM_CHECK(ClusterDumpLogged());
 				stats = ProbeClusterStats();
@@ -893,9 +896,103 @@ namespace fury
 
 				// Per-test cleanup: drop the surface, restore the setting.
 				surface->RemoveFromParent();
-				settings->SetClusterLodEnabled(false);
-				settings->SetClusterLodScreenError(1.0f);
+				Scene::Active->SetConfigMap({});
+				Scene::ApplyConfigLayers(Scene::Active);
 				Editor::ClearSceneDirty();
+				ctx->Yield(2);
+			}
+
+			// Settings tree sidebar, Project rows writing the scene's
+			// config, and the startup-read-only restart modal.
+			void TestSettingsSceneConfig(ImGuiTestContext *ctx)
+			{
+				auto scene = Scene::Active;
+				IM_CHECK(scene != nullptr);
+				if (!scene) return;
+				scene->SetConfigMap({});
+				Scene::ApplyConfigLayers(scene);
+				Editor::ClearSceneDirty();
+
+				Editor::SetWindowVisible("Settings", true);
+				ctx->Yield(2);
+				ctx->WindowFocus("//Settings");
+				ImGui::SetWindowPos("Settings", ImVec2(280, 100));
+				ctx->Yield(2);
+				ctx->SetRef("Settings");
+				IM_CHECK(ctx->ItemExists("**/Project"));
+				IM_CHECK(ctx->ItemExists("**/Editor"));
+				ctx->ItemClick("**/Project/Render");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("**/HDR"));
+				IM_CHECK(!ctx->ItemExists("**/Appearance"));
+
+				ctx->ItemClick("**/Clustered Lighting");
+				ctx->Yield(2);
+				std::string value;
+				IM_CHECK(scene->GetConfig("r.clustered", value));
+				IM_CHECK(value == "1");
+				IM_CHECK(scene->GetRenderSettings()->IsClusteredLighting());
+				IM_CHECK(Editor::IsSceneDirty());
+				Editor::ClearSceneDirty();
+
+				IM_CHECK(Console::Execute("r.csm 0").status == ConsoleStatus::Success);
+				IM_CHECK(ctx->ItemIsChecked("**/Cascaded Shadow Map (CSM)"));
+				IM_CHECK(!Editor::IsSceneDirty());
+				ctx->ItemClick("**/Shadows");
+				ctx->Yield(2);
+				IM_CHECK(!ctx->ItemExists("**/Cascaded Shadow Map (CSM)"));
+				ctx->ItemClick("**/Shadows");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemIsChecked("**/Cascaded Shadow Map (CSM)"));
+
+				ctx->ItemClick("**/Editor/Misc");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("**/Appearance"));
+				IM_CHECK(ctx->ItemExists("**/Auto-Focus on Open"));
+				IM_CHECK(!ctx->ItemExists("**/Cascaded Shadow Map (CSM)"));
+				IM_CHECK(!ctx->ItemExists("**/Show Grid"));
+
+				ctx->ItemClick("**/Project/Engine");
+				ctx->Yield(2);
+				std::string error;
+				std::string live;
+				IM_CHECK(ConsoleManager::Instance().Find("r.renderThread")->GetValue(live, error));
+				IM_CHECK(scene->SetConfig("r.renderThread", live, error));
+				const std::string sceneValue = live == "1" ? "0" : "1";
+				ctx->Yield(2);
+				ctx->ItemClick("**/Render Thread");
+				ctx->Yield(3);
+				IM_CHECK(scene->GetConfig("r.renderThread", value));
+				IM_CHECK(value == sceneValue);
+				IM_CHECK(Editor::IsSceneDirty());
+				ctx->SetRef("RestartRequired");
+				IM_CHECK(ctx->ItemInfo("Restart").ItemFlags & ImGuiItemFlags_Disabled);
+				ctx->ItemClick("Ignore");
+				ctx->Yield(2);
+				IM_CHECK(UiTestHost::LastRestartRequest().empty());
+
+				ctx->SetRef("Settings");
+				IM_CHECK(ctx->ItemInfo("**/Render Thread").ItemFlags & ImGuiItemFlags_Disabled);
+				IM_CHECK(!(ctx->ItemInfo("**/Tracy Profiler").ItemFlags & ImGuiItemFlags_Disabled));
+
+				const std::string path = ArtifactDir() + "/uitest_settings_scene.bin";
+				scene->SetFilePath(path);
+				Editor::SetCurrentScene(path, true);
+				Editor::MarkSceneDirty();
+				ctx->Yield(3);
+				ctx->SetRef("RestartRequired");
+				ctx->ItemClick("Restart");
+				ctx->Yield(2);
+				IM_CHECK(UiTestHost::LastRestartRequest() == path);
+				const auto config = Scene::ReadConfigFile(path);
+				const auto saved = config.find("r.renderthread");
+				IM_CHECK(saved != config.end() && saved->second == sceneValue);
+				IM_CHECK(!Editor::IsSceneDirty());
+
+				scene->SetConfigMap({});
+				scene->SetFilePath("");
+				Scene::ApplyConfigLayers(scene);
+				Editor::ClearCurrentScene();
 				ctx->Yield(2);
 			}
 
@@ -1565,6 +1662,9 @@ namespace fury
 
 				IM_CHECK(Console::Execute("log.filter all").status == ConsoleStatus::Success);
 				IM_CHECK(ConsoleFeatures::LogFilterMask() == 15);
+				Scene::ApplyConfigLayers(Scene::Active);
+				IM_CHECK(ConsoleFeatures::LogFilterMask() == 4);
+				Editor::SetEditorCVarValue("log.filter", "all");
 			}
 
 			// Confirmation handling through the real Yes/No modal: the console
@@ -1698,6 +1798,8 @@ namespace fury
 			test->TestFunc = TestClusterSettingsDebug;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "cluster_lod_editor");
 			test->TestFunc = TestClusterLodEditor;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "settings_scene_config");
+			test->TestFunc = TestSettingsSceneConfig;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "content_browser_mesh_preview");
 			test->TestFunc = TestContentBrowserMeshPreview;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "profiler_tabs");
@@ -1834,6 +1936,10 @@ namespace fury
 			s_SaveDialogResults.pop_front();
 			return true;
 		}
+
+		void RecordRestartRequest(const std::string &scenePath) { s_LastRestartRequest = scenePath; }
+
+		const std::string &LastRestartRequest() { return s_LastRestartRequest; }
 	}
 }
 

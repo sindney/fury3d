@@ -1,6 +1,5 @@
 #include "Console.h"
 
-#include "ConsoleSettings.h"
 #include "GpuCapture.h"
 #include "Log.h"
 
@@ -36,9 +35,7 @@ namespace fury
 		ConsoleResult Execute(const std::string& line)
 		{
 			if (Log<0>::Instance()) InitializeLogSink();
-			ConsoleResult result = ConsoleManager::Instance().Execute(line);
-			ConsoleSettings::Instance().CaptureInteractive(line, result);
-			return result;
+			return ConsoleManager::Instance().Execute(line);
 		}
 
 		ConsoleResult ExecuteInteractive(const std::string& line)

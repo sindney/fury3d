@@ -125,18 +125,32 @@ assert(status == "success", text)
 
 The overlay queues work for the game-thread point before frame gather; Lua dispatch is immediate on its calling game thread. `Console.Submit(line)` uses that queued interactive path and logs the command/result once. `Console.GetOutput()` returns the bounded log/output lines as a 1-based table, and `Console.ClearOutput()` clears them. Generated command metadata lives in `docs/CONSOLE_API.md`.
 
-In windowed launches, successful `Console.Execute` variable writes use the `console` source and autosave to `Saved/Config/Console.json`; offline `fury exec` leaves settings unloaded and unwritten. Native `ConsoleSetBy::Code` writes do not autosave. See `docs/CLI.md` for the JSON schema, source precedence, and save/reload/reset commands.
+A successful `Console.Execute` variable write changes the running session only; nothing is written to disk. `Console.Get(name)` returns a variable's current value, or `nil` when the name is not a registered variable.
 
-Startup-read-only values cannot be changed through `Console.Execute` at runtime. Use the next-run APIs:
+Values resolve from config layers, lowest priority first: hardcoded default, `Resource/Config/BaseEngine.json`, `Config/DefaultEngine.json`, per-launch default overrides (`Engine.run` options), the scene's config, editor layers, environment, command line, code, console. Loading a scene rebuilds the layers below the scene and applies the scene's config, so a console edit never leaks into the next scene. See `docs/CLI.md` for the file schema.
+
+A scene's engine-wide settings live in its sibling config file, `<scene file name>.config.json`:
 
 ```lua
-local status, text = Console.SetStartup("r.rhi", "metal")
-assert(status == "success", text)
-assert(Console.GetStartup("r.rhi") == "metal")
--- The active backend changes only after restart.
+local scene = Scene.GetActive()
+local ok, err = scene:SetConfig("r.hdr", "1")       -- validates, stores, applies live
+scene:GetConfig("r.hdr")                            -- "1", or nil when the scene does not set it
+scene:GetConfigNames()                              -- array of names
+Scene.ReadConfig("Projects/ocean/ocean_island.bin") -- variables table, without loading the scene
+Scene.SaveConfig()                                  -- writes the active scene's sibling file
 ```
 
-`Console.GetStartup(name)` returns the persisted override or an empty string. `stat ...` and `dump ...` commands use the same dispatcher: stat commands require GUI and toggle shared live panels, while dump commands write deterministic snapshots through normal logging in both windowed and headless runs.
+`RenderSettings` exposes the pipeline path, wind parameters and the postprocess chain. `FileUtil.LoadString(path)` reads text through the asset backend, including from a mounted pak, and returns `nil` if the read fails.
+
+Startup-read-only values (`r.rhi`, `r.renderThread`) are resolved when the device is created, so a game applies its boot scene's config before `Engine.run`:
+
+```lua
+local BootConfig = dofile("BootConfig.lua")
+BootConfig.apply("Projects/ocean/ocean_island.bin")   -- Scene.ReadConfig + Console.SetStartup
+Engine.run({ on_init = on_init, on_update = on_update })
+```
+
+`Console.SetStartup(name, value)` writes the live startup value with the scene source while the startup window is open and is rejected afterwards; the active backend changes only after a restart. A startup-read-only entry written with `scene:SetConfig` is stored without being applied. `stat ...` and `dump ...` commands use the same dispatcher: stat commands require GUI and toggle shared live panels, while dump commands write deterministic snapshots through normal logging in both windowed and headless runs.
 
 ## Hello, world
 

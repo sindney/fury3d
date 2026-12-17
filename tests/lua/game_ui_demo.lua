@@ -15,6 +15,12 @@
 local CFG = os.getenv("FURY_GAME_SETTINGS") or "/tmp/fury_game_ui_demo.cfg"
 os.remove(CFG)
 
+-- Engine-wide options save to the scene's sibling config: run against a
+-- staged copy so the repository scene is never written.
+local IslandScene = dofile((arg[0]:match("^(.*[/\\])") or "") .. "island_scene.lua")
+local SCENE, SCENE_CONFIG = IslandScene.stage(os.getenv("FURY_ISLAND_SCENE") or "/tmp/fury_game_ui_demo/ocean_island.bin")
+_G.ISLAND_SCENE = SCENE
+
 local function cfg_value(key)
     local f = io.open(CFG, "rb")
     if not f then return nil end
@@ -132,9 +138,17 @@ end
 if tonumber(cfg_value("fps_cap")) ~= 90 then
     fail("cfg fps_cap=" .. tostring(cfg_value("fps_cap")) .. ", want 90")
 end
-if tonumber(cfg_value("shadow_quality")) ~= 3 then
-    fail("cfg shadow_quality=" .. tostring(cfg_value("shadow_quality")) .. ", want 3")
+-- Shadow quality is engine-wide: it belongs to the scene's config, not the cfg.
+local active = Scene.GetActive()
+if active:GetConfig("r.csm") ~= "1" or active:GetConfig("r.csm.mapSize") ~= "4096" then
+    fail("scene config r.csm=" .. tostring(active:GetConfig("r.csm")) ..
+        " r.csm.mapSize=" .. tostring(active:GetConfig("r.csm.mapSize")) .. ", want 1 / 4096")
 end
+local saved_config = IslandScene.read(SCENE_CONFIG) or ""
+if not saved_config:find('"r.csm.mapsize": "4096"', 1, true) then
+    fail("the sibling config file does not hold the shadow quality: " .. saved_config)
+end
+if cfg_value("shadow_quality") ~= nil then fail("shadow quality leaked into the cfg") end
 
 -- Exit to Desktop saves again (Window.Close is a no-op headless)
 Menu_Exit()

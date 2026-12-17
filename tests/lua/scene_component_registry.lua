@@ -244,7 +244,7 @@ mkdir(compat_dir)
 
 local function document(options)
     options = options or {}
-    local version = options.version or '"version": 3,'
+    local version = options.version or '"version": 4,'
     local textures = options.textures or '"textures": [],'
     local materials = options.materials or '"materials": [],'
     local meshes = options.meshes or '"meshes": [],'

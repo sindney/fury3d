@@ -4,14 +4,17 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <set>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
 #include "Fury/AnimationClip.h"
 #include "Fury/AdaptiveProbeVolume.h"
 #include "Fury/Archive.h"
+#include "Fury/AssetBackend.h"
 #include "Fury/AssetLoader.h"
 #include "Fury/AssetStreamingRuntime.h"
 #include "Fury/ClusterLodImport.h"
@@ -171,6 +174,8 @@ void Scene::Clear() {
 	// Reset render settings to defaults; Load replaces this if the
 	// scene carries the block.
 	m_RenderSettings = std::make_shared<RenderSettings>();
+	m_Config.clear();
+	m_FilePath.clear();
 }
 
 namespace {
@@ -193,6 +198,12 @@ void Scene::Serialize(Archive& ar) {
 		if (version > kFormatVersion) {
 			ar.SetError("scene format version " + std::to_string(version) +
 				" is newer than supported " + std::to_string(kFormatVersion));
+			return;
+		}
+		if (version < kFormatVersion) {
+			ar.SetError("scene format version " + std::to_string(version) +
+				" is older than supported " + std::to_string(kFormatVersion) +
+				"; engine-wide settings moved to the scene's config file");
 			return;
 		}
 		ar.SetVersion(version);
@@ -221,6 +232,7 @@ void Scene::Serialize(Archive& ar) {
 		m_RenderSettings->Serialize(ar);
 		ar.LeaveObject();
 	}
+	if (!ar.IsValid()) return;
 	if (ar.EnterObject("physics", ar.IsLoading() ? ArchiveFieldPolicy::Optional : ArchiveFieldPolicy::Conditional, m_HasPhysicsSettings)) {
 		if (ar.IsLoading()) m_HasPhysicsSettings = true;
 		ar << Required("gravity", m_PhysicsGravity);
@@ -323,6 +335,90 @@ void Scene::SetWorkingDir(const std::string& path) {
 
 std::shared_ptr<RenderSettings> Scene::GetRenderSettings() const {
 	return m_RenderSettings;
+}
+
+std::string Scene::ConfigPathFor(const std::string& scenePath) {
+	const std::size_t slash = scenePath.find_last_of("/\\");
+	const std::size_t dot = scenePath.find_last_of('.');
+	const bool hasExtension = dot != std::string::npos && (slash == std::string::npos || dot > slash);
+	return scenePath.substr(0, hasExtension ? dot : scenePath.size()) + ".config.json";
+}
+
+ConfigVariables Scene::ReadConfigFile(const std::string& scenePath) {
+	const std::string path = ConfigPathFor(scenePath);
+	std::vector<std::string> warnings;
+	ConfigVariables variables = ConfigLayers::ReadLooseOrPacked(path, warnings);
+	for (const std::string& warning : warnings) FURYW << "scene config '" << path << "': " << warning;
+	return variables;
+}
+
+void Scene::ApplyConfigLayers(const Ptr& scene) {
+	auto& layers = ConfigLayers::Instance();
+	layers.ReloadFiles();
+	layers.Rebuild(scene ? &scene->GetConfig() : nullptr,
+		scene ? scene->GetFilePath() : std::string());
+}
+
+bool Scene::GetConfig(const std::string& name, std::string& value) const {
+	auto found = m_Config.find(ConsoleManager::CanonicalName(name));
+	if (found == m_Config.end()) return false;
+	value = found->second;
+	return true;
+}
+
+std::vector<std::string> Scene::GetConfigNames() const {
+	std::vector<std::string> names;
+	names.reserve(m_Config.size());
+	for (const auto& pair : m_Config) names.push_back(pair.first);
+	return names;
+}
+
+bool Scene::SetConfig(const std::string& name, const std::string& value, std::string& error) {
+	auto entry = ConsoleManager::Instance().Find(name);
+	if (!entry || entry->Descriptor().kind != ConsoleKind::Variable) {
+		error = "unknown console variable '" + name + "'";
+		return false;
+	}
+	std::string canonical;
+	if (!entry->ValidateValue(value, canonical, error)) return false;
+	m_Config[entry->Descriptor().name] = canonical;
+	if (Scene::Active.get() != this || HasConsoleFlag(entry->Descriptor().flags, ConsoleFlags::StartupReadOnly)) return true;
+	std::string applyError;
+	if (!ConfigLayers::Instance().ApplyStored(entry->Descriptor().name, canonical, applyError))
+		FURYW << "scene config '" << m_Name << "': " << applyError;
+	return true;
+}
+
+bool Scene::LoadConfig(const std::string& scenePath) {
+	m_FilePath = scenePath;
+	m_Config = ReadConfigFile(scenePath);
+	++m_ConfigRevision;
+	return true;
+}
+
+bool Scene::SaveConfig(std::string& error) const {
+	if (m_FilePath.empty()) {
+		error = "the scene has no file path";
+		return false;
+	}
+	const std::string path = ConfigPathFor(m_FilePath);
+	if (m_Config.empty()) {
+		std::error_code filesystemError;
+		std::filesystem::remove(path, filesystemError);
+		if (filesystemError) {
+			error = "cannot remove '" + path + "': " + filesystemError.message();
+			return false;
+		}
+		return true;
+	}
+	return ConfigLayers::WriteLooseFile(path, m_Config, error);
+}
+
+void Scene::AdoptConfig(const Scene& other) {
+	m_Config = other.m_Config;
+	m_FilePath = other.m_FilePath;
+	++m_ConfigRevision;
+	if (Scene::Active.get() == this) Scene::ApplyConfigLayers(Scene::Active);
 }
 
 void Scene::SetPhysicsGravity(const Vector4 &gravity) {

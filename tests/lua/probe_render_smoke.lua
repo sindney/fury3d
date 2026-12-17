@@ -108,6 +108,7 @@ if receiver_kind == "dynamic" then
     target:AddComponent(body)
 end
 if receiver_kind == "dynamic" or receiver_offset ~= 0.0 then target:Recompose(false) end
+scene:GetSceneManager():AddSceneNodeRecursively(target)
 if time_mode then
     local sun_node = SceneNode.Create("Sun")
     local sun = Light.Create()
@@ -135,13 +136,13 @@ local function on_init()
     local settings = scene:GetRenderSettings()
     if settings then
         settings:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-        settings:SetHDR(true)
+        Console.Execute("r.hdr 1")
         if mode == "visibility" then
-            settings:SetClusterLodEnabled(true)
-            settings:SetVisibilityBufferEnabled(true)
+            Console.Execute("r.clusterLod 1")
+            Console.Execute("r.visibility 1")
         elseif mode == "cluster" then
-            settings:SetClusterLodEnabled(true)
-            settings:SetVisibilityBufferEnabled(false)
+            Console.Execute("r.clusterLod 1")
+            Console.Execute("r.visibility 0")
         end
         Pipeline.ApplyRenderSettings(pipeline, settings)
     end

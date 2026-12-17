@@ -81,17 +81,17 @@ root:AddChild(camNode)
 local rs = scene:GetRenderSettings()
 if rs then
     rs:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")
-    rs:SetHDR(true)
-    rs:SetCascadedShadowMap(true)
-    rs:SetShadowFar(20000.0)
-    rs:SetCsmMapSize(2048)
-    rs:SetCsmSplitBlend(0.7)
     rs:ClearChain()
     rs:AddEffect("SSAO", true)
     rs:AddEffect("SSR", true)
 else
     fail("no render settings on fresh scene")
 end
+scene:SetConfig("r.hdr", "1")
+scene:SetConfig("r.csm", "1")
+scene:SetConfig("r.csm.far", "20000")
+scene:SetConfig("r.csm.mapSize", "2048")
+scene:SetConfig("r.csm.splitBlend", "0.7")
 
 root:Recompose(true)
 
@@ -99,5 +99,7 @@ local out = "Projects/ocean/ocean_base.bin"
 if not FileUtil.SaveCompressedFile(scene, FileUtil.GetAbsPath(out)) then
     fail("save failed: " .. out)
 end
+local saved, err = Scene.SaveConfig()
+if not saved then fail("config save failed: " .. tostring(err)) end
 print("setup_ocean_base: wrote " .. out)
 print("setup_ocean_base: DONE")

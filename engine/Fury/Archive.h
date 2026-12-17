@@ -176,6 +176,9 @@ namespace fury
 
 		virtual std::string GetCurrentPath() const { return "$"; }
 
+		// True when the current object carries the named field.
+		virtual bool HasField(const char* name) const { (void)name; return false; }
+
 		virtual bool EnterObject(const char* name = nullptr,
 			ArchiveFieldPolicy policy = ArchiveFieldPolicy::Required, bool present = true) = 0;
 		virtual void LeaveObject() = 0;
@@ -368,6 +371,7 @@ namespace fury
 
 		const rapidjson::Value* GetCurrentValue() const;
 		std::string GetCurrentPath() const override;
+		bool HasField(const char* name) const override;
 
 		bool EnterObject(const char* name = nullptr,
 			ArchiveFieldPolicy policy = ArchiveFieldPolicy::Required, bool present = true) override;

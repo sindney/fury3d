@@ -7,6 +7,7 @@
 #include <iostream>
 
 #include "Fury/FileUtil.h"
+#include "Fury/ConfigLayers.h"
 #include "Fury/ConsoleManager.h"
 #include "Fury/Log.h"
 #include "Fury/ShaderCache.h"
@@ -139,8 +140,6 @@ namespace fury
 
 		namespace
 		{
-			std::string s_IniBackend;
-
 			RHIBackend ResolveValue(const std::string &value, const char *source)
 			{
 				RHIBackend backend;
@@ -158,47 +157,46 @@ namespace fury
 				FURYI << "RHI backend '" << BackendToString(backend) << "' selected by " << source;
 				return backend;
 			}
+
+			// Applies one source to r.rhi. A rejected value falls back to
+			// the platform default at the same source unless a higher
+			// source already decided.
+			void ApplyBackend(const std::string &value, ConsoleSetBy source, const char *sourceName)
+			{
+				if (value.empty()) return;
+				auto entry = ConsoleManager::Instance().Find("r.rhi");
+				const int previous = static_cast<int>(entry->LastSetBy());
+				if (ConfigLayers::Instance().Remember("r.rhi", value, source)) return;
+				if (previous <= static_cast<int>(source))
+				{
+					FURYW << "RHI backend '" << value << "' (" << sourceName << ") is not available; using 'opengl'";
+					ConfigLayers::Instance().Remember("r.rhi", "opengl", source);
+				}
+			}
 		}
 
 		void SetCommandLineBackend(const std::string &name)
 		{
-			ConsoleResult result = ConsoleManager::Instance().Set("r.rhi", name, ConsoleSetBy::CommandLine);
-			if (result.status == ConsoleStatus::Error)
-			{
-				FURYW << result.text << "; using 'opengl'";
-				ConsoleManager::Instance().Set("r.rhi", "opengl", ConsoleSetBy::CommandLine);
-			}
-		}
-
-		void SetIniBackend(const std::string &name)
-		{
-			s_IniBackend = name;
+			ApplyBackend(name, ConsoleSetBy::CommandLine, "--rhi");
 		}
 
 		RHIBackend ResolveBackend(const std::string &luaOption)
 		{
+			ApplyBackend(luaOption, ConsoleSetBy::LuaStartup, "Engine.run option");
+			if (const char *env = std::getenv("FURY_RHI"); env != nullptr)
+				ApplyBackend(env, ConsoleSetBy::Environment, "FURY_RHI");
+
 			auto entry = ConsoleManager::Instance().Find("r.rhi");
-			auto apply = [&](const std::string &value, ConsoleSetBy source, const char *sourceName)
-			{
-				if (value.empty()) return;
-				const int previous = static_cast<int>(entry->LastSetBy());
-				ConsoleResult result = ConsoleManager::Instance().Set("r.rhi", value, source);
-				if (result.status == ConsoleStatus::Error && previous <= static_cast<int>(source))
-				{
-					FURYW << result.text << " (" << sourceName << "); using 'opengl'";
-					ConsoleManager::Instance().Set("r.rhi", "opengl", source);
-				}
-			};
-			if (entry->LastSetBy() == ConsoleSetBy::Constructor)
-				apply(s_IniBackend, ConsoleSetBy::Settings, "editor ini");
-			apply(luaOption, ConsoleSetBy::LuaStartup, "Engine.run option");
-			if (const char *env = std::getenv("FURY_RHI"); env != nullptr) apply(env, ConsoleSetBy::Environment, "FURY_RHI");
 			if (entry->LastSetBy() == ConsoleSetBy::Constructor) return RHIBackend::OPENGL;
 
-			const char *source = "console settings";
+			const char *source = "config layer";
 			switch (entry->LastSetBy())
 			{
+			case ConsoleSetBy::Base: source = "BaseEngine.json"; break;
+			case ConsoleSetBy::Default: source = "DefaultEngine.json"; break;
 			case ConsoleSetBy::LuaStartup: source = "Engine.run option"; break;
+			case ConsoleSetBy::Scene: source = "scene config"; break;
+			case ConsoleSetBy::Editor: source = "editor layer"; break;
 			case ConsoleSetBy::Environment: source = "FURY_RHI"; break;
 			case ConsoleSetBy::CommandLine: source = "--rhi"; break;
 			default: break;
