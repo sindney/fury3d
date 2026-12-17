@@ -185,66 +185,17 @@ before the engine exits). True offscreen rendering is out of scope for v1.
 
 ## Console and GPU capture
 
-Grave-accent (`~`/backtick) opens the native developer console overlay in `fury` and focuses the existing Console window input in `furye`. Both inputs provide session history and ranked fuzzy command suggestions. Up/Down navigates visible suggestions, or history when no suggestions are shown; Enter or Tab accepts the highlighted suggestion, and suggestions can also be clicked. Enter submits a completed command line. Escape closes the game overlay. The editor Console tries native dispatch first and falls back to Lua for unknown input; the game overlay is native-only. Both output areas also mirror ordinary engine logs through bounded 4096-entry rings and report dropped lines. See `docs/CONSOLE_API.md` for generated command metadata and `docs/GFXRECON.md` for `gpucapture` workflows.
+Press backtick to open the developer console in `fury` or focus the Console window in `furye`. For commands, value precedence, and scripting examples, see [Console and configuration](CONSOLE.md).
 
-```text
-console.list [filter] [group]
-r.csm 0
-r.csm.split 3
-r.effect FXAA 0
-r.streaming.pause 1
-r.gi 0
-```
-
-`fury --console-doc <path> [config-directory]` regenerates the Markdown registry reference without creating a window, and with it the generated base layer files `BaseEngine.json` and `BaseEditor.json` in the config directory (default `Resource/Config`). Repeated generation on one build is byte-identical. The existing `FURY_DOCGEN` post-build flow also updates `docs/CONSOLE_API.md`.
+`fury --console-doc <path> [config-directory]` regenerates the [console API reference](CONSOLE_API.md) and the `BaseEngine.json` and `BaseEditor.json` config layers without opening a window. The config directory defaults to `Resource/Config`. `FURY_DOCGEN` runs the generator as part of the build.
 
 ### Config layers and the scene config
 
-Console variables resolve from layers, lowest priority first:
-
-1. hardcoded registry default
-2. `Resource/Config/BaseEngine.json` (generated from the registry)
-3. `Config/DefaultEngine.json` (optional, hand-edited, relative to the working directory)
-4. per-launch default overrides (`Engine.run` options `rhi`, `render_thread`, streaming options)
-5. the scene's config: `<scene file name>.config.json` next to the scene
-6. editor layers, editor only: `Resource/Config/BaseEditor.json` (generated), `Config/DefaultEditor.json`, the editor's `imgui.ini` values
-7. environment, command line
-8. live code and console writes
-
-Layer files and scene configs share one schema:
-
-```json
-{
-  "version": 1,
-  "variables": {
-    "r.csm.split": "3",
-    "r.renderthread": "1",
-    "r.rhi": "metal"
-  }
-}
-```
-
-Names are case-insensitive registry names; values are strings parsed by the normal CVar validators. An unknown name, a command name, or an invalid value warns and is not applied; a scene keeps such an entry so a save preserves it. Which registry groups go into which generated base file is decided by `Resource/Config/layers.json`.
-
-Loading a scene rebuilds the layers below the scene and applies the scene's config, so opening scenes in any order gives the same values and a console edit never leaks into the next scene. A scene's config is read from the loose file first and from a mounted pak second; a game can save a loose override with `Scene.SaveConfig()` without rewriting the scene document or the pak.
-
-Console typing and code writes change the running session only. Persisted values come from the editor's Settings window, the Lua scene config API, and direct edits of a config file. There is no global settings file.
-
-`r.rhi` and `r.renderThread` are startup-read-only: they resolve through the layers before device creation (command line > environment > scene config > per-launch default override > default files > hardcoded default), and runtime code/console writes are rejected. A Lua game applies its boot scene's entries with `Scene.ReadConfig` and `Console.SetStartup` before `Engine.run`; the editor launcher applies the config of a scene passed on its command line. A scene loaded without its startup values applied logs a warning naming each entry that differs. The active RHI or thread mode never changes at runtime.
+The launcher applies environment variables and command-line flags over the authored settings. See [Config layers](CONSOLE.md#config-layers) for precedence, file locations, and how to save scene overrides.
 
 ### Live stats and snapshot dumps
 
-`stat rendering`, `stat streaming`, `stat pak`, `stat engine`, and `stat memory` toggle fixed, translucent metric panels at the game viewport's top-left. In the editor they anchor to the Viewport content top-left. Multiple panels stack in activation order and repack when one closes. Repeating a command toggles its panel. Stats are session-only, require GUI support, and contain metrics rather than asset lists. Byte values use KiB/MiB and durations use ms/s.
-
-- **Rendering:** FPS, game/render CPU time, draw calls, primitives, executed passes, meshes, lights, and thread mode. GPU time is `N/A` without a backend-neutral timer; indirect primitive totals are marked partial when GPU-generated counts are unavailable.
-- **Streaming:** pool configuration/usage/peak/base/in-flight bytes, queues, over-budget state, and transition/failure counters. Shared pools are counted once.
-- **Pak:** mounted pak, entry, boot-entry, and uncompressed-byte totals.
-- **Engine:** active-scene node, component, and supported resource-type counts.
-- **Memory:** explicitly scoped tracked texture, streaming, loader, and active-scene resource metrics, not process RSS or complete allocator totals.
-
-`dump memory`, `dump streaming`, and `dump pak` write deterministic one-shot snapshots through the normal logging system, including headless logs. `dump memory` lists deduplicated active-scene assets by type; `dump streaming` adds per-asset desired/resident detail, pending/failure state, and bytes; `dump pak` lists one brief row per mounted pak. Use these instead of the former Profiler Streaming tab for detailed listings.
-
-The editor Profiler has Perf and GBuffer tabs. Perf keeps the FPS plot and copyable Metric/Value rows. GBuffer combines render-target and per-light shadow previews with a persistent light selector; CSM remains controlled from Settings and `r.csm`. Streaming controls remain available through `r.streaming.*`, summary metrics through `stat streaming`, and detailed residency snapshots through `dump streaming`.
+Use `stat rendering` for an on-screen performance panel, `dump streaming` for a log snapshot of residency, or `dump cluster` to inspect cluster rendering. See [the diagnostics command guide](CONSOLE.md#live-stats-and-snapshot-dumps).
 
 API capture is opt-in at launch through `tools/gfxrecon_session.py`; ordinary launches install no capture layer and show no Capture button. gfxrecon-gui v0.1.3 supports OpenGL on macOS arm64 and Windows x64, and Vulkan on Windows x64. OpenGL history is limited to 4 GiB. See `docs/GFXRECON.md` for startup examples, repeated captures, replay, GUI opening, tool overrides, and acceptance tests.
 

@@ -171,7 +171,7 @@ cd examples && ./furye Editor.lua
 | **Content Browser** | 当前场景中的 Mesh、Material、Texture、AnimationClip 卡片，类型筛选 + 模糊搜索，F2 / 右键重命名，双击打开资产编辑器。 |
 | **Settings**        | **Project → Render** 包含 HDR、聚簇光照、Cluster LOD、可见性缓冲、阴影、GI 和后处理链。**Project → Engine** 包含流式加载、RHI、渲染线程与 Tracy。**Editor → Misc** 包含主题、导入、相机与吸附。 |
 | **Profiler**        | FPS 折线图、DrawCall / 三角形计数、级联光的阴影贴图查看、GBuffer 纹理预览。 |
-| **Console**         | `FURY_INFO` / `WARN` / `ERROR` 日志缓冲 + 即时 Lua 求值（错误就地显示）。 |
+| **Console**         | 引擎日志、控制台命令与 Lua 求值。参见[控制台与配置指南](docs/CONSOLE.md)及[生成的命令参考](docs/CONSOLE_API.md)。 |
 
 ## CLI
 

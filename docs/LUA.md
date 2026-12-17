@@ -127,7 +127,7 @@ The overlay queues work for the game-thread point before frame gather; Lua dispa
 
 A successful `Console.Execute` variable write changes the running session only; nothing is written to disk. `Console.Get(name)` returns a variable's current value, or `nil` when the name is not a registered variable.
 
-Values resolve from config layers, lowest priority first: hardcoded default, `Resource/Config/BaseEngine.json`, `Config/DefaultEngine.json`, per-launch default overrides (`Engine.run` options), the scene's config, editor layers, environment, command line, code, console. Loading a scene rebuilds the layers below the scene and applies the scene's config, so a console edit never leaks into the next scene. See `docs/CLI.md` for the file schema.
+Loading a scene applies its config and clears live overrides from the previous scene. See [Console and configuration](CONSOLE.md#config-layers) for precedence and the JSON format.
 
 A scene's engine-wide settings live in its sibling config file, `<scene file name>.config.json`:
 
@@ -150,7 +150,7 @@ BootConfig.apply("Projects/ocean/ocean_island.bin")   -- Scene.ReadConfig + Cons
 Engine.run({ on_init = on_init, on_update = on_update })
 ```
 
-`Console.SetStartup(name, value)` writes the live startup value with the scene source while the startup window is open and is rejected afterwards; the active backend changes only after a restart. A startup-read-only entry written with `scene:SetConfig` is stored without being applied. `stat ...` and `dump ...` commands use the same dispatcher: stat commands require GUI and toggle shared live panels, while dump commands write deterministic snapshots through normal logging in both windowed and headless runs.
+`Console.SetStartup(name, value)` writes a live value with the scene source before `Engine.run`. Store a startup-only value with `scene:SetConfig` and `Scene.SaveConfig()` to use it at the next launch. Lua runs `stat` and `dump` commands through `Console.Execute`. See [Live stats and snapshot dumps](CONSOLE.md#live-stats-and-snapshot-dumps) for which commands work headlessly.
 
 ## Hello, world
 

@@ -577,7 +577,7 @@ void RenderSettingsWindow(bool* open) {
 		}
 		case SettingsPage::Engine: {
 			if (ImGui::CollapsingHeader("Streaming", sectionFlags)) {
-				ConfigCheckboxRow(*scene, "r.streaming", "Enabled");
+				ConfigCheckboxRow(*scene, "r.streaming", "Enable Streaming");
 				ConfigCheckboxRow(*scene, "r.streaming.separatePools", "Separate Texture and Mesh Pools");
 				ConfigIntRow(*scene, "r.streaming.poolMiB", "Shared Pool (MiB)", 1, 65536);
 				ConfigIntRow(*scene, "r.streaming.texturePoolMiB", "Texture Pool (MiB)", 1, 65536);

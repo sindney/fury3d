@@ -7,9 +7,11 @@ unchanged. Clustered lighting is a separate feature.
 
 ## Runtime controls and assets
 
-- Rendering is disabled by default. Enable it in Render Settings or with
-  `FURY_CLUSTER_LOD=1`. Screen error is positive in the editor and serialized as
-  `cluster_lod_error`.
+- Geometry cluster LOD defaults to off. Enable it in **Settings → Project →
+  Render → Geometry**, where **Cluster Screen Error** sets the cut threshold.
+  Saving the scene persists these controls as `r.clusterlod` and
+  `r.clusterlod.error` in the sibling config file. `FURY_CLUSTER_LOD=1`
+  enables it for a launch. See [Console and configuration](CONSOLE.md).
 - Eligible static meshes receive a validated, content-keyed `.clod` payload at
   import or migration time. Missing, stale, or corrupt mandatory payloads fail
   asset loading. Descriptor-less native scenes are accepted only by the

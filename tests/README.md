@@ -234,7 +234,7 @@ hooks `FURY_CLUSTER_LOD_DEBUG=lod` and `FURY_CLUSTER_LOD_DEBUG=id`.
 `FURY_CLUSTER_LOD_DEBUG_CYCLE=1` renders LOD, ID, then normal shading in one
 process. `--gpu-dump` adds on-demand selected, visible, command, triangle,
 batch, argument, and Metal execution-range diagnostics without normal-frame
-readback. See `docs/ClusterLOD.md` for backend contracts and open platform lanes.
+readback. See [Geometry cluster LOD](../docs/CLUSTER_LOD.md) for backend contracts and open platform lanes.
 
 Run the real feature scene from an isolated pak with no source assets or host
 DDC on both macOS backends:

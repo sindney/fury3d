@@ -14,7 +14,7 @@ Works on Windows and macOS. Designed for study — the editor, importers, and sh
 
 ### Highlights
 
-* **RHI layer** - an `RHI::Device / CommandList` abstraction with three working backends: **OpenGL 3.3+ core profile** and **Metal** (macOS; GLSL cross-compiled to MSL through Slang + SPIRV-Cross, cached in the shader DDC). And **Vulkan**. Backend selected per launch via `--rhi=` / `FURY_RHI` / `Engine.run{ rhi }` / editor ini (see `docs/CLI.md`).
+* **RHI layer** — an `RHI::Device / CommandList` abstraction with OpenGL 3.3+ core, Vulkan, and Metal on macOS. Metal uses Slang and SPIRV-Cross to cross-compile GLSL to MSL and caches shaders in the DDC. Select the backend at launch through scene config or a [launcher override](docs/CLI.md#rhi-backend-selection).
 * **C++17** smart pointers, **`sol2 + Lua 5.4`** scripting bridge.
 * **JSON-configurable pipelines** — every pass, every shader variant, every uniform lives in a `.json` next to the runtime.
 * **Editor (ImGui + ImGuizmo)** — Scene Inspector, Content Browser, Node Properties, viewport gizmo, native file dialogs, configurable dock layout, persisted across launches.
@@ -176,7 +176,7 @@ If you only built `fury`, the launch is the same (`./fury Editor.lua`) but the I
 | **Content Browser** | In-scene tiles (Mesh, Material, Texture, AnimationClip), type filter, fuzzy search, F2 / right-click rename, double-click opens the asset editor. |
 | **Settings**        | **Project → Render** holds HDR, clustered lighting, cluster LOD, visibility buffer, shadows, GI and the postprocess chain. **Project → Engine** holds streaming, RHI, render thread and Tracy. **Editor → Misc** holds theme, import, camera and snap settings. |
 | **Profiler**        | Perf, Streaming, and GBuffer tabs: FPS plot, copyable metric/asset tables, pool-utilization bars, streaming diagnostics, and GBuffer/per-light shadow previews. CSM remains in Settings. |
-| **Developer Console** | Grave-accent opens the bottom overlay in `fury` and focuses the existing Console input in `furye`; typed native rendering/streaming/GI commands and `gpucapture`, with fuzzy completion and history. Generated reference in `docs/CONSOLE_API.md`. |
+| **Developer Console** | Backtick opens the overlay in `fury` or focuses the Console input in `furye`. See the [console and configuration guide](docs/CONSOLE.md) and [generated command reference](docs/CONSOLE_API.md). |
 | **Console**         | `FURY_INFO`/`WARN`/`ERROR` log buffer + native command dispatch with Lua fallback for unknown input. |
 
 ## CLI

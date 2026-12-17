@@ -954,6 +954,7 @@ namespace fury
 
 				ctx->ItemClick("**/Project/Engine");
 				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("**/Enable Streaming"));
 				std::string error;
 				std::string live;
 				IM_CHECK(ConsoleManager::Instance().Find("r.renderThread")->GetValue(live, error));
