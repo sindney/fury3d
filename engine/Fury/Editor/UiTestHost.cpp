@@ -66,6 +66,7 @@ namespace fury
 		extern bool g_CaptureButtonVisible;
 		extern ImRect g_CaptureButtonRect;
 		extern ImRect g_PlayButtonRect;
+		extern int g_CaptureOpenAttempts;
 		extern int g_SelectedShadowLightIndex;
 	}
 
@@ -94,6 +95,7 @@ namespace fury
 			std::deque<std::string> s_OpenDialogResults;
 			std::deque<std::string> s_SaveDialogResults;
 			std::string s_LastRestartRequest;
+			bool s_LastCaptureRelaunch = false;
 
 			// Fixture asset identities (stable names; never written to disk).
 			const char *kSubjectName = "UiTestSubject";   // persisted on save
@@ -951,6 +953,27 @@ namespace fury
 				IM_CHECK(ctx->ItemExists("**/Auto-Focus on Open"));
 				IM_CHECK(!ctx->ItemExists("**/Cascaded Shadow Map (CSM)"));
 				IM_CHECK(!ctx->ItemExists("**/Show Grid"));
+				IM_CHECK(!ctx->ItemExists("**/GPU Capture (gfxrecon)"));
+
+				ctx->ItemClick("**/Editor/Render");
+				ctx->Yield(2);
+				IM_CHECK(ctx->ItemExists("**/Debugging"));
+				IM_CHECK(ctx->ItemExists("**/GPU Capture (gfxrecon)"));
+				ctx->ItemClick("**/GPU Capture (gfxrecon)");
+				ctx->Yield(2);
+				IM_CHECK(Editor::GetGpuCaptureEnabled());
+				IM_CHECK(!Editor::IsSceneDirty());
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture") != nullptr);
+				// The short prompt stays a compact box rather than a tall narrow column.
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture")->Size.y <= 160.0f);
+				ctx->SetRef("GPU Capture");
+				ctx->ItemClick("Relaunch");
+				ctx->Yield(2);
+				IM_CHECK(UiTestHost::LastCaptureRelaunch());
+				ctx->SetRef("Settings");
+				ctx->ItemClick("**/GPU Capture (gfxrecon)");
+				ctx->Yield(2);
+				IM_CHECK(!Editor::GetGpuCaptureEnabled());
 
 				ctx->ItemClick("**/Project/Engine");
 				ctx->Yield(2);
@@ -1211,6 +1234,15 @@ namespace fury
 				std::filesystem::remove_all(session);
 				std::filesystem::create_directories(session / "requests");
 				GpuCapture::SetClientForTesting(std::make_unique<GpuCaptureClient>(session));
+				// Completion auto-opens the GUI; keep a stray FURY_GFXRECON_GUI out of the run.
+				const char* guiEnvironment = std::getenv("FURY_GFXRECON_GUI");
+				const std::string savedGui = guiEnvironment ? guiEnvironment : "";
+#if defined(_WIN32)
+				_putenv_s("FURY_GFXRECON_GUI", "");
+#else
+				unsetenv("FURY_GFXRECON_GUI");
+#endif
+				const int openAttempts = Editor::g_CaptureOpenAttempts;
 				ctx->Yield(2);
 				IM_CHECK(!Editor::g_CaptureButtonVisible);
 				IM_CHECK(Editor::g_PlayButtonRect.GetWidth() > 0.0f);
@@ -1221,6 +1253,16 @@ namespace fury
 					ctx->MouseClick(0);
 					ctx->Yield(1);
 				};
+				Editor::SetGpuCaptureEnabled(true);
+				ctx->Yield(2);
+				IM_CHECK(Editor::g_CaptureButtonVisible);
+				clickRect(Editor::g_CaptureButtonRect);
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture") != nullptr);
+				ctx->SetRef("GPU Capture");
+				ctx->ItemClick("Cancel");
+				Editor::SetGpuCaptureEnabled(false);
+				ctx->Yield(2);
+				IM_CHECK(!Editor::g_CaptureButtonVisible);
 				auto escape = [](const std::string& value) {
 					std::string out;
 					for (char c : value) { if (c == '\\' || c == '"') out += '\\'; out += c; }
@@ -1252,7 +1294,10 @@ namespace fury
 				event("capture_complete", "\"request_id\":\"" + request + "\",\"capture_path\":\"" +
 					escape(trace.string()) + "\",\"frame_range\":{\"first\":1,\"last\":3,\"count\":3}");
 				ctx->Yield(4);
+				IM_CHECK(Editor::g_CaptureOpenAttempts == openAttempts + 1);
 				IM_CHECK(ImGui::FindWindowByName("GPU Capture Complete") != nullptr);
+				// A collapsed popup stacks the text one word per line and grows tall.
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture Complete")->Size.y <= 220.0f);
 				ctx->SetRef("GPU Capture Complete");
 				IM_CHECK(ctx->ItemExists("Open Folder"));
 				IM_CHECK(ctx->ItemExists("Open in gfxrecon-gui"));
@@ -1267,7 +1312,9 @@ namespace fury
 				event("capture_failed", "\"request_id\":\"" + failedRequest +
 					"\",\"error\":{\"code\":\"fake_failure\",\"message\":\"injected failure\"}");
 				ctx->Yield(4);
+				IM_CHECK(Editor::g_CaptureOpenAttempts == openAttempts + 1);
 				IM_CHECK(ImGui::FindWindowByName("GPU Capture Failed") != nullptr);
+				IM_CHECK(ImGui::FindWindowByName("GPU Capture Failed")->Size.y <= 220.0f);
 				ctx->SetRef("GPU Capture Failed");
 				IM_CHECK(!ctx->ItemExists("Open Folder"));
 				ctx->ItemClick("Close");
@@ -1277,6 +1324,13 @@ namespace fury
 				IM_CHECK(!Editor::g_CaptureButtonVisible);
 				IM_CHECK(Editor::g_PlayButtonRect.GetWidth() > 0.0f);
 				GpuCapture::SetClientForTesting(nullptr);
+				if (guiEnvironment) {
+#if defined(_WIN32)
+					_putenv_s("FURY_GFXRECON_GUI", savedGui.c_str());
+#else
+					setenv("FURY_GFXRECON_GUI", savedGui.c_str(), 1);
+#endif
+				}
 			}
 
 			// File menu + shortcut open/save against injected dialog paths, then
@@ -1941,6 +1995,10 @@ namespace fury
 		void RecordRestartRequest(const std::string &scenePath) { s_LastRestartRequest = scenePath; }
 
 		const std::string &LastRestartRequest() { return s_LastRestartRequest; }
+
+		void RecordCaptureRelaunch() { s_LastCaptureRelaunch = true; }
+
+		bool LastCaptureRelaunch() { return s_LastCaptureRelaunch; }
 	}
 }
 

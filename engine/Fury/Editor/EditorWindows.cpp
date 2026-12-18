@@ -32,6 +32,7 @@
 #include "Fury/EntityUtil.h"
 #include "Fury/Engine.h"
 #include "Fury/FileUtil.h"
+#include "Fury/GpuCapture.h"
 #include "Fury/Gui.h"
 #include "Fury/Log.h"
 #include "Fury/Material.h"
@@ -135,7 +136,7 @@ static constexpr float kSettingsSidebarMin = 60.0f;
 static float s_SettingsSidebarWidth = 150.0f;
 
 namespace {
-	enum class SettingsPage { Render, Engine, Misc };
+	enum class SettingsPage { Render, Engine, Misc, EditorRender };
 
 	// Startup-read-only names whose scene config value differs from the
 	// live value; a restart applies them.
@@ -256,20 +257,22 @@ void RenderRestartModal() {
 	static std::weak_ptr<Scene> s_LastScene;
 	static std::string s_LastScenePath;
 	static uint64_t s_LastConfigRevision = 0;
-	static bool s_WasEmpty = true;
+	static std::string s_LastPending;
 
 	const auto pending = PendingRestartEntries();
 	const auto scene = Scene::Active;
 	const std::string scenePath = scene ? scene->GetFilePath() : std::string();
 	const uint64_t revision = scene ? scene->GetConfigRevision() : 0;
 	const bool sceneChanged = scene != s_LastScene.lock() || scenePath != s_LastScenePath || revision != s_LastConfigRevision;
-	const bool becameNonEmpty = s_WasEmpty && !pending.empty();
+	std::string pendingKey;
+	for (const auto& pair : pending) pendingKey += pair.first + "=" + pair.second + "\n";
+	const bool pendingChanged = pendingKey != s_LastPending;
 	s_LastScene = scene;
 	s_LastScenePath = scenePath;
 	s_LastConfigRevision = revision;
-	s_WasEmpty = pending.empty();
+	s_LastPending = pendingKey;
 
-	if (!pending.empty() && (sceneChanged || becameNonEmpty) && !ImGui::IsPopupOpen("RestartRequired"))
+	if (!pending.empty() && (sceneChanged || pendingChanged) && !ImGui::IsPopupOpen("RestartRequired"))
 		ImGui::OpenPopup("RestartRequired");
 	if (!ImGui::BeginPopupModal("RestartRequired", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
@@ -321,6 +324,7 @@ void RenderSettingsWindow(bool* open) {
 		ImGui::TreePop();
 	}
 	if (ImGui::TreeNodeEx("Editor", ImGuiTreeNodeFlags_DefaultOpen)) {
+		selectPage("Render", SettingsPage::EditorRender);
 		selectPage("Misc", SettingsPage::Misc);
 		ImGui::TreePop();
 	}
@@ -335,7 +339,7 @@ void RenderSettingsWindow(bool* open) {
 	auto scene = Scene::Active;
 	auto settings = scene ? scene->GetRenderSettings() : nullptr;
 	constexpr ImGuiTreeNodeFlags sectionFlags = ImGuiTreeNodeFlags_DefaultOpen;
-	if (page != SettingsPage::Misc && !scene) {
+	if (page != SettingsPage::Misc && page != SettingsPage::EditorRender && !scene) {
 		ImGui::TextDisabled("(no active scene)");
 	} else switch (page) {
 		case SettingsPage::Render: {
@@ -616,6 +620,17 @@ void RenderSettingsWindow(bool* open) {
 					"Rendering on a dedicated thread; applies at next launch.");
 				ConfigCheckboxRow(*scene, "r.tracy", "Tracy Profiler",
 					"Armed on-demand; connect tracy-profiler to capture.");
+			}
+			break;
+		}
+		case SettingsPage::EditorRender: {
+			if (ImGui::CollapsingHeader("Debugging", sectionFlags)) {
+				bool capture = GetGpuCaptureEnabled();
+				if (EditorUi::CheckboxRow("GPU Capture (gfxrecon)", &capture,
+						"Shows the GPU button next to Play; captures open in gfxrecon-gui.")) {
+					SetGpuCaptureEnabled(capture);
+					if (capture && !GpuCapture::Client()) RequestCaptureRelaunch();
+				}
 			}
 			break;
 		}

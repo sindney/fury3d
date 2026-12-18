@@ -242,6 +242,14 @@ namespace fury
 		// as its startup scene, and closes this instance.
 		bool FURY_API RestartWithScene(const std::string &scenePath);
 
+		// Editor-only GPU capture switch, persisted in imgui.ini.
+		bool FURY_API GetGpuCaptureEnabled();
+		void FURY_API SetGpuCaptureEnabled(bool enabled);
+
+		// Opens the prompt that relaunches the editor through the gfxrecon wrapper.
+		void FURY_API RequestCaptureRelaunch();
+		bool FURY_API RelaunchWithCapture(bool saveScene, std::string &error);
+
 		// Stores an editor setting for a console variable in the editor
 		// layer files and applies it as the top editor layer.
 		void FURY_API SetEditorCVarValue(const std::string &name, const std::string &value);
@@ -301,6 +309,10 @@ namespace fury
 		inline bool GetPersistedWindowSize(int &, int &, int &, int &) { return false; }
 		inline void SetLaunchArguments(const std::vector<std::string> &, int) {}
 		inline bool RestartWithScene(const std::string &) { return false; }
+		inline bool GetGpuCaptureEnabled() { return false; }
+		inline void SetGpuCaptureEnabled(bool) {}
+		inline void RequestCaptureRelaunch() {}
+		inline bool RelaunchWithCapture(bool, std::string &) { return false; }
 		inline void SetEditorCVarValue(const std::string &, const std::string &) {}
 		inline void SetPersistedIniPath(const std::string &) {}
 		inline void SetWindowForPersistence(sf::Window *) {}

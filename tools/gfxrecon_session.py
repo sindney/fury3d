@@ -76,10 +76,21 @@ def doctor(cli, settings, api):
     return payload
 
 
-def capture_session(args):
-    key = platform_key()
-    if key == "macos-arm64" and args.api == "vulkan":
+def require_supported_api(api):
+    if platform_key() == "macos-arm64" and api == "vulkan":
         raise CaptureError("unsupported_platform", "gfxrecon-gui v0.1.3 does not support Vulkan capture on macOS")
+
+
+def check(args):
+    require_supported_api(args.api)
+    cli, gui = resolve_tools(args.home, args.cli, args.gui)
+    with tempfile.TemporaryDirectory(prefix="fury-gfxrecon-check-") as settings:
+        doctor(cli, Path(settings), args.api)
+    return 0
+
+
+def capture_session(args):
+    require_supported_api(args.api)
     cli, gui = resolve_tools(args.home, args.cli, args.gui)
     executable = Path(args.executable).expanduser().resolve()
     if not executable.exists():
@@ -133,6 +144,8 @@ def parse_args(argv):
     parser.add_argument("--home")
     parser.add_argument("--cli")
     parser.add_argument("--gui")
+    parser.add_argument("--check", action="store_true",
+                        help="Validate tools and host support for the API, then exit without starting a session")
     parser.add_argument("executable", help="Fury executable to launch")
     parser.add_argument("app_args", nargs=argparse.REMAINDER, help="arguments after -- are forwarded literally")
     args = parser.parse_args(argv)
@@ -147,7 +160,8 @@ def parse_args(argv):
 
 def main(argv=None):
     try:
-        return capture_session(parse_args(argv))
+        args = parse_args(argv)
+        return check(args) if args.check else capture_session(args)
     except CaptureError as exc:
         print(f"gfxrecon_session: {exc.code}: {exc}", file=sys.stderr)
         return 4 if exc.code in ("unsupported_platform", "unsupported_api", "missing_tool") else 1

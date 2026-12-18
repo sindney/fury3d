@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include <rapidjson/document.h>
 
@@ -13,6 +14,17 @@
 
 namespace fury
 {
+	// tools/gfxrecon_session.py under the executable's parent directory.
+	FURY_API std::filesystem::path GpuCaptureWrapperPath(const std::filesystem::path& executable);
+
+	// Validates tools and host support for `api` without starting a session.
+	FURY_API bool GpuCaptureCheckLaunch(const std::filesystem::path& wrapper, const std::string& api,
+		const std::filesystem::path& executable, std::string& error);
+
+	// Starts `executable` detached in a fresh armed capture session.
+	FURY_API bool GpuCaptureLaunch(const std::filesystem::path& wrapper, const std::string& api,
+		const std::filesystem::path& executable, const std::vector<std::string>& arguments, std::string& error);
+
 	enum class GpuCaptureState
 	{
 		WaitingForArmed,

@@ -21,6 +21,7 @@
 #include "Fury/Pipeline.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RHI/RHIBackend.h"
+#include "Fury/RHI/RHIDevice.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
 #if defined(FURY_UI_TEST_HOST)
@@ -60,6 +61,7 @@ namespace Editor {
 bool g_CaptureButtonVisible = false;
 ImRect g_CaptureButtonRect;
 ImRect g_PlayButtonRect;
+int g_CaptureOpenAttempts = 0;
 
 // Forward declarations of window-rendering functions (defined in
 // EditorWindows.cpp / EditorNodeProperties.cpp).
@@ -93,6 +95,9 @@ extern float g_SnapScale;
 // Editor settings for console variables in the editor layer files,
 // persisted as CVar=<name>=<value> lines.
 static std::map<std::string, std::string> g_EditorCVarValues;
+
+// Editor-only GPU capture switch, persisted as `GpuCapture=<0|1>`.
+static bool g_GpuCaptureEnabled = false;
 
 // Public-ish accessors used by the window rendering code, kept in
 // this TU so we don't multiply globals.
@@ -267,6 +272,12 @@ void SettingsHandler_ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const
 		return;
 	}
 
+	int capture = -1;
+	if (std::sscanf(line, "GpuCapture=%d", &capture) == 1 && (capture == 0 || capture == 1)) {
+		g_GpuCaptureEnabled = (capture == 1);
+		return;
+	}
+
 	// Editor value for a console variable. Only names the editor layer
 	// files contain are applied (see SettingsHandler_ApplyAll).
 	std::string cvarName;
@@ -399,6 +410,7 @@ void SettingsHandler_WriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGu
 	buf->appendf("[%s][Editor]\n", handler->TypeName);
 	buf->appendf("Theme=%d\n", GetCurrentThemeIndex());
 	buf->appendf("Layout=%d\n", kCurrentLayoutVersion);
+	buf->appendf("GpuCapture=%d\n", g_GpuCaptureEnabled ? 1 : 0);
 	for (const auto& kv : g_EditorCVarValues)
 		if (ConfigLayers::Instance().IsEditorLayerName(kv.first))
 			buf->appendf("CVar=%s=%s\n", kv.first.c_str(), kv.second.c_str());
@@ -702,6 +714,9 @@ void UpdateCaptureDialog() {
 		g_CaptureDialogFailed = false;
 		g_CaptureDialogText = capture->LatestArtifact();
 		g_CaptureDialogVisible = true;
+		std::string error;
+		++g_CaptureOpenAttempts;
+		if (!capture->OpenCapture("", error)) g_CaptureDialogText += "\n" + error;
 	}
 	if (!capture->LatestError().empty() && capture->LatestError() != g_CaptureSeenError) {
 		g_CaptureSeenError = capture->LatestError();
@@ -711,13 +726,19 @@ void UpdateCaptureDialog() {
 	}
 }
 
+// Wrapped text in an auto-resizing popup has no width of its own, so the
+// popups below fix the wrap column instead of collapsing to one word per line.
+constexpr float kCaptureDialogTextWidth = 420.0f;
+
 void RenderCaptureDialog() {
 	auto* capture = GpuCapture::Client();
 	const char* title = g_CaptureDialogFailed ? "GPU Capture Failed" : "GPU Capture Complete";
 	if (g_CaptureDialogVisible && !ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
 	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 	if (ImGui::BeginPopupModal(title, &g_CaptureDialogVisible, ImGuiWindowFlags_AlwaysAutoResize)) {
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + kCaptureDialogTextWidth);
 		ImGui::TextWrapped("%s", g_CaptureDialogText.c_str());
+		ImGui::PopTextWrapPos();
 		ImGui::Separator();
 		if (!g_CaptureDialogFailed && capture) {
 			if (ImGui::Button("Open Folder")) {
@@ -739,6 +760,48 @@ void RenderCaptureDialog() {
 	}
 }
 
+bool g_CaptureRelaunchOpen = false;
+std::string g_CaptureRelaunchError;
+
+void RenderCaptureRelaunchDialog() {
+	if (g_CaptureRelaunchOpen && !ImGui::IsPopupOpen("GPU Capture")) ImGui::OpenPopup("GPU Capture");
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (!ImGui::BeginPopupModal("GPU Capture", &g_CaptureRelaunchOpen, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+	const bool dirty = IsSceneDirty();
+	const std::string scenePath = Scene::Active ? Scene::Active->GetFilePath() : std::string();
+	const bool canSave = !dirty || (g_CurrentSceneIsNative && !scenePath.empty());
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + kCaptureDialogTextWidth);
+	ImGui::TextWrapped("%s", dirty ? "Save the scene and relaunch the editor with the gfxrecon capture layer?"
+		: "Relaunch the editor with the gfxrecon capture layer?");
+	if (!g_CaptureRelaunchError.empty()) {
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+		ImGui::TextWrapped("%s", g_CaptureRelaunchError.c_str());
+		ImGui::PopStyleColor();
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::Separator();
+	ImGui::BeginDisabled(!canSave);
+	if (ImGui::Button(dirty ? "Save and Relaunch" : "Relaunch")) {
+		std::string error;
+		if (RelaunchWithCapture(dirty, error)) {
+			g_CaptureRelaunchOpen = false;
+			ImGui::CloseCurrentPopup();
+		} else {
+			g_CaptureRelaunchError = error;
+		}
+	}
+	ImGui::EndDisabled();
+	if (!canSave && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("The scene has unsaved changes and no file to save them to; save it first.");
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel")) {
+		g_CaptureRelaunchOpen = false;
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
 void RenderMenuBar() {
 	if (!ImGui::BeginMainMenuBar()) return;
 
@@ -748,7 +811,8 @@ void RenderMenuBar() {
 	g_PlayButtonRect = ImRect();
 	UpdateCaptureDialog();
 	auto* capture = GpuCapture::Client();
-	const bool show_capture = capture && capture->IsArmed() && capture->Compatible();
+	const bool captureArmed = capture && capture->IsArmed() && capture->Compatible();
+	const bool show_capture = captureArmed || g_GpuCaptureEnabled;
 
 	if (ImGui::BeginMenu("File")) {
 		if (ImGui::MenuItem("New###file:new", PlatformShortcut("Cmd+N", "Ctrl+N"))) {
@@ -873,7 +937,7 @@ void RenderMenuBar() {
 		const char* play_label = "Play";
 		const float play_w = ImGui::CalcTextSize(play_label).x +
 			ImGui::GetStyle().FramePadding.x * 2.0f;
-		const std::string captureLabel = capture && !capture->CanCapture() ? "Capturing..." : "Capture";
+		const std::string captureLabel = captureArmed && !capture->CanCapture() ? "Capturing..." : "GPU";
 		const float capture_w = show_capture ? ImGui::CalcTextSize(captureLabel.c_str()).x +
 			ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f : 0.0f;
 		const float text_w = ImGui::CalcTextSize(status.c_str()).x;
@@ -884,7 +948,9 @@ void RenderMenuBar() {
 		}
 
 		if (show_capture) {
-			if (capture->CanCapture()) {
+			if (!captureArmed) {
+				if (ImGui::SmallButton(captureLabel.c_str())) RequestCaptureRelaunch();
+			} else if (capture->CanCapture()) {
 				if (ImGui::SmallButton(captureLabel.c_str())) {
 					ConsoleResult result = Console::Execute("gpucapture");
 					if (result.status == ConsoleStatus::Error) {
@@ -898,6 +964,9 @@ void RenderMenuBar() {
 				ImGui::SmallButton(captureLabel.c_str());
 				ImGui::EndDisabled();
 			}
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip(captureArmed ? "Capture the editor with gfxrecon and open the trace in gfxrecon-gui"
+					: "Relaunch the editor with the gfxrecon capture layer");
 			g_CaptureButtonVisible = true;
 			g_CaptureButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 			ImGui::SameLine(0.0f, 8.0f);
@@ -923,6 +992,7 @@ void RenderMenuBar() {
 
 	ImGui::EndMainMenuBar();
 	RenderCaptureDialog();
+	RenderCaptureRelaunchDialog();
 }
 
 void HandleShortcuts() {
@@ -1186,6 +1256,19 @@ bool GetPersistedWindowSize(int &width, int &height, int &posX, int &posY) {
 namespace {
 	std::vector<std::string> s_LaunchArguments;
 	int s_LaunchSceneArgIndex = -1;
+
+	std::vector<std::string> LaunchArguments(const std::string& scenePath) {
+		std::vector<std::string> arguments = s_LaunchArguments;
+		if (scenePath.empty()) return arguments;
+		if (s_LaunchSceneArgIndex >= 0 && s_LaunchSceneArgIndex < static_cast<int>(arguments.size()))
+			arguments[s_LaunchSceneArgIndex] = scenePath;
+		else {
+			// A bare launch runs the default script, so the scene needs it spelled out.
+			if (arguments.empty()) arguments.push_back("Editor.lua");
+			arguments.insert(arguments.begin() + std::min<std::size_t>(1, arguments.size()), scenePath);
+		}
+		return arguments;
+	}
 }
 
 void SetLaunchArguments(const std::vector<std::string>& arguments, int sceneArgIndex) {
@@ -1206,42 +1289,88 @@ bool RestartWithScene(const std::string& scenePath) {
 		FURYE << "restart: cannot resolve the editor executable";
 		return false;
 	}
-	std::vector<std::string> arguments = s_LaunchArguments;
-	if (s_LaunchSceneArgIndex >= 0 && s_LaunchSceneArgIndex < static_cast<int>(arguments.size()))
-		arguments[s_LaunchSceneArgIndex] = scenePath;
-	else
-		arguments.insert(arguments.begin() + std::min<std::size_t>(1, arguments.size()), scenePath);
+	const std::vector<std::string> arguments = LaunchArguments(scenePath);
 
 #if defined(FURY_UI_TEST_HOST)
 	UiTestHost::RecordRestartRequest(scenePath);
 #else
 #if defined(_WIN32)
-	std::string command = "\"" + executable + "\"";
-	for (const std::string& argument : arguments) command += " \"" + argument + "\"";
-	STARTUPINFOA startup{};
-	startup.cb = sizeof(startup);
-	PROCESS_INFORMATION process{};
-	if (!CreateProcessA(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
-			nullptr, nullptr, &startup, &process)) {
-		FURYE << "restart: cannot launch '" << executable << "'";
-		return false;
-	}
-	CloseHandle(process.hProcess);
-	CloseHandle(process.hThread);
+		std::string command = "\"" + executable + "\"";
+		for (const std::string& argument : arguments) command += " \"" + argument + "\"";
+		STARTUPINFOA startup{};
+		startup.cb = sizeof(startup);
+		PROCESS_INFORMATION process{};
+		if (!CreateProcessA(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+				nullptr, nullptr, &startup, &process)) {
+			FURYE << "restart: cannot launch '" << executable << "'";
+			return false;
+		}
+		CloseHandle(process.hProcess);
+		CloseHandle(process.hThread);
 #else
-	std::vector<char*> argv;
-	argv.push_back(const_cast<char*>(executable.c_str()));
-	for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
-	argv.push_back(nullptr);
-	pid_t pid = 0;
-	if (posix_spawn(&pid, executable.c_str(), nullptr, nullptr, argv.data(), environ) != 0) {
-		FURYE << "restart: cannot launch '" << executable << "'";
-		return false;
-	}
+		std::vector<char*> argv;
+		argv.push_back(const_cast<char*>(executable.c_str()));
+		for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
+		argv.push_back(nullptr);
+		pid_t pid = 0;
+		if (posix_spawn(&pid, executable.c_str(), nullptr, nullptr, argv.data(), environ) != 0) {
+			FURYE << "restart: cannot launch '" << executable << "'";
+			return false;
+		}
 #endif
 	Gui::CloseWindow();
 #endif
 	return true;
+}
+
+bool RelaunchWithCapture(bool saveScene, std::string& error) {
+	if (saveScene && IsSceneDirty()) {
+		TriggerSave();
+		if (IsSceneDirty()) {
+			error = "the scene could not be saved";
+			return false;
+		}
+	}
+
+	const std::string executable = FileUtil::GetExecutablePath();
+	if (executable.empty()) {
+		error = "cannot resolve the editor executable";
+		return false;
+	}
+	const std::vector<std::string> arguments =
+		LaunchArguments(Scene::Active ? Scene::Active->GetFilePath() : std::string());
+#if defined(FURY_UI_TEST_HOST)
+	UiTestHost::RecordCaptureRelaunch();
+	return true;
+#endif
+	std::string rhi;
+	if (!Scene::Active || !Scene::Active->GetConfig("r.rhi", rhi) || rhi.empty())
+		rhi = GRHIDevice != nullptr ? RHI::BackendToString(GRHIDevice->GetBackend()) : "";
+	if (rhi == "metal") {
+		error = "gfxrecon cannot capture the Metal backend; set r.rhi to opengl";
+		return false;
+	}
+	if (!GpuCaptureLaunch(GpuCaptureWrapperPath(executable), rhi == "vulkan" ? "vulkan" : "opengl",
+			executable, arguments, error)) {
+		FURYE << "capture relaunch: " << error;
+		return false;
+	}
+	Gui::CloseWindow();
+	return true;
+}
+
+bool GetGpuCaptureEnabled() {
+	return g_GpuCaptureEnabled;
+}
+
+void SetGpuCaptureEnabled(bool enabled) {
+	g_GpuCaptureEnabled = enabled;
+	ImGui::MarkIniSettingsDirty();
+}
+
+void RequestCaptureRelaunch() {
+	g_CaptureRelaunchOpen = true;
+	g_CaptureRelaunchError.clear();
 }
 
 void SetEditorCVarValue(const std::string& name, const std::string& value) {

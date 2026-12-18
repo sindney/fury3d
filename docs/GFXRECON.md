@@ -1,6 +1,6 @@
 # gfxrecon capture
 
-Fury uses gfxrecon-gui v0.1.3 for replayable API captures, selected-draw inspection, and direct GUI opening. Capture is opt-in at process launch. Ordinary `fury` and `furye` launches do not spawn a controller, install a capture layer, or show the Capture button. The editor GPU Capture Profiler and its `--gpu-profiler` arguments have been removed; `--gpu-dump` remains available for low-level PNG/readback and render-graph diagnostics. Tracy remains the CPU/pass-timing profiler.
+Fury uses gfxrecon-gui v0.1.3 for replayable API captures, selected-draw inspection, and direct GUI opening. Capture is opt-in at process launch. Ordinary `fury` and `furye` launches do not spawn a controller, install a capture layer, or show the GPU button. The editor GPU Capture Profiler and its `--gpu-profiler` arguments have been removed; `--gpu-dump` remains available for low-level PNG/readback and render-graph diagnostics. Tracy remains the CPU/pass-timing profiler.
 
 ## Supported hosts and APIs
 
@@ -32,6 +32,16 @@ Use `--frames N` to select the bounded capture length (default 3) and `--session
 
 An OpenGL session retains startup/resource history for frame and selected-draw replay. That history is limited to 4 GiB and capture interception has runtime overhead, so arm only intentional capture launches. Each launch uses a new session; stop files are not reused.
 
+## Enable capture from the editor
+
+GPU Capture (gfxrecon) is an editor-only switch in Settings > Editor > Render > Debugging, stored in `imgui.ini` and never in a scene. While it is on, the GPU button appears immediately before Play. With the capture layer loaded, the button requests a capture. Without it, the button opens a prompt that saves the scene when it has unsaved changes, validates the tools with `tools/gfxrecon_session.py --check`, and relaunches the editor through the wrapper, so the session is armed from the first frame. A failed check keeps the editor open and shows the wrapper's reason, and a Metal backend cannot be captured.
+
+The wrapper validates tools and host support on its own with `--check`, without starting a session:
+
+```sh
+python3 tools/gfxrecon_session.py --api opengl --check -- examples/furye
+```
+
 ## Request and open captures
 
 The grave-accent (`~`/backtick) console is available in both executables:
@@ -45,7 +55,7 @@ gpucapture.open [path]
 
 `gpucapture` publishes one atomic request and returns an error for duplicate or invalid IDs. Sequential captures can run in one process. Completion validates the capture file and frame range; OpenGL traces must also have their adjacent `<capture>.assets` directory, which has to stay with the trace when moving it. Vulkan `.gfxr` captures are self-contained. `gpucapture.stop` stops the controller without closing Fury. Without an armed session, commands print the required wrapper command and explain that capture cannot attach retroactively.
 
-In `furye`, Capture appears immediately before Play only while a compatible session is armed. Active requests disable the button to prevent duplicates. Successful captures offer Open Folder, Open in gfxrecon-gui, and Close; failures preserve the request ID and controller diagnostics. Play continues to launch ordinary, uninstrumented `fury` unless it was separately started through the wrapper.
+In `furye`, the GPU button appears immediately before Play while the GPU Capture switch is on or a compatible session is armed. Active requests disable the button to prevent duplicates. A completed capture opens in gfxrecon-gui automatically and leaves the result dialog with Open Folder, Open in gfxrecon-gui, and Close; failures preserve the request ID and controller diagnostics. Play continues to launch ordinary, uninstrumented `fury` unless it was separately started through the wrapper.
 
 The GUI can also be launched directly:
 
@@ -73,7 +83,7 @@ See the bundle's `docs/CLI.md` for selected-execution replay and resource export
 
 ## Tests and migration
 
-`tests/native/GpuCaptureClientTests.cpp` exercises the JSONL protocol with a fake controller. `tests/tools/test_gfxrecon_session.py` checks tool discovery, fresh sessions, isolated settings, literal argv, and error reporting without downloading or executing gfxrecon. Editor UI automation uses a fake session for Capture placement, duplicate prevention, completion/failure dialogs, and Play independence.
+`tests/native/GpuCaptureClientTests.cpp` exercises the JSONL protocol with a fake controller. `tests/tools/test_gfxrecon_session.py` checks tool discovery, fresh sessions, isolated settings, literal argv, check mode, and error reporting without downloading or executing gfxrecon. Editor UI automation uses a fake session for Capture placement, duplicate prevention, completion/failure dialogs, and Play independence.
 
 The packaged macOS smoke requires two captures each in `fury` and `furye`, app survival after stop, frame replay, selected-draw replay, and direct GUI opening. Native Windows OpenGL and Vulkan acceptance requires the same checks on that host; macOS results are not Windows evidence. Retain JSON and PNG artifacts with the session logs.
 

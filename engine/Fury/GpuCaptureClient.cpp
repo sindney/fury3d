@@ -8,8 +8,12 @@
 
 #if defined(_WIN32)
 #include <process.h>
+#include <windows.h>
 #else
+#include <signal.h>
 #include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 extern char** environ;
 #endif
 
@@ -55,8 +59,17 @@ namespace fury
 				return false;
 			}
 #else
+			// The editor ignores SIGCHLD after Play, which breaks waitpid in spawned tools.
+			posix_spawnattr_t attributes;
+			posix_spawnattr_init(&attributes);
+			sigset_t signals;
+			sigemptyset(&signals);
+			sigaddset(&signals, SIGCHLD);
+			posix_spawnattr_setsigdefault(&attributes, &signals);
+			posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
 			pid_t pid = 0;
-			int result = posix_spawn(&pid, arguments[0].c_str(), nullptr, nullptr, argv.data(), environ);
+			int result = posix_spawn(&pid, arguments[0].c_str(), nullptr, &attributes, argv.data(), environ);
+			posix_spawnattr_destroy(&attributes);
 			if (result != 0)
 			{
 				error = "failed to launch '" + arguments[0] + "': " + std::to_string(result);
@@ -65,6 +78,134 @@ namespace fury
 #endif
 			return true;
 		}
+
+		std::vector<std::string> SessionCommand(const std::filesystem::path& wrapper, const std::string& api,
+			const std::filesystem::path& executable, const std::vector<std::string>& arguments, bool check)
+		{
+#if defined(_WIN32)
+			std::vector<std::string> command = { "python" };
+#else
+			std::vector<std::string> command = { "/usr/bin/env", "python3" };
+#endif
+			command.insert(command.end(), { wrapper.string(), "--api", api, "--cwd", std::filesystem::current_path().string() });
+			if (check) command.push_back("--check");
+			command.push_back("--");
+			command.push_back(executable.string());
+			command.insert(command.end(), arguments.begin(), arguments.end());
+			return command;
+		}
+
+		// Runs the command to completion with stdout and stderr merged into `output`.
+		int RunCapture(const std::vector<std::string>& arguments, std::string& output)
+		{
+#if defined(_WIN32)
+			std::string commandLine;
+			for (const std::string& argument : arguments)
+				commandLine += (commandLine.empty() ? "\"" : " \"") + argument + "\"";
+			std::vector<char> commandBuffer(commandLine.begin(), commandLine.end());
+			commandBuffer.push_back('\0');
+			SECURITY_ATTRIBUTES inheritable{};
+			inheritable.nLength = sizeof(inheritable);
+			inheritable.bInheritHandle = TRUE;
+			HANDLE readEnd = nullptr;
+			HANDLE writeEnd = nullptr;
+			if (!CreatePipe(&readEnd, &writeEnd, &inheritable, 0)) return -1;
+			SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+			STARTUPINFOA startup{};
+			startup.cb = sizeof(startup);
+			startup.dwFlags = STARTF_USESTDHANDLES;
+			startup.hStdOutput = writeEnd;
+			startup.hStdError = writeEnd;
+			PROCESS_INFORMATION process{};
+			if (!CreateProcessA(arguments[0].c_str(), commandBuffer.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
+			{
+				CloseHandle(readEnd);
+				CloseHandle(writeEnd);
+				return -1;
+			}
+			CloseHandle(writeEnd);
+			char buffer[4096];
+			DWORD count = 0;
+			while (ReadFile(readEnd, buffer, sizeof(buffer), &count, nullptr) && count > 0) output.append(buffer, buffer + count);
+			CloseHandle(readEnd);
+			WaitForSingleObject(process.hProcess, INFINITE);
+			DWORD code = 0;
+			GetExitCodeProcess(process.hProcess, &code);
+			CloseHandle(process.hProcess);
+			CloseHandle(process.hThread);
+			return static_cast<int>(code);
+#else
+			int pipeFds[2] = { -1, -1 };
+			if (pipe(pipeFds) != 0) return -1;
+			std::vector<char*> argv;
+			argv.reserve(arguments.size() + 1);
+			for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
+			argv.push_back(nullptr);
+			// The editor ignores SIGCHLD after Play, which discards the exit status.
+			struct sigaction previous{};
+			struct sigaction reset{};
+			reset.sa_handler = SIG_DFL;
+			sigemptyset(&reset.sa_mask);
+			sigaction(SIGCHLD, &reset, &previous);
+			posix_spawn_file_actions_t actions;
+			posix_spawn_file_actions_init(&actions);
+			posix_spawn_file_actions_addclose(&actions, pipeFds[0]);
+			posix_spawn_file_actions_adddup2(&actions, pipeFds[1], STDOUT_FILENO);
+			posix_spawn_file_actions_adddup2(&actions, pipeFds[1], STDERR_FILENO);
+			posix_spawn_file_actions_addclose(&actions, pipeFds[1]);
+			pid_t pid = 0;
+			int result = posix_spawn(&pid, arguments[0].c_str(), &actions, nullptr, argv.data(), environ);
+			posix_spawn_file_actions_destroy(&actions);
+			close(pipeFds[1]);
+			if (result != 0)
+			{
+				sigaction(SIGCHLD, &previous, nullptr);
+				close(pipeFds[0]);
+				return -1;
+			}
+			char buffer[4096];
+			ssize_t count = 0;
+			while ((count = read(pipeFds[0], buffer, sizeof(buffer))) > 0) output.append(buffer, buffer + count);
+			close(pipeFds[0]);
+			int status = 0;
+			const bool exited = waitpid(pid, &status, 0) >= 0 && WIFEXITED(status);
+			sigaction(SIGCHLD, &previous, nullptr);
+			return exited ? WEXITSTATUS(status) : -1;
+#endif
+		}
+	}
+
+	std::filesystem::path GpuCaptureWrapperPath(const std::filesystem::path& executable)
+	{
+		if (executable.empty()) return {};
+		return (executable.parent_path().parent_path() / "tools" / "gfxrecon_session.py").lexically_normal();
+	}
+
+	bool GpuCaptureCheckLaunch(const std::filesystem::path& wrapper, const std::string& api,
+		const std::filesystem::path& executable, std::string& error)
+	{
+		error.clear();
+		std::error_code filesystemError;
+		if (wrapper.empty() || !std::filesystem::is_regular_file(wrapper, filesystemError))
+		{
+			error = "gfxrecon wrapper not found: " + wrapper.string();
+			return false;
+		}
+		std::string output;
+		const int code = RunCapture(SessionCommand(wrapper, api, executable, {}, true), output);
+		const size_t first = output.find_first_not_of(" \t\r\n");
+		const size_t last = output.find_last_not_of(" \t\r\n");
+		output = first == std::string::npos ? std::string() : output.substr(first, last - first + 1);
+		if (code == 0) return true;
+		error = output.empty() ? "gfxrecon preflight failed (exit code " + std::to_string(code) + ")" : output;
+		return false;
+	}
+
+	bool GpuCaptureLaunch(const std::filesystem::path& wrapper, const std::string& api,
+		const std::filesystem::path& executable, const std::vector<std::string>& arguments, std::string& error)
+	{
+		if (!GpuCaptureCheckLaunch(wrapper, api, executable, error)) return false;
+		return SpawnDetached(SessionCommand(wrapper, api, executable, arguments, false), error);
 	}
 
 	std::unique_ptr<GpuCaptureClient> GpuCaptureClient::FromEnvironment()

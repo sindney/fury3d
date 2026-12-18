@@ -159,19 +159,23 @@ namespace fury
 			break;
 		}
 
+		const int levelWidth = std::max(1, m_Desc.Width >> mipLevel);
+		const int levelHeight = std::max(1, m_Desc.Height >> mipLevel);
+
 		glBindTexture(m_Target, m_ID);
 
 		if (m_Target == GL_TEXTURE_3D || m_Target == GL_TEXTURE_2D_ARRAY || m_Target == GL_TEXTURE_CUBE_MAP)
 		{
 			// layer < 0 uploads the whole level's depth.
 			const int z = layer >= 0 ? layer : 0;
-			const int depth = layer >= 0 ? 1 : std::max(m_Desc.Depth, 1);
-			glTexSubImage3D(m_Target, mipLevel, 0, 0, z, m_Desc.Width, m_Desc.Height, depth,
+			const int layers = std::max(m_Desc.Depth, 1);
+			const int depth = layer >= 0 ? 1 : (m_Target == GL_TEXTURE_3D ? std::max(1, layers >> mipLevel) : layers);
+			glTexSubImage3D(m_Target, mipLevel, 0, 0, z, levelWidth, levelHeight, depth,
 				baseFormat, sourceType, data);
 		}
 		else
 		{
-			glTexSubImage2D(m_Target, mipLevel, 0, 0, m_Desc.Width, m_Desc.Height,
+			glTexSubImage2D(m_Target, mipLevel, 0, 0, levelWidth, levelHeight,
 				baseFormat, sourceType, data);
 		}
 

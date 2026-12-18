@@ -149,6 +149,16 @@ namespace
 		std::filesystem::remove_all(session);
 	}
 
+	void TestLaunchHelpers()
+	{
+		CHECK(GpuCaptureWrapperPath("").empty());
+		CHECK(GpuCaptureWrapperPath("/repo/examples/furye") ==
+			std::filesystem::path("/repo/tools/gfxrecon_session.py"));
+		std::string error;
+		CHECK(!GpuCaptureCheckLaunch("/repo/tools/missing_session.py", "opengl", "/repo/examples/furye", error));
+		CHECK(error.find("gfxrecon wrapper not found") != std::string::npos);
+	}
+
 #if defined(_WIN32)
 	void TestVulkanCaptureWithoutCompanionAssets()
 	{
@@ -174,6 +184,7 @@ int main()
 {
 	TestProtocol();
 	TestValidationAndIncrementalReads();
+	TestLaunchHelpers();
 #if defined(_WIN32)
 	TestVulkanCaptureWithoutCompanionAssets();
 #endif

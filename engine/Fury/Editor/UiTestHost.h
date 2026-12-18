@@ -72,6 +72,8 @@ namespace fury
 		// relaunching the editor.
 		void RecordRestartRequest(const std::string &scenePath);
 		const std::string &LastRestartRequest();
+		void RecordCaptureRelaunch();
+		bool LastCaptureRelaunch();
 	}
 }
 

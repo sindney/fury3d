@@ -122,6 +122,20 @@ class GfxreconSessionTests(unittest.TestCase):
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertNotEqual(capture["session"], self.calls()[-1]["session"])
 
+    def test_check_validates_without_starting_a_session(self):
+        result = self.run_wrapper("--check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.calls()[0]["argv"][-2:], ["doctor", "desktop"])
+        self.assertFalse((self.root / "sessions").exists())
+
+        env = self.env.copy()
+        env["FAKE_UNSUPPORTED"] = "1"
+        result = self.run_wrapper("--check", env=env)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("unsupported_platform", result.stderr)
+
     def test_unsupported_api_is_actionable(self):
         env = self.env.copy()
         env["FAKE_UNSUPPORTED"] = "1"
