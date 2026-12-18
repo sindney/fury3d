@@ -19,6 +19,7 @@ namespace fury
 	};
 
 	constexpr unsigned int FURY_SHADER_DDC_MASTER_VERSION = 3;
+	constexpr int MaxSkinJoints = 64;
 
 	struct ShaderArtifact
 	{

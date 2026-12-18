@@ -551,10 +551,10 @@ namespace fury
 		if (mesh->IsSkinnedMesh() && idAttrib != -1 && weightAttrib != -1)
 		{
 			int jointCount = (int)mesh->GetJointCount();
-			if (jointCount > 35)
+			if (jointCount > MaxSkinJoints)
 			{
-				FURYW << "Max joint count 35!";
-				jointCount = 35;
+				FURYW << "Max joint count " << MaxSkinJoints << "!";
+				jointCount = MaxSkinJoints;
 			}
 
 			if (palette != nullptr && paletteCount > 0)

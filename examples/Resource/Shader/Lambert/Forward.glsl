@@ -19,7 +19,7 @@ in vec3 vertex_normal;
 #ifdef SKINNED_MESH
 in ivec4 bone_ids;
 in vec4 bone_weights;
-uniform mat4 bone_matrices[35];
+uniform mat4 bone_matrices[FURY_MAX_SKIN_JOINTS];
 #endif
 
 out vec3 out_normal;

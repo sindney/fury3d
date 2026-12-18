@@ -93,14 +93,14 @@ namespace fury
 
 				// id_pass_skinned: same outputs as the static path but with
 				// the bone-weighted skinning the engine's standard skinned
-				// shader uses (bone_ids ivec4, bone_weights vec3, the 35-bone
+				// shader uses (bone_ids ivec4, bone_weights vec3, the shared
 				// uniform array). The 4th weight is implied as 1 - sum(0..2).
 				const char* kIdSkinnedVS =
 					"#version 330 core\n"
 					"in vec3 vertex_position;\n"
 					"in ivec4 bone_ids;\n"
 					"in vec3 bone_weights;\n"
-					"uniform mat4 bone_matrices[35];\n"
+					"uniform mat4 bone_matrices[FURY_MAX_SKIN_JOINTS];\n"
 					"uniform mat4 invert_view_matrix;\n"
 					"uniform mat4 projection_matrix;\n"
 					"uniform mat4 world_matrix;\n"

@@ -17,7 +17,7 @@ uniform vec4 u_wind_params = vec4(1.0, 0.0, 1.0, 1.0);
 #ifdef SKINNED_MESH
 in ivec4 bone_ids;
 in vec3 bone_weights;
-uniform mat4 bone_matrices[35];
+uniform mat4 bone_matrices[FURY_MAX_SKIN_JOINTS];
 #endif
 
 #if defined(INSTANCED) && !defined(INSTANCE_SSBO)
