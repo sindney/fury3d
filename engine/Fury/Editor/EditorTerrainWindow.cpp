@@ -8,6 +8,7 @@
 
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/EditorAssetPicker.h"
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/Heightmap.h"
 #include "Fury/Material.h"
 #include "Fury/SceneNode.h"
@@ -52,16 +53,16 @@ namespace fury
 						{
 							// heightmap asset row (Change/jump/clear idiom)
 							const bool hasHm = !terrain->GetHeightmapName().empty();
-							if (ImGui::Button("Change##hm"))
+							if (Icons::IconButton(EIcon::PagePlusIn, "Change##hm", "Change"))
 								ImGui::OpenPopup("TerrainEditorHmPicker");
 							ImGui::SameLine();
 							if (!hasHm) ImGui::BeginDisabled();
-							if (ImGui::Button("->##hm"))
+							if (Icons::IconButton(EIcon::SearchEngine, "->##hm"))
 								Editor::SelectAssetInBrowser(typeid(Heightmap), terrain->GetHeightmapName());
 							if (!hasHm) ImGui::EndDisabled();
 							ImGui::SameLine();
 							if (!hasHm) ImGui::BeginDisabled();
-							if (ImGui::Button("x##hm"))
+							if (Icons::IconButton(EIcon::XmarkCircle, "x##hm"))
 							{
 								terrain->SetHeightmapName("");
 								Editor::MarkSceneDirty();

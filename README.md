@@ -17,7 +17,7 @@ Works on Windows and macOS. Designed for study — the editor, importers, and sh
 * **RHI layer** — an `RHI::Device / CommandList` abstraction with OpenGL 3.3+ core, Vulkan, and Metal on macOS. Metal uses Slang and SPIRV-Cross to cross-compile GLSL to MSL and caches shaders in the DDC. Select the backend at launch through scene config or a [launcher override](docs/CLI.md#rhi-backend-selection).
 * **C++17** smart pointers, **`sol2 + Lua 5.4`** scripting bridge.
 * **JSON-configurable pipelines** — every pass, every shader variant, every uniform lives in a `.json` next to the runtime.
-* **Editor (ImGui + ImGuizmo)** — Scene Inspector, Content Browser, Node Properties, viewport gizmo, native file dialogs, configurable dock layout, persisted across launches.
+* **Editor (ImGui + ImGuizmo)** — Scene Inspector, Content Browser, Node Properties, viewport gizmo, native file dialogs, configurable dock layout, persisted across launches. Menus, window titles, toolbars and asset tiles carry [Iconoir](https://iconoir.com) icons tinted per theme.
 * **Game UI (RmlUi)** — the in-game runtime UI is RmlUi: RML documents (an HTML subset) styled with RCSS (flexbox, absolute positioning, pseudo-classes, transitions, font effects, ninepatch decorators) and driven from Lua via event listeners and data binding. Rendering rides the render thread's frame packet. See [docs/GAME_UI.md](docs/GAME_UI.md).
 * **CLI** — `fury convert gltf|fbx|scene` translates assets to the runtime form (json or LZ4-compressed bin) with `--auto-scale` for centimetre-native meshes.
 * **glTF 2.0 importer** — vendored `tinygltf`, with alpha-mode (OPAQUE/MASK/BLEND) and KHR_materials_transmission mapping. FBX input is chained through `FBX2glTF` + the glTF importer.
@@ -83,6 +83,7 @@ Vendored dependencies (git submodules under `engine/ThirdParty/`):
 * nativefiledialog-extended (nfd) — platform-native file dialogs (editor-only).
 * imgui_test_engine — Dear ImGui test engine (editor-automation only).
 * STB image, ImGui, ImGuizmo, ImReflect - bundled in-tree.
+* [Iconoir](https://github.com/iconoir-icons/iconoir) 7.12.2 (MIT) - editor UI icons; only the icons the editor draws are vendored, under `engine/ThirdParty/iconoir/`.
 * metal-cpp, SPIRV-Cross, Slang - Metal RHI bindings and the GLSL -> MSL / SPIR-V cross-compile chain (shader DDC + pak artifacts).
 
 No FBX SDK requirement.

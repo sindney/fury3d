@@ -17,7 +17,7 @@ Fury3D 是一个使用 C++17 与 OpenGL 编写的跨平台 3D 渲染引擎，附
 * **RHI layer** - 支持三种 RHI，**OpenGL**（3.3+ Core Profile），Metal，Vulkan，可以通过 `--rhi=` 来指定（详见 `docs/CLI.md`）
 * **C++17** 智能指针，**`sol2 + Lua 5.4`** 脚本绑定。
 * **JSON 可配置管线** — 每个 Pass、每个着色器变体、每个 Uniform 都放在运行时同目录的 `.json` 中。
-* **编辑器（ImGui + ImGuizmo）** — 场景检视器、内容浏览器、节点属性面板、视口 Gizmo、原生文件对话框、可配置并持久化的停靠布局。
+* **编辑器（ImGui + ImGuizmo）** — 场景检视器、内容浏览器、节点属性面板、视口 Gizmo、原生文件对话框、可配置并持久化的停靠布局。菜单、窗口标题、工具栏与资产卡片都带 [Iconoir](https://iconoir.com) 图标，颜色随主题变化。
 * **游戏 UI（RmlUi）** — 游戏内的运行时 UI 使用 RmlUi：RML 文档（HTML 子集）配合 RCSS 样式（flexbox、绝对定位、伪类、过渡、字体特效、九宫格装饰器），并通过事件监听与数据绑定由 Lua 驱动。渲染走渲染线程的逐帧 packet。详见 [docs/GAME_UI.md](docs/GAME_UI.md)。
 * **CLI** — `fury convert gltf|fbx|scene` 将资源转换为运行时形式（json 或 LZ4 压缩的 bin），针对以厘米为单位的模型提供 `--auto-scale`。
 * **glTF 2.0 导入器** — 已 vendor `tinygltf`，支持 alpha-mode（OPAQUE/MASK/BLEND）以及 `KHR_materials_transmission` 映射。FBX 入口会链式调用 `FBX2glTF` + glTF 导入器。
@@ -82,6 +82,7 @@ Vendor 的依赖（位于 `engine/ThirdParty/` 的 git submodule）：
 * nativefiledialog-extended（nfd）— 平台原生文件对话框（仅编辑器）。
 * imgui_test_engine — Dear ImGui 测试引擎（仅编辑器自动化）。
 * LZ4、STB image、ImGui、ImGuizmo、ImReflect — 内嵌在源码树中。
+* [Iconoir](https://github.com/iconoir-icons/iconoir) 7.12.2（MIT）— 编辑器 UI 图标；只 vendor 了编辑器实际用到的图标，位于 `engine/ThirdParty/iconoir/`。
 
 不依赖 FBX SDK。
 

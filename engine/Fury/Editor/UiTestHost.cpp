@@ -392,10 +392,13 @@ namespace fury
 
 			// Finds an ImGui child window ("Parent/Prefix_HASH") by its parent
 			// window and id prefix. Item refs cannot traverse child scopes, so
-			// tests re-base onto the child window.
+			// tests re-base onto the child window. The child is named after the
+			// parent's full name, which carries the title's icon indent.
 			ImGuiWindow *FindChildWindow(const char *parentName, const char *prefix)
 			{
-				const std::string head = std::string(parentName) + "/" + prefix;
+				ImGuiWindow *parent = ImGui::FindWindowByName(parentName);
+				if (parent == nullptr) return nullptr;
+				const std::string head = std::string(parent->Name) + "/" + prefix;
 				for (ImGuiWindow *w : ImGui::GetCurrentContext()->Windows)
 					if (strncmp(w->Name, head.c_str(), head.size()) == 0)
 						return w;

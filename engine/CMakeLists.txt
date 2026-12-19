@@ -418,6 +418,23 @@ message(STATUS "fury3d: RmlUi 6.3 configured (freetype via SFML FetchContent)")
 # static, and ImReflect's unused type alias.
 include_directories(${PROJECT_SOURCE_DIR})
 
+# Editor icons: embed the Iconoir SVGs listed in
+# ThirdParty/iconoir/editor-icons.txt as Fury/Editor/EditorIconData.h.
+set(FURY_ICONOIR_DIR ${PROJECT_SOURCE_DIR}/ThirdParty/iconoir)
+execute_process(
+	COMMAND ${CMAKE_COMMAND}
+		"-DICONOIR_DIR=${FURY_ICONOIR_DIR}"
+		"-DOUT=${PROJECT_BINARY_DIR}/Fury/Editor/EditorIconData.h"
+		-P ${PROJECT_SOURCE_DIR}/Tools/embed_iconoir.cmake
+	RESULT_VARIABLE FURY_ICONOIR_RESULT)
+if(NOT FURY_ICONOIR_RESULT EQUAL 0)
+	message(FATAL_ERROR "Failed to embed the Iconoir icons")
+endif()
+file(GLOB FURY_ICONOIR_SVG ${FURY_ICONOIR_DIR}/icons/*.svg)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	${FURY_ICONOIR_DIR}/editor-icons.txt ${FURY_ICONOIR_SVG})
+include_directories(${PROJECT_BINARY_DIR})
+
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
 
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty)
@@ -691,6 +708,7 @@ set(FURY_EDITOR_SRC
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorPackageDialog.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorFolderTree.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorGizmo.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorIcons.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorLog.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorNodeProperties.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Editor/EditorParticleWindow.cpp

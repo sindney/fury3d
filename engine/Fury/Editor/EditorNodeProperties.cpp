@@ -22,6 +22,7 @@
 #include "Fury/Editor/EditorSkyWindow.h"
 #include "Fury/Editor/EditorTerrainWindow.h"
 #include "Fury/Editor/EditorReflect.hpp"
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/Editor/EditorUiRow.h"
 #include "Fury/EnumUtil.h"
 #include "Fury/Heightmap.h"
@@ -327,14 +328,14 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 	ImGui::AlignTextToFramePadding();
 
 	// Change button (opens mesh picker).
-	if (ImGui::Button("Change")) {
+	if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change")) {
 		ImGui::OpenPopup("MeshPicker");
 	}
 	ImGui::SameLine();
 
 	// -> jump-to-asset button (disabled when no mesh).
 	if (!mesh) ImGui::BeginDisabled();
-	if (ImGui::Button("->")) {
+	if (Icons::IconButton(EIcon::SearchEngine, "->")) {
 		if (mesh)
 			Editor::SelectAssetInBrowser(typeid(Mesh), mesh->GetName());
 	}
@@ -342,7 +343,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 	ImGui::SameLine();
 
 	// x remove button -- unbinds the mesh from this MeshRender.
-	if (ImGui::Button("x")) {
+	if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 		mr->SetMesh(nullptr);
 		Editor::MarkSceneDirty();
 	}
@@ -426,7 +427,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 		ImGui::AlignTextToFramePadding();
 
 		// Change button (opens material picker for this slot).
-		if (ImGui::Button("Change")) {
+		if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change")) {
 			char popup[64];
 			std::snprintf(popup, sizeof(popup), "MaterialPicker%u", i);
 			ImGui::OpenPopup(popup);
@@ -435,7 +436,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 
 		// -> jump-to-asset button (disabled when slot is null).
 		if (!mat) ImGui::BeginDisabled();
-		if (ImGui::Button("->")) {
+		if (Icons::IconButton(EIcon::SearchEngine, "->")) {
 			if (mat)
 				Editor::SelectAssetInBrowser(typeid(Material), mat->GetName());
 		}
@@ -443,7 +444,7 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 		ImGui::SameLine();
 
 		// x remove-slot button -- sets the slot to null weak_ptr.
-		if (ImGui::Button("x")) {
+		if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 			mr->SetMaterial(nullptr, i);
 			Editor::MarkSceneDirty();
 		}
@@ -529,18 +530,18 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 
 	// Mesh row (same button layout as the MeshRender body).
 	ImGui::AlignTextToFramePadding();
-	if (ImGui::Button("Change")) {
+	if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change")) {
 		ImGui::OpenPopup("InstMeshPicker");
 	}
 	ImGui::SameLine();
 	if (!mesh) ImGui::BeginDisabled();
-	if (ImGui::Button("->")) {
+	if (Icons::IconButton(EIcon::SearchEngine, "->")) {
 		if (mesh)
 			Editor::SelectAssetInBrowser(typeid(Mesh), mesh->GetName());
 	}
 	if (!mesh) ImGui::EndDisabled();
 	ImGui::SameLine();
-	if (ImGui::Button("x")) {
+	if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 		imr->SetMesh(nullptr);
 		Editor::MarkSceneDirty();
 	}
@@ -573,20 +574,20 @@ void RenderInstancedMeshRenderBody(SceneNode* node, InstancedMeshRender* imr) {
 		auto mat = imr->GetMaterial(i);
 		ImGui::PushID(static_cast<int>(i));
 		ImGui::AlignTextToFramePadding();
-		if (ImGui::Button("Change")) {
+		if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change")) {
 			char popup[64];
 			std::snprintf(popup, sizeof(popup), "InstMaterialPicker%u", i);
 			ImGui::OpenPopup(popup);
 		}
 		ImGui::SameLine();
 		if (!mat) ImGui::BeginDisabled();
-		if (ImGui::Button("->")) {
+		if (Icons::IconButton(EIcon::SearchEngine, "->")) {
 			if (mat)
 				Editor::SelectAssetInBrowser(typeid(Material), mat->GetName());
 		}
 		if (!mat) ImGui::EndDisabled();
 		ImGui::SameLine();
-		if (ImGui::Button("x")) {
+		if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 			imr->SetMaterial(nullptr, i);
 		}
 		ImGui::SameLine();
@@ -801,16 +802,16 @@ void RenderParticleRendererBody(SceneNode* node, ParticleRenderer* pr) {
 
 	// System row: buttons first, then label + name.
 	ImGui::AlignTextToFramePadding();
-	if (ImGui::Button("Change"))
+	if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change"))
 		ImGui::OpenPopup("ParticleSystemPicker");
 	ImGui::SameLine();
 	const bool hasSystem = !pr->GetSystemName().empty();
 	if (!hasSystem) ImGui::BeginDisabled();
-	if (ImGui::Button("->"))
+	if (Icons::IconButton(EIcon::SearchEngine, "->"))
 		Editor::SelectAssetInBrowser(typeid(ParticleSystem), pr->GetSystemName());
 	if (!hasSystem) ImGui::EndDisabled();
 	ImGui::SameLine();
-	if (ImGui::Button("x")) {
+	if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 		pr->SetSystemName("");
 		Editor::MarkSceneDirty();
 	}
@@ -1067,16 +1068,16 @@ void RenderBodySetupBody(SceneNode* node, BodySetup* body) {
 		// Collision mesh row - same Change/jump/clear pattern as the particle
 		// system row. Empty means "use the sibling MeshRender's mesh".
 		const bool hasMesh = !body->GetCollisionMeshName().empty();
-		if (ImGui::Button("Change"))
+		if (Icons::IconButton(EIcon::PagePlusIn, "Change", "Change"))
 			ImGui::OpenPopup("CollisionMeshPicker");
 		ImGui::SameLine();
 		if (!hasMesh) ImGui::BeginDisabled();
-		if (ImGui::Button("->"))
+		if (Icons::IconButton(EIcon::SearchEngine, "->"))
 			Editor::SelectAssetInBrowser(typeid(Mesh), body->GetCollisionMeshName());
 		if (!hasMesh) ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (!hasMesh) ImGui::BeginDisabled();
-		if (ImGui::Button("x"))
+		if (Icons::IconButton(EIcon::XmarkCircle, "x"))
 			body->SetCollisionMeshName("");
 		if (!hasMesh) ImGui::EndDisabled();
 		ImGui::SameLine();
@@ -1373,16 +1374,16 @@ void RenderTerrainBody(SceneNode* node, Terrain* terrain) {
 
 	// Heightmap asset row - same Change/jump/clear pattern as the mesh rows.
 	const bool hasHm = !terrain->GetHeightmapName().empty();
-	if (ImGui::Button("Change##heightmap"))
+	if (Icons::IconButton(EIcon::PagePlusIn, "Change##heightmap", "Change"))
 		ImGui::OpenPopup("TerrainHeightmapPicker");
 	ImGui::SameLine();
 	if (!hasHm) ImGui::BeginDisabled();
-	if (ImGui::Button("->##heightmap"))
+	if (Icons::IconButton(EIcon::SearchEngine, "->##heightmap"))
 		Editor::SelectAssetInBrowser(typeid(Heightmap), terrain->GetHeightmapName());
 	if (!hasHm) ImGui::EndDisabled();
 	ImGui::SameLine();
 	if (!hasHm) ImGui::BeginDisabled();
-	if (ImGui::Button("x##heightmap")) {
+	if (Icons::IconButton(EIcon::XmarkCircle, "x##heightmap")) {
 		terrain->SetHeightmapName("");
 		Editor::MarkSceneDirty();
 	}
@@ -1483,16 +1484,16 @@ void RenderAdaptiveProbeVolumeBody(SceneNode* node, AdaptiveProbeVolume* volume)
 		Editor::MarkSceneDirty();
 	}
 	const bool hasAsset = !volume->GetAssetPath().empty();
-	if (ImGui::Button("Change##probeasset"))
+	if (Icons::IconButton(EIcon::PagePlusIn, "Change##probeasset", "Change"))
 		ImGui::OpenPopup("ProbeVolumeAssetPicker");
 	ImGui::SameLine();
 	if (!hasAsset) ImGui::BeginDisabled();
-	if (ImGui::Button("->##probeasset"))
+	if (Icons::IconButton(EIcon::SearchEngine, "->##probeasset"))
 		Editor::SelectAssetInBrowser(typeid(ProbeVolumeAsset), volume->GetAssetPath());
 	if (!hasAsset) ImGui::EndDisabled();
 	ImGui::SameLine();
 	if (!hasAsset) ImGui::BeginDisabled();
-	if (ImGui::Button("x##probeasset")) {
+	if (Icons::IconButton(EIcon::XmarkCircle, "x##probeasset")) {
 		volume->SetAssetPath("");
 		Editor::MarkSceneDirty();
 	}
@@ -1591,16 +1592,16 @@ void RenderOceanBody(SceneNode* node, OceanComponent* ocean) {
 	// name + a stats line - the Terrain heightmap-row precedent.
 	{
 		const bool hasWaves = !ocean->GetWaveAssetPath().empty();
-		if (ImGui::Button("Change##waveasset"))
+		if (Icons::IconButton(EIcon::PagePlusIn, "Change##waveasset", "Change"))
 			ImGui::OpenPopup("OceanWavesPicker");
 		ImGui::SameLine();
 		if (!hasWaves) ImGui::BeginDisabled();
-		if (ImGui::Button("->##waveasset"))
+		if (Icons::IconButton(EIcon::SearchEngine, "->##waveasset"))
 			Editor::SelectAssetInBrowser(typeid(OceanWaves), ocean->GetWaveAssetPath());
 		if (!hasWaves) ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (!hasWaves) ImGui::BeginDisabled();
-		if (ImGui::Button("x##waveasset")) {
+		if (Icons::IconButton(EIcon::XmarkCircle, "x##waveasset")) {
 			ocean->SetWaveAssetPath("");
 			Editor::MarkSceneDirty();
 		}
@@ -1776,7 +1777,7 @@ void RenderBuoyancyBody(SceneNode* node, BuoyancyComponent* buoyancy) {
 		// offset group + radius + remove button share one row's width
 		const float avail = ImGui::GetContentRegionAvail().x;
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
-		const float btnW = ImGui::CalcTextSize("x").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+		const float btnW = Icons::IconButtonWidth();
 		const float radW = std::min(70.0f, std::max(24.0f, avail * 0.25f));
 		ImGui::SetNextItemWidth(std::max(24.0f, avail - btnW - radW - spacing * 2.0f));
 		bool changed = ImGui::DragFloat3("##offset", off, 1.0f, -10000.0f, 10000.0f);
@@ -1784,7 +1785,7 @@ void RenderBuoyancyBody(SceneNode* node, BuoyancyComponent* buoyancy) {
 		ImGui::SetNextItemWidth(radW);
 		changed |= ImGui::DragFloat("##radius", &radius, 1.0f, 1.0f, 1000.0f, "r=%.0f");
 		ImGui::SameLine();
-		if (ImGui::Button("x")) {
+		if (Icons::IconButton(EIcon::XmarkCircle, "x")) {
 			buoyancy->RemoveFloatPoint(i);
 			Editor::MarkSceneDirty();
 			ImGui::PopID();
@@ -1997,7 +1998,7 @@ void RenderNodePropertiesWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(320, 480), ImGuiCond_FirstUseEver);
 	// Below this the rows' labels elide to a few characters.
 	ImGui::SetNextWindowSizeConstraints(ImVec2(220, 200), ImVec2(FLT_MAX, FLT_MAX));
-	if (!ImGui::Begin("Node Properties", open)) {
+	if (!ImGui::Begin(Icons::Title("Node Properties", EIcon::CubeBandage), open)) {
 		ImGui::End();
 		return;
 	}

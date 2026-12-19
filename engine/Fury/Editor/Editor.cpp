@@ -4,6 +4,7 @@
 
 #include "Fury/Editor/EditorAssetWindows.h"
 #include "Fury/Editor/EditorConfirmDialog.h"
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/Editor/EditorLog.h"
 #include "Fury/Editor/EditorPackageDialog.h"
 #include "Fury/Editor/EditorPicking.hpp"
@@ -815,39 +816,39 @@ void RenderMenuBar() {
 	const bool show_capture = captureArmed || g_GpuCaptureEnabled;
 
 	if (ImGui::BeginMenu("File")) {
-		if (ImGui::MenuItem("New###file:new", PlatformShortcut("Cmd+N", "Ctrl+N"))) {
+		if (Icons::MenuItem(EIcon::PagePlus, "New###file:new", PlatformShortcut("Cmd+N", "Ctrl+N"))) {
 			TriggerNew();
 		}
 
-		if (ImGui::MenuItem("Open...###file:open", PlatformShortcut("Cmd+O", "Ctrl+O"))) {
+		if (Icons::MenuItem(EIcon::Folder, "Open...###file:open", PlatformShortcut("Cmd+O", "Ctrl+O"))) {
 			TriggerOpen();
 		}
 
-		if (ImGui::MenuItem("Import...###file:import", PlatformShortcut("Cmd+Shift+I", "Ctrl+Shift+I"))) {
+		if (Icons::MenuItem(EIcon::Folder, "Import...###file:import", PlatformShortcut("Cmd+Shift+I", "Ctrl+Shift+I"))) {
 			TriggerImport();
 		}
 
-		if (ImGui::MenuItem("Save###file:save", PlatformShortcut("Cmd+S", "Ctrl+S"), false, has_scene)) {
+		if (Icons::MenuItem(EIcon::FloppyDisk, "Save###file:save", PlatformShortcut("Cmd+S", "Ctrl+S"), false, has_scene)) {
 			TriggerSave();
 		}
 
-		if (ImGui::MenuItem("Save As...###file:save_as", PlatformShortcut("Cmd+Shift+S", "Ctrl+Shift+S"), false, has_scene)) {
+		if (Icons::MenuItem(EIcon::FloppyDisk, "Save As...###file:save_as", PlatformShortcut("Cmd+Shift+S", "Ctrl+Shift+S"), false, has_scene)) {
 			TriggerSaveAs();
 		}
 
-		if (ImGui::MenuItem("Package...###file:package", nullptr, false, has_scene && !g_CurrentScenePath.empty())) {
+		if (Icons::MenuItem(EIcon::UploadDataWindow, "Package...###file:package", nullptr, false, has_scene && !g_CurrentScenePath.empty())) {
 			EditorPackageDialog::Open(g_CurrentScenePath);
 		}
 
 		ImGui::Separator();
 
-		if (ImGui::MenuItem("Settings###file:settings")) {
+		if (Icons::MenuItem(EIcon::Settings, "Settings###file:settings")) {
 			g_ShowSettings = !g_ShowSettings;
 		}
 
 		ImGui::Separator();
 
-		if (ImGui::MenuItem("Quit###file:quit", PlatformShortcut("Cmd+Q", "Ctrl+Q"))) {
+		if (Icons::MenuItem(EIcon::LogOut, "Quit###file:quit", PlatformShortcut("Cmd+Q", "Ctrl+Q"))) {
 			Gui::CloseWindow();
 		}
 
@@ -859,13 +860,13 @@ void RenderMenuBar() {
 		const bool has_selection = (g_SelectedSceneNode != nullptr);
 		const bool can_mutate = has_selection && g_SelectedSceneNode->GetParent() != nullptr;
 
-		if (ImGui::MenuItem("Add Child", nullptr, false, has_selection)) {
+		if (Icons::MenuItem(EIcon::PlusCircle, "Add Child", nullptr, false, has_selection)) {
 			AddChildToSelectedSceneNode();
 		}
-		if (ImGui::MenuItem("Duplicate", PlatformShortcut("Cmd+D", "Ctrl+D"), false, can_mutate)) {
+		if (Icons::MenuItem(EIcon::Copy, "Duplicate", PlatformShortcut("Cmd+D", "Ctrl+D"), false, can_mutate)) {
 			DuplicateSelectedSceneNode();
 		}
-		if (ImGui::MenuItem("Delete", PlatformShortcut("Cmd+Del", "Ctrl+Del"), false, can_mutate)) {
+		if (Icons::MenuItem(EIcon::XmarkCircle, "Delete", PlatformShortcut("Cmd+Del", "Ctrl+Del"), false, can_mutate)) {
 			DeleteSelectedSceneNode();
 		}
 		ImGui::EndMenu();
@@ -892,16 +893,16 @@ void RenderMenuBar() {
 	}
 
 	if (ImGui::BeginMenu("Window")) {
-		ImGui::MenuItem("Viewport", nullptr, &g_ShowViewport);
-		ImGui::MenuItem("Profiler", nullptr, &g_ShowProfiler);
-		ImGui::MenuItem("Scene Inspector", nullptr, &g_ShowSceneInspector);
-		ImGui::MenuItem("Node Properties", nullptr, &g_ShowNodeProperties);
-		ImGui::MenuItem("Console", nullptr, &g_ShowConsole);
-		ImGui::MenuItem("Content Browser", nullptr, &g_ShowContentBrowser);
-		ImGui::MenuItem("Animation", nullptr, &g_ShowAnimation);
+		Icons::MenuItem(EIcon::Eye, "Viewport", nullptr, &g_ShowViewport);
+		Icons::MenuItem(EIcon::StatsReport, "Profiler", nullptr, &g_ShowProfiler);
+		Icons::MenuItem(EIcon::Network, "Scene Inspector", nullptr, &g_ShowSceneInspector);
+		Icons::MenuItem(EIcon::CubeBandage, "Node Properties", nullptr, &g_ShowNodeProperties);
+		Icons::MenuItem(EIcon::Journal, "Console", nullptr, &g_ShowConsole);
+		Icons::MenuItem(EIcon::MediaImageFolder, "Content Browser", nullptr, &g_ShowContentBrowser);
+		Icons::MenuItem(EIcon::Keyframes, "Animation", nullptr, &g_ShowAnimation);
 		ImGui::Separator();
-		ImGui::MenuItem("Settings", nullptr, &g_ShowSettings);
-		if (ImGui::MenuItem("Reset Layout")) {
+		Icons::MenuItem(EIcon::Settings, "Settings", nullptr, &g_ShowSettings);
+		if (Icons::MenuItem(EIcon::RefreshCircle, "Reset Layout")) {
 			s_RequestRebuildLayout = true;
 			g_ShowSettings = false;
 			g_ShowProfiler = false;
@@ -935,11 +936,9 @@ void RenderMenuBar() {
 		// Play button sits right-aligned with the status: save-to-temp +
 		// launch fury on the temp scene (see TriggerPlay).
 		const char* play_label = "Play";
-		const float play_w = ImGui::CalcTextSize(play_label).x +
-			ImGui::GetStyle().FramePadding.x * 2.0f;
+		const float play_w = Icons::ButtonWidth(play_label);
 		const std::string captureLabel = captureArmed && !capture->CanCapture() ? "Capturing..." : "GPU";
-		const float capture_w = show_capture ? ImGui::CalcTextSize(captureLabel.c_str()).x +
-			ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f : 0.0f;
+		const float capture_w = show_capture ? Icons::ButtonWidth(captureLabel.c_str()) + 8.0f : 0.0f;
 		const float text_w = ImGui::CalcTextSize(status.c_str()).x;
 		const float avail = ImGui::GetContentRegionAvail().x;
 		const float total_w = play_w + capture_w + 8.0f + text_w + 8.0f;
@@ -949,9 +948,9 @@ void RenderMenuBar() {
 
 		if (show_capture) {
 			if (!captureArmed) {
-				if (ImGui::SmallButton(captureLabel.c_str())) RequestCaptureRelaunch();
+				if (Icons::SmallButton(EIcon::StatsReport, captureLabel.c_str())) RequestCaptureRelaunch();
 			} else if (capture->CanCapture()) {
-				if (ImGui::SmallButton(captureLabel.c_str())) {
+				if (Icons::SmallButton(EIcon::StatsReport, captureLabel.c_str())) {
 					ConsoleResult result = Console::Execute("gpucapture");
 					if (result.status == ConsoleStatus::Error) {
 						g_CaptureDialogFailed = true;
@@ -961,7 +960,7 @@ void RenderMenuBar() {
 				}
 			} else {
 				ImGui::BeginDisabled();
-				ImGui::SmallButton(captureLabel.c_str());
+				Icons::SmallButton(EIcon::StatsReport, captureLabel.c_str());
 				ImGui::EndDisabled();
 			}
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -974,7 +973,7 @@ void RenderMenuBar() {
 
 		const bool can_play = (Scene::Active != nullptr);
 		if (!can_play) ImGui::BeginDisabled();
-		if (ImGui::SmallButton(play_label)) {
+		if (Icons::SmallButton(EIcon::Play, play_label)) {
 			TriggerPlay();
 		}
 		g_PlayButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -1102,6 +1101,10 @@ void Tick() {
 	// editor modal on the same frame.
 	RenderAllOpenAssetEditors();
 
+	// Title icons go in after every window closed its frame, so each icon
+	// lands on top of the tab bar that laid its title out.
+	Icons::DrawTitles();
+
 	// Mesh thumbnail refresh poll (mesh-thumbnail-disk-cache).
 	// Re-checks live mesh tiles against the disk cache every
 	// ~30 frames and re-enqueues hash + re-render for any mesh
@@ -1202,6 +1205,7 @@ void Shutdown() {
 	SetFrameSelectionHandler(nullptr);
 	ClearCurrentScene();
 	SetSelectedSceneNode(nullptr);
+	Icons::Shutdown();
 	NFD_Quit();
 }
 

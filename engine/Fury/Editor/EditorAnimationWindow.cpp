@@ -6,6 +6,7 @@
 #include "Fury/Camera.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/EditorAssetPicker.h"
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/EntityManager.h"
 #include "Fury/Joint.h"
 #include "Fury/Log.h"
@@ -215,7 +216,7 @@ void RenderAnimationWindow(bool* pOpen)
 {
 	ImGui::SetNextWindowSize(ImVec2(820, 520), ImGuiCond_Appearing);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(420, 300), ImVec2(FLT_MAX, FLT_MAX));
-	if (!ImGui::Begin("Animation", pOpen))
+	if (!ImGui::Begin(Icons::Title("Animation", EIcon::Keyframes), pOpen))
 	{
 		ImGui::End();
 		return;
