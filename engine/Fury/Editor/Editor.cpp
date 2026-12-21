@@ -29,7 +29,7 @@
 #include "Fury/Editor/UiTestHost.h"
 #endif
 
-#include <SFML/Window.hpp>
+#include "Fury/Platform/PlatformWindow.h"
 
 // imgui.h manages its own pragma push/pop (lines 135/4506) -- don't wrap,
 // an outer pop would consume the inner push and trigger C4193.
@@ -206,7 +206,7 @@ bool s_HadIniOnStartup = false;
 const int kCurrentLayoutVersion = 3;
 int s_LoadedLayoutVersion = 0;
 
-sf::Window *g_WindowForPersistence = nullptr;
+PlatformWindow *g_WindowForPersistence = nullptr;
 
 // Click-vs-drag state machine for viewport picking. A pick
 // fires only on a true click: LMB press + release at (approx)
@@ -447,13 +447,13 @@ void SettingsHandler_WriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGu
 	buf->appendf("Show=Animation=%d\n", g_ShowAnimation ? 1 : 0);
 	if (g_WindowForPersistence != nullptr)
 	{
-		const sf::Vector2u sz = g_WindowForPersistence->getSize();
-		const sf::Vector2i pos = g_WindowForPersistence->getPosition();
-		if (sz.x > 0 && sz.y > 0)
+		const WindowSize sz = g_WindowForPersistence->GetSize();
+		const PlatformPoint pos = g_WindowForPersistence->GetPosition();
+		if (sz.Width > 0 && sz.Height > 0)
 			buf->appendf("Window=%u,%u,%d,%d\n",
-				static_cast<unsigned int>(sz.x),
-				static_cast<unsigned int>(sz.y),
-				pos.x, pos.y);
+				static_cast<unsigned int>(sz.Width),
+				static_cast<unsigned int>(sz.Height),
+				pos.X, pos.Y);
 	}
 	buf->append("\n");
 }
@@ -1396,7 +1396,7 @@ void SetEditorCVarValue(const std::string& name, const std::string& value) {
 	}
 }
 
-void SetWindowForPersistence(sf::Window *window) {
+void SetWindowForPersistence(PlatformWindow *window) {
 	g_WindowForPersistence = window;
 }
 

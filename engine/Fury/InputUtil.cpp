@@ -1,7 +1,6 @@
 #include "Fury/InputUtil.h"
 
-#include <SFML/Window/Window.hpp>
-#include <SFML/Window/Mouse.hpp>
+#include "Fury/Platform/PlatformWindow.h"
 
 #if PLATFORM_WINDOWS
 #include <windows.h>
@@ -10,8 +9,6 @@
 #if PLATFORM_MACOS
 namespace fury
 {
-	// Defined in Engine_dpi_mac.mm: CG-level cursor confinement + HID
-	// delta polling (SFML's macOS grab/warp paths are unusable there).
 	void furyMacOSSyncCursor(bool grabbed, bool hidden);
 	void furyMacOSPollMouseDelta(float &dx, float &dy);
 }
@@ -22,10 +19,10 @@ namespace fury
 	InputUtil::InputUtil(int winWidth, int winHeight)
 		: m_WindowSize(winWidth, winHeight), m_MousePosition(0, 0)
 	{
-		for (unsigned int i = 0; i < sf::Mouse::ButtonCount; i++)
+		for (unsigned int i = 0; i < MouseButtonCount; i++)
 			m_MouseDown[i] = false;
 
-		for (unsigned int i = 0; i < sf::Keyboard::KeyCount; i++)
+		for (unsigned int i = 0; i < KeyCount; i++)
 			m_KeyDown[i] = false;
 	}
 
@@ -40,23 +37,96 @@ namespace fury
 		return m_MousePosition;
 	}
 
-	// Bind a window and push the stored (grabbed, visible) state to it so a
-	// late-bound window picks up whatever the user toggled before binding.
-	void InputUtil::BindWindow(sf::Window *window)
+	void InputUtil::BindWindow(PlatformWindow* window)
 	{
 		m_Window = window;
 		if (m_Window != nullptr)
 		{
-			m_Window->setMouseCursorGrabbed(m_CursorGrabbed);
-			m_Window->setMouseCursorVisible(m_CursorVisible);
+			m_Window->SetMouseCursorGrabbed(m_CursorGrabbed);
+			m_Window->SetMouseCursorVisible(m_CursorVisible);
 		}
 #if PLATFORM_WINDOWS
-		// ShowCursor is refcounted; drive it to a known state matching
-		// m_CursorVisible so prior toggles never leave the counter stuck.
 		int count = ShowCursor(m_CursorVisible ? TRUE : FALSE);
 		if (m_CursorVisible) { while (count < 0) count = ShowCursor(TRUE); }
 		else                 { while (count >= 0) count = ShowCursor(FALSE); }
 #endif
+	}
+
+	bool InputUtil::ApplyKeyEvent(const PlatformEvent& event)
+	{
+		if (!IsValidKey(event.KeyCode)) return false;
+		Key code = event.KeyCode;
+		if (event.Type == PlatformEventType::KeyPressed)
+		{
+			m_KeyDown[static_cast<unsigned int>(code)] = true;
+			OnKeyDown->Emit(std::move(code));
+			return true;
+		}
+		if (event.Type == PlatformEventType::KeyReleased)
+		{
+			m_KeyDown[static_cast<unsigned int>(code)] = false;
+			OnKeyUp->Emit(std::move(code));
+			return true;
+		}
+		return false;
+	}
+
+	bool InputUtil::ApplyMouseButtonEvent(const PlatformEvent& event)
+	{
+		if (!IsValidMouseButton(event.Button)) return false;
+		MouseButton button = event.Button;
+		int x = event.Position.X;
+		int y = event.Position.Y;
+		if (event.Type == PlatformEventType::MouseButtonPressed)
+		{
+			m_MouseDown[static_cast<unsigned int>(button)] = true;
+			OnMouseDown->Emit(std::move(button), std::move(x), std::move(y));
+			return true;
+		}
+		if (event.Type == PlatformEventType::MouseButtonReleased)
+		{
+			m_MouseDown[static_cast<unsigned int>(button)] = false;
+			OnMouseUp->Emit(std::move(button), std::move(x), std::move(y));
+			return true;
+		}
+		return false;
+	}
+
+	bool InputUtil::HandleFocusEvent(const PlatformEvent& event, PlatformWindow& window)
+	{
+		auto seedCursor = [&]()
+		{
+			const PlatformPoint pos = window.GetMousePosition();
+			ResetTransientInputState();
+			m_MousePosition = std::make_pair(pos.X, pos.Y);
+			int mx = pos.X;
+			int my = pos.Y;
+			OnMouseMove->Emit(std::move(mx), std::move(my));
+			m_NeedsFocusSeed = false;
+		};
+
+		if (event.Type == PlatformEventType::FocusLost)
+		{
+			m_WindowFocused = false;
+			ResetTransientInputState();
+			OnWindowFocus->Emit(false);
+			m_NeedsFocusSeed = true;
+			SyncCursorOS();
+			return true;
+		}
+		if (event.Type == PlatformEventType::FocusGained)
+		{
+			if (m_NeedsFocusSeed) seedCursor();
+			m_WindowFocused = true;
+			OnWindowFocus->Emit(true);
+			SyncCursorOS();
+			return true;
+		}
+#if PLATFORM_MACOS
+		if (event.Type == PlatformEventType::MouseEntered && m_NeedsFocusSeed)
+			seedCursor();
+#endif
+		return false;
 	}
 
 	void InputUtil::SetCursorGrabbed(bool grabbed)
@@ -66,12 +136,10 @@ namespace fury
 		SyncCursorOS();
 #else
 		if (m_Window != nullptr)
-			m_Window->setMouseCursorGrabbed(grabbed);
+			m_Window->SetMouseCursorGrabbed(grabbed);
 #endif
 	}
 
-	// Applies (grabbed, visible) to the OS. m_WindowFocused feeds in so
-	// focus loss releases the cursor without changing the logical state.
 	void InputUtil::SyncCursorOS()
 	{
 #if PLATFORM_MACOS
@@ -91,15 +159,13 @@ namespace fury
 		SyncCursorOS();
 #elif PLATFORM_WINDOWS
 		if (m_Window != nullptr)
-			m_Window->setMouseCursorVisible(visible);
-		// Balance Win32's refcounted ShowCursor regardless of SFML's call so
-		// toggles always land at the requested visibility state.
+			m_Window->SetMouseCursorVisible(visible);
 		int count = ShowCursor(visible ? TRUE : FALSE);
 		if (visible) { while (count < 0) count = ShowCursor(TRUE); }
 		else         { while (count >= 0) count = ShowCursor(FALSE); }
 #else
 		if (m_Window != nullptr)
-			m_Window->setMouseCursorVisible(visible);
+			m_Window->SetMouseCursorVisible(visible);
 #endif
 	}
 
@@ -133,7 +199,7 @@ namespace fury
 
 	bool InputUtil::GetMouseDown()
 	{
-		for (unsigned int i = 0; i < sf::Mouse::ButtonCount; i++)
+		for (unsigned int i = 0; i < MouseButtonCount; i++)
 		{
 			if (m_MouseDown[i])
 				return true;
@@ -141,24 +207,23 @@ namespace fury
 		return false;
 	}
 
-	bool InputUtil::GetMouseDown(sf::Mouse::Button btn)
+	bool InputUtil::GetMouseDown(MouseButton btn)
 	{
-		return m_MouseDown[static_cast<unsigned int>(btn)];
+		return IsValidMouseButton(btn) && m_MouseDown[static_cast<unsigned int>(btn)];
 	}
 
-	bool InputUtil::GetKeyDown(sf::Keyboard::Key key)
+	bool InputUtil::GetKeyDown(Key key)
 	{
-		return m_KeyDown[static_cast<unsigned int>(key)];
+		return IsValidKey(key) && m_KeyDown[static_cast<unsigned int>(key)];
 	}
 
 	void InputUtil::ResetTransientInputState()
 	{
-		for (unsigned int i = 0; i < sf::Keyboard::KeyCount; ++i)
+		for (unsigned int i = 0; i < KeyCount; ++i)
 			m_KeyDown[i] = false;
-		for (unsigned int i = 0; i < sf::Mouse::ButtonCount; ++i)
+		for (unsigned int i = 0; i < MouseButtonCount; ++i)
 			m_MouseDown[i] = false;
 		m_MouseWheel = 0.0f;
 		m_MousePosition = std::make_pair(0, 0);
 	}
 }
-

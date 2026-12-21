@@ -20,123 +20,98 @@ Cross-platform input-layer correctness for the editor. Bounds-checks SFML key ev
 
 ### Requirement: The engine SHALL bounds-check `sf::Event::KeyPressed` and `KeyReleased` codes to prevent out-of-bounds writes (Windows-specific)
 
-The engine's `Engine::HandleEvent` SHALL reject any `sf::Event::KeyPressed` or `sf::Event::KeyReleased` whose `code` is `sf::Keyboard::Key::Unknown` (value `-1`) or otherwise outside the valid range `[0, sf::Keyboard::KeyCount)`. The check is required because the SFML Win32 backend's `virtualKeyCodeToSF()` (in `engine/ThirdParty/SFML/src/SFML/Window/Win32/WindowImplWin32.cpp:1174-1293`) returns `sf::Keyboard::Key::Unknown` for any virtual key code that does not map to a known SFML key — Windows IME virtual keys (`VK_PROCESSKEY = 0xE5`, IME composition virtual keys) and various media / vendor-specific keys fall through the `default:` branch. SFML still pushes those `KeyPressed` / `KeyReleased` events into the event queue, and the previous Fury code cast the enum to `unsigned int` and indexed `m_KeyDown[0xFFFFFFFF]`, writing 4.3 billion entries past the array.
+Each window adapter SHALL validate native key codes before translating them to canonical key identifiers. `Engine::HandleEvent` SHALL reject canonical `Unknown` keys and any value outside the engine's valid key range before indexing `m_KeyDown`. The SFML adapter SHALL retain the existing Win32 rejection of `sf::Keyboard::Key::Unknown` and values outside `[0, sf::Keyboard::KeyCount)`, including IME-generated `VK_PROCESSKEY` and `VK_KANJI` cases; other backends SHALL apply equivalent validation to their native values.
 
-The check SHALL be wrapped in `#if PLATFORM_WINDOWS` because the bug is currently Windows-only — only the SFML Win32 backend returns `Key::Unknown` for IME composition virtual keys. The macOS / Linux SFML backends do not exhibit this behavior. The check uses the `PLATFORM_WINDOWS` macro from `engine/Fury/Macros.h` (newly added); the macro resolves to `1` on Windows builds and `0` elsewhere. The engine SHALL still include `Fury/Macros.h` in `Engine.cpp` so the guard is in scope.
-
-The check SHALL be the first statement inside the `KeyPressed` and `KeyReleased` branches of `Engine::HandleEvent`:
-
-```cpp
-#if PLATFORM_WINDOWS
-    if (key->code == sf::Keyboard::Key::Unknown) return;
-    if (static_cast<unsigned int>(key->code) >= sf::Keyboard::KeyCount) return;
-#endif
-```
-
-Rejection SHALL be silent (no `FURYW` log per event) — the event rate is too high under an active IME to log per-event. The engine SHALL instead emit a single `FURYW << "rejected N invalid KeyPressed events this frame"` summary at end-of-frame when at least one invalid key was dropped that frame (computed in `Engine::Run`).
-
-The `PLATFORM_WINDOWS` guard is a safety pin: the same check is harmless on other platforms, but the bug it fixes is Windows-specific. If a future SFML port (Wayland + IME, X11 + IMEs) starts emitting `Key::Unknown` events for unrecognized virtual keys, the corresponding `PLATFORM_LINUX` / future-`PLATFORM_WAYLAND` branch can be added with the same two lines.
+The check SHALL be the first key-down/key-up handling step and SHALL use platform/key types from the window-platform interface rather than exposing native event structures to engine consumers. Rejection SHALL be silent per event. The engine SHALL emit at most one `FURYW << "rejected N invalid KeyPressed events this frame"` summary at end-of-frame when invalid keys were dropped.
 
 #### Scenario: Unknown key code is rejected
 
-- **WHEN** the engine receives a `KeyPressed` event with `code == sf::Keyboard::Key::Unknown`
+- **WHEN** the active backend receives an unknown native key code
 - **THEN** no write to `m_KeyDown` occurs
 - **AND** no `OnKeyDown` signal is emitted
 - **AND** no `FURYW` log line is emitted for that single event
 
 #### Scenario: Out-of-range key code is rejected
 
-- **WHEN** the engine receives a `KeyPressed` event with `code` outside `[0, KeyCount)`
+- **WHEN** a backend receives a key code outside its valid mapping range
 - **THEN** no write to `m_KeyDown` occurs
 - **AND** no `OnKeyDown` signal is emitted
 
 #### Scenario: Valid key code is processed normally
 
-- **WHEN** the engine receives a `KeyPressed` event with `code == sf::Keyboard::Key::W`
-- **THEN** `m_KeyDown[static_cast<unsigned int>(sf::Keyboard::Key::W)]` is set to `true`
-- **AND** `OnKeyDown->Emit(sf::Keyboard::Key::W)` fires
+- **WHEN** the engine receives the canonical W key
+- **THEN** `m_KeyDown` for W is set to `true`
+- **AND** `OnKeyDown` fires with the same canonical key
 
 #### Scenario: Chinese IME active no longer corrupts memory
 
-- **WHEN** the user has a Chinese IME active
-- **AND** presses WASD (which generates a flurry of `KeyPressed` events with `code == Key::Unknown` for `VK_PROCESSKEY` and IME composition virtual keys)
+- **WHEN** a user has a Chinese IME active
+- **AND** presses WASD on Windows through either native backend
 - **THEN** no out-of-bounds write occurs
 - **AND** the editor does not crash
 
 ### Requirement: The engine SHALL seed the mouse position on `FocusGained` so the first click is accurate
 
-When the engine receives `sf::Event::FocusGained` (or, on macOS, an `sf::Event::MouseEntered` returning `true` after a native open dialog dismisses), the engine SHALL:
+When the canonical event stream reports focus gained, or the SFML adapter reports the macOS mouse-enter path associated with native dialog dismissal, the engine SHALL:
 
-1. Call `sf::Mouse::getPosition(window)` and write the result to `InputUtil::m_MousePosition` (the engine's cached cursor position).
-2. Call `InputUtil::ResetTransientInputState()` to drop any key/button state that SFML may have failed to deliver while the window was unfocused.
-3. Emit a synthetic `OnMouseMove(mx, my)` signal with the seeded coordinates so editor code paths that only update on `OnMouseMove` (the Viewport-window hit-test, the gizmo, the camera orbit) observe the seed on the same frame.
-4. Emit `OnWindowFocus(true)` as it does today.
+1. Read the current cursor position through the active window backend and write it to `InputUtil::m_MousePosition`.
+2. Call `InputUtil::ResetTransientInputState()` to drop stale key/button state.
+3. Emit a synthetic `OnMouseMove(mx, my)` signal with the seeded coordinates.
+4. Emit `InputUtil::OnWindowFocus->Emit(true)`.
 
-The seed SHALL fire exactly once per focus-gain transition, NOT on every `FocusGained` event in the OS's focus loop.
-
-On macOS, the same seed SHALL also fire on `sf::Event::MouseEntered` returning `true` (the open-dialog dismissal path), so the editor's cached mouse state catches up after the dialog releases its modal loop.
+The seed SHALL fire exactly once per focus-gain transition, NOT on every focus event. The macOS dialog-dismissal mouse-enter compatibility behavior SHALL remain inside the SFML adapter; other adapters SHALL provide the equivalent focus/cursor semantics when their native event model requires it.
 
 #### Scenario: First focus after launch seeds the cursor
 
-- **WHEN** the engine window first receives `FocusGained`
-- **THEN** `InputUtil::m_MousePosition` equals the current OS cursor position (read via `sf::Mouse::getPosition(window)`)
+- **WHEN** the engine window first receives focus gained
+- **THEN** `InputUtil::m_MousePosition` equals the active backend's current cursor position
 - **AND** one `OnMouseMove` is emitted with that position
 - **AND** `OnWindowFocus(true)` is emitted
 
 #### Scenario: Subsequent focus-gains do not re-seed
 
 - **WHEN** the engine loses focus and regains it 10 seconds later
-- **THEN** exactly one seed-and-emit cycle happens (not one per `FocusGained` in the OS loop)
+- **THEN** exactly one seed-and-emit cycle happens for that transition
 
 #### Scenario: macOS open dialog dismissal seeds the cursor
 
 - **WHEN** the user dismisses the native open dialog
-- **AND** the engine receives `sf::Event::MouseEntered` with `true`
-- **THEN** `InputUtil::m_MousePosition` is updated to the OS cursor position at the moment of the `MouseEntered` event
+- **AND** the active backend reports the corresponding mouse-enter/focus path
+- **THEN** `InputUtil::m_MousePosition` is updated to the cursor position at that moment
 - **AND** one `OnMouseMove` is emitted
 
 #### Scenario: Held keys are dropped on focus gain
 
 - **WHEN** the engine regains focus
-- **AND** SFML had not delivered release events for a key held before focus was lost (so `m_KeyDown` is stale)
-- **THEN** `InputUtil::ResetTransientInputState()` clears the stale state
+- **AND** the native backend did not deliver release events for a key held before focus was lost
+- **THEN** `InputUtil::ResetTransientInputState()` clears the stale `m_KeyDown` state
 - **AND** the `OnMouseMove` emission is the only post-focus-gain event besides `OnWindowFocus(true)`
 
 ### Requirement: The engine SHALL bootstrap the focus state at `Engine::Initialize` from `window.hasFocus()`
 
-`Engine::Initialize` SHALL bootstrap the `InputUtil::m_WindowFocused` field from the live window's focus state. Specifically, after creating the `sf::Window` and after `InputUtil::Initialize` has been called, the engine SHALL call `window.hasFocus()`. If the call returns `true`, the engine SHALL set `InputUtil::m_WindowFocused = true` and emit `InputUtil::OnWindowFocus->Emit(true)`. If the call returns `false`, the field is left at its existing default (`false`) and no signal is emitted (the `FocusGained` event will fire when the user gives the window focus later).
+`Engine::Initialize` SHALL query the active window backend's focus state after window and `InputUtil` initialization. If focused, it SHALL set `InputUtil::m_WindowFocused = true` and emit `InputUtil::OnWindowFocus->Emit(true)` exactly once. If not focused, the existing `false` default SHALL remain and no signal SHALL be emitted until a later focus-gain event.
 
-The bootstrap is required because:
-
-- `InputUtil::m_WindowFocused` is initialized to `false` in `InputUtil.h:27`.
-- `sf::Window` is created with `WS_VISIBLE` via `CreateWindowW` in `engine/ThirdParty/SFML/src/SFML/Window/Win32/WindowImplWin32.cpp:190, 215`; the window is shown immediately.
-- Windows does NOT fire `WM_SETFOCUS` for a window that is created already visible and given foreground implicitly (it only fires `WM_SETFOCUS` for explicit focus transitions).
-- SFML's Win32 backend only handles `WM_SETFOCUS` / `WM_KILLFOCUS`; it does NOT handle `WM_ACTIVATE` (see `WindowImplWin32.cpp:831-847`). So a window shown already-focused never receives an SFML `FocusGained` event, and `m_WindowFocused` stays `false` until the user manually triggers a focus transition (alt-tab, title-bar click).
-- The Lua drag gate at `examples/Editor.lua:705` reads `focused = input:GetWindowFocused()`, so a stale `false` value silently disables mouse drag.
-
-The bootstrap is one-shot per process; it runs exactly once in `Engine::Initialize`, never again. Subsequent focus transitions are owned by the existing `FocusLost` / `FocusGained` branches in `Engine::HandleEvent`.
-
-The bootstrap is NOT Windows-only — `sf::Window::hasFocus()` is a cross-platform API and the same defensive read is useful on macOS / Linux. The bug that surfaced it is Windows-specific (the Win32 focus-event mapping is sparse), but the bootstrap code runs on every platform. No `PLATFORM_WINDOWS` guard is needed.
+The bootstrap SHALL run once per process on every platform/backend. Subsequent focus transitions SHALL use the canonical focus-event path. This preserves the existing Windows workaround for windows created already focused and the Lua drag gate that reads `input:GetWindowFocused()`.
 
 #### Scenario: Window created with focus boots focused
 
-- **WHEN** the engine is launched (double-click or command line) and the launching shell is not in the foreground
-- **THEN** `sf::Window::hasFocus()` returns `true` at the end of `Engine::Initialize`
+- **WHEN** a native window is created already focused through either backend
+- **THEN** the active backend reports focused at the end of `Engine::Initialize`
 - **AND** `InputUtil::m_WindowFocused` is `true`
-- **AND** `InputUtil::OnWindowFocus(true)` has fired exactly once before `Engine::Run` enters its main loop
-- **AND** the first user mouse-drag interaction works without requiring a focus transition
+- **AND** `InputUtil::OnWindowFocus->Emit(true)` has fired exactly once before `Engine::Run`
+- **AND** the first user mouse-drag interaction works without a focus transition
 
 #### Scenario: Window created without focus stays unfocused
 
-- **WHEN** the engine is launched while another window has the foreground (e.g. the launching shell's terminal is in focus)
-- **THEN** `sf::Window::hasFocus()` returns `false` at the end of `Engine::Initialize`
+- **WHEN** the engine is launched without foreground focus
+- **THEN** the active backend reports not focused at the end of `Engine::Initialize`
 - **AND** `InputUtil::m_WindowFocused` remains `false`
-- **AND** no `OnWindowFocus` signal is emitted during `Engine::Initialize`
-- **AND** the existing `FocusGained` event handling in `Engine::HandleEvent` owns the rest of the focus state machine
+- **AND** no `OnWindowFocus(true)` signal is emitted during initialization
+- **AND** canonical focus handling owns the later transition
 
 #### Scenario: After dialog dismissal, bootstrap state survives
 
-- **WHEN** the user opens the native file dialog and dismisses it
-- **AND** the engine never receives a `FocusGained` event from the OS (the dialog's modal loop did not redeliver focus to the parent HWND)
-- **THEN** `m_WindowFocused` is whatever it was before the dialog opened
-- **NOTE**: this is the existing Windows behavior; the bootstrap is a one-shot and does not re-run on dialog dismissal. The `FocusGained` seed requirement above handles dialog dismissal in the macOS / non-Vista-fallback case; the Windows case requires a manual focus transition, which is the pre-existing limitation and out of scope for this change.
+- **WHEN** a user opens a native file dialog and dismisses it
+- **AND** no new focus-gained event is delivered
+- **THEN** `InputUtil::m_WindowFocused` remains whatever it was before the dialog opened
+- **NOTE**: initialization bootstrap remains one-shot; the focus-seed path handles subsequent focus recovery

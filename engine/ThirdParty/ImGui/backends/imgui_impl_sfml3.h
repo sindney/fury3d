@@ -18,13 +18,13 @@
 
 namespace sf
 {
-    class Window;
+    class WindowBase;
     class Event;
 }
 
-IMGUI_IMPL_API bool ImGui_ImplSFML3_Init(sf::Window* window);
+IMGUI_IMPL_API bool ImGui_ImplSFML3_Init(sf::WindowBase* window);
 IMGUI_IMPL_API void ImGui_ImplSFML3_Shutdown();
-IMGUI_IMPL_API void ImGui_ImplSFML3_NewFrame(sf::Window* window, float deltaTime);
+IMGUI_IMPL_API void ImGui_ImplSFML3_NewFrame(sf::WindowBase* window, float deltaTime);
 IMGUI_IMPL_API void ImGui_ImplSFML3_ProcessEvent(const sf::Event& event);
 
 #endif // #ifndef IMGUI_DISABLE

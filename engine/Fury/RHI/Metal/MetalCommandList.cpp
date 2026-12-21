@@ -387,7 +387,8 @@ namespace fury
 	void MetalCommandList::BeginBackbuffer(int width, int height, ClearMode clear, const Color &clearColor)
 	{
 		EndEncoder();
-		m_Device->SetBackbufferSize(static_cast<unsigned int>(width), static_cast<unsigned int>(height));
+		m_Device->SetBackbufferSize({ static_cast<unsigned int>(width), static_cast<unsigned int>(height) });
+		m_Device->SyncLayerSize();
 		m_Targets = nullptr;
 		m_NativeYViewport = true;
 		m_TargetWidth = width;

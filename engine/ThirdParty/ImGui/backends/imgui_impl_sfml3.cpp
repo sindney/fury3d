@@ -10,7 +10,7 @@
 #ifndef IMGUI_DISABLE
 #include "imgui_impl_sfml3.h"
 
-#include <SFML/Window/Window.hpp>
+#include <SFML/Window/WindowBase.hpp>
 #include <SFML/Window/Event.hpp>
 #include <SFML/Window/Keyboard.hpp>
 #include <SFML/Window/Mouse.hpp>
@@ -24,7 +24,7 @@
 // SFML 3.1 data
 struct ImGui_ImplSFML3_Data
 {
-    sf::Window* Window;
+    sf::WindowBase* Window;
     bool        WindowHasFocus;
     bool        MousePressed[3];
     float       MouseWheelV;
@@ -346,7 +346,7 @@ static void ImGui_ImplSFML3_LoadCursors()
 // ----------------------------------------------------------------------------
 // Lifecycle
 // ----------------------------------------------------------------------------
-bool ImGui_ImplSFML3_Init(sf::Window* window)
+bool ImGui_ImplSFML3_Init(sf::WindowBase* window)
 {
     ImGuiIO& io = ImGui::GetIO();
     IM_ASSERT(io.BackendPlatformUserData == nullptr && "Already initialized a platform backend!");
@@ -383,7 +383,7 @@ void ImGui_ImplSFML3_Shutdown()
     IM_DELETE(bd);
 }
 
-void ImGui_ImplSFML3_NewFrame(sf::Window* window, float deltaTime)
+void ImGui_ImplSFML3_NewFrame(sf::WindowBase* window, float deltaTime)
 {
     ImGui_ImplSFML3_Data* bd = ImGui_ImplSFML3_GetBackendData();
     IM_ASSERT(bd != nullptr && "Did you call ImGui_ImplSFML3_Init()?");

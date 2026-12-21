@@ -3,22 +3,20 @@
 
 #include "Fury/RHI/RHIResources.h"
 #include "Fury/RHI/RHITypes.h"
-
-namespace sf
-{
-	class WindowBase;
-}
+#include "Fury/Platform/PlatformTypes.h"
 
 namespace fury
 {
+	class PlatformGLContext;
 	class RHICommandList;
 
-	// Window the device presents to. GL: a sf::Window with an active context.
-	// Vulkan/Metal: a sf::WindowBase (no GL context created).
 	struct RHIWindowInfo
 	{
-		sf::WindowBase *Window = nullptr;
-
+		NativeWindowDesc NativeWindow;
+		PlatformGLContext* GLContext = nullptr;
+		WindowSize LogicalSize;
+		WindowSize DrawableSize;
+		float DisplayScale = 1.0f;
 		bool Vsync = true;
 	};
 
@@ -69,6 +67,8 @@ namespace fury
 		virtual RHIBackend GetBackend() const = 0;
 
 		virtual const RHICapabilities &GetCapabilities() const = 0;
+
+		virtual void SetBackbufferSize(WindowSize size) { (void)size; }
 
 		virtual void SetClusteredLightingSupported(bool supported) { (void)supported; }
 

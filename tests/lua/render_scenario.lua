@@ -155,6 +155,11 @@ local res = os.getenv("FURY_RESOLUTION") or "1280x720"
 local res_w, res_h = res:match("^(%d+)x(%d+)$")
 res_w, res_h = tonumber(res_w), tonumber(res_h)
 if not res_w then fail("bad FURY_RESOLUTION '" .. res .. "'") end
+local resize_at_frame = tonumber(os.getenv("FURY_RESIZE_AT_FRAME"))
+local resize_to = os.getenv("FURY_RESIZE_TO") or "960x540"
+local resize_w, resize_h = resize_to:match("^(%d+)x(%d+)$")
+resize_w, resize_h = tonumber(resize_w), tonumber(resize_h)
+if not resize_w then fail("bad FURY_RESIZE_TO '" .. resize_to .. "'") end
 
 -- ---------------------------------------------------------------- state
 
@@ -702,6 +707,17 @@ end
 
 local function on_update(dt)
     frame = frame + 1
+
+    if resize_at_frame and frame == resize_at_frame then
+        Window.SetResolution(resize_w, resize_h)
+    end
+    if resize_at_frame and frame == resize_at_frame + 2 then
+        local w, h = Window.GetResolution()
+        if w ~= resize_w or h ~= resize_h then
+            fail(string.format("resize mismatch: got %dx%d want %dx%d", w, h, resize_w, resize_h))
+        end
+        print(string.format("WINDOW_RESIZE_OK backend=%s size=%dx%d", Engine.GetRhiBackend(), w, h))
+    end
 
     -- engine clock + wave time stay pinned for the whole run
     Engine.SetTime(cfg.fixed_time)

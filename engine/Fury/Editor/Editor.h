@@ -9,10 +9,9 @@
 #include "Fury/Macros.h"
 #include "Fury/Signal.h"
 
-namespace sf { class Window; }
-
 namespace fury
 {
+	class PlatformWindow;
 	class SceneNode;
 
 	namespace Editor
@@ -260,7 +259,7 @@ namespace fury
 		void FURY_API SetPersistedIniPath(const std::string &path);
 		void FURY_API LoadStartupCVars();
 
-		void FURY_API SetWindowForPersistence(sf::Window *window);
+		void FURY_API SetWindowForPersistence(PlatformWindow *window);
 
 #else
 		// Stubs so call sites compile cleanly with WITH_EDITOR=OFF. The
@@ -315,7 +314,7 @@ namespace fury
 		inline bool RelaunchWithCapture(bool, std::string &) { return false; }
 		inline void SetEditorCVarValue(const std::string &, const std::string &) {}
 		inline void SetPersistedIniPath(const std::string &) {}
-		inline void SetWindowForPersistence(sf::Window *) {}
+		inline void SetWindowForPersistence(PlatformWindow *) {}
 #endif
 	}
 }

@@ -212,7 +212,7 @@ void FreeFlyController::TickUpdate(float dt)
 		return;
 
 	// Mouse-drag look (Editor.lua: yaw -= dx*sens, pitch -= dy*sens).
-	if (input->GetMouseDown(sf::Mouse::Button::Left))
+	if (input->GetMouseDown(MouseButton::Left))
 	{
 		const auto [mx, my] = input->GetMousePosition();
 		if (m_Dragging)
@@ -238,16 +238,16 @@ void FreeFlyController::TickUpdate(float dt)
 	const Vector4 rgt(cy, 0.0f, -sy, 0.0f);
 
 	Vector4 move(0.0f, 0.0f, 0.0f, 0.0f);
-	if (input->GetKeyDown(sf::Keyboard::Key::W) || input->GetKeyDown(sf::Keyboard::Key::Up)) move = move + fwd;
-	if (input->GetKeyDown(sf::Keyboard::Key::S) || input->GetKeyDown(sf::Keyboard::Key::Down)) move = move - fwd;
-	if (input->GetKeyDown(sf::Keyboard::Key::A) || input->GetKeyDown(sf::Keyboard::Key::Left)) move = move - rgt;
-	if (input->GetKeyDown(sf::Keyboard::Key::D) || input->GetKeyDown(sf::Keyboard::Key::Right)) move = move + rgt;
+	if (input->GetKeyDown(Key::W) || input->GetKeyDown(Key::Up)) move = move + fwd;
+	if (input->GetKeyDown(Key::S) || input->GetKeyDown(Key::Down)) move = move - fwd;
+	if (input->GetKeyDown(Key::A) || input->GetKeyDown(Key::Left)) move = move - rgt;
+	if (input->GetKeyDown(Key::D) || input->GetKeyDown(Key::Right)) move = move + rgt;
 
 	const float moveLen = move.Length();
 	Vector4 pos = node->GetLocalPosition();
 	if (moveLen > 0.0f)
 	{
-		const float boost = input->GetKeyDown(sf::Keyboard::Key::LShift) ? 5.0f : 1.0f;
+		const float boost = input->GetKeyDown(Key::LShift) ? 5.0f : 1.0f;
 		pos = pos + move * (m_MoveSpeed * boost * dt / moveLen);
 	}
 

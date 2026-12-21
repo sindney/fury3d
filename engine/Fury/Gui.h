@@ -8,10 +8,8 @@
 #include <memory>
 #include <memory>
 
-#include <SFML/Window/Window.hpp>
-#include <SFML/Window/Event.hpp>
-
 #include "Fury/Macros.h"
+#include "Fury/Platform/PlatformWindow.h"
 
 struct ImDrawData;
 
@@ -21,13 +19,13 @@ namespace fury
 
 	namespace Gui
 	{
-		bool FURY_API Initialize(sf::Window *window, float scale = 1.0f, float fontScale = 1.0f);
+		bool FURY_API Initialize(PlatformWindow *window, float scale = 1.0f, float fontScale = 1.0f);
 
 		void FURY_API Shutdown();
 
-		void FURY_API HandleEvent(sf::Event &event);
+		void FURY_API HandleEvent(const PlatformEvent &event);
 
-		bool FURY_API HandleConsoleEvent(const sf::Event &event);
+		bool FURY_API HandleConsoleEvent(const PlatformEvent &event);
 
 		bool FURY_API ConsoleOpen();
 

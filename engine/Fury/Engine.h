@@ -5,12 +5,10 @@
 #include <functional>
 #include <string>
 
-#include <SFML/Window/Window.hpp>
-#include <SFML/Window/Event.hpp>
-
 #include "Fury/Log.h"
 #include "Fury/Signal.h"
 #include "Fury/AssetStreamingConfig.h"
+#include "Fury/Platform/PlatformWindow.h"
 
 namespace fury
 {
@@ -26,7 +24,7 @@ namespace fury
 	// -- see openspec changes/fix-demo-fps-profiler-retina for rationale.
 	struct EngineOptions
 	{
-		// Frame-rate cap applied via sf::Window::setFramerateLimit. 0 disables.
+		// Frame-rate cap applied via PlatformWindow::SetFramerateLimit. 0 disables.
 		int max_fps = 144;
 		// ImGuiStyle::ScaleAllSizes multiplier. 0.0 = use system DPI.
 		float gui_scale = 0.0f;
@@ -73,7 +71,7 @@ namespace fury
 	{
 	public:
 
-		static bool Initialize(sf::Window &window, int numThreads,
+		static bool Initialize(PlatformWindow &window, int numThreads,
 			LogLevel level = LogLevel::EROR, const char* logfile = nullptr,
 			bool console = true, const LogFormatter &formatter = Formatter::Simple, bool append = false);
 
@@ -83,9 +81,11 @@ namespace fury
 		// OnInit; headless capture paths (render-mesh / gui shot) call it
 		// directly with the CLI source forced to opengl. No-op once a device
 		// exists. luaRhi: EngineOptions::rhi ("" = unset).
-		static bool InitGraphics(sf::Window &window, const std::string &luaRhi);
+		static bool InitGraphics(PlatformWindow &window, const std::string &luaRhi);
 
-		static void HandleEvent(sf::Event &event, sf::Window &window);
+		static void BindWindowForGraphics(PlatformWindow &window);
+
+		static void HandleEvent(const PlatformEvent &event, PlatformWindow &window);
 
 		static Signal<float>::Ptr OnUpdate;
 
@@ -97,9 +97,9 @@ namespace fury
 
 		static void Shutdown();
 
-		static void Run(sf::Window &window, const EngineCallbacks &cb);
+		static void Run(PlatformWindow &window, const EngineCallbacks &cb);
 
-		static void Run(sf::Window &window, const EngineCallbacks &cb, const EngineOptions &opts);
+		static void Run(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts);
 
 		static std::pair<int, int> GetGLVersion();
 

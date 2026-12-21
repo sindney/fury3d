@@ -49,3 +49,6 @@
 [submodule "engine/ThirdParty/imgui_test_engine"]
 	path = engine/ThirdParty/imgui_test_engine
 	url = https://github.com/ocornut/imgui_test_engine.git
+[submodule "engine/ThirdParty/SDL"]
+	path = engine/ThirdParty/SDL
+	url = https://github.com/libsdl-org/SDL.git

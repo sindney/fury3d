@@ -13,11 +13,7 @@
 
 #include "Fury/Macros.h"
 
-namespace sf
-{
-	class Window;
-}
-
+#include "Fury/Platform/PlatformWindow.h"
 namespace fury
 {
 	struct FramePacket;
@@ -71,7 +67,7 @@ namespace fury
 
 		// Hands the GL context from the calling (main) thread to the new
 		// render thread and starts its loop.
-		void Start(sf::Window &window, FrameExecutor executor);
+		void Start(PlatformGLContext* context, FrameExecutor executor);
 
 		// Same entry as Start() for the synchronous (threading-off) path:
 		// runs one frame inline on the calling thread.
@@ -122,11 +118,11 @@ namespace fury
 		// Standalone context-handoff validation: the render thread clears +
 		// swaps `frames` times with a per-frame center-pixel readback check
 		// while the main thread pumps events. Returns 0 on success.
-		static int RunSmokeTest(sf::Window &window, int frames);
+		static int RunSmokeTest(PlatformWindow& window, int frames);
 
 	private:
 
-		void ThreadMain(sf::Window *window);
+		void ThreadMain(PlatformGLContext*window);
 
 		std::thread m_Thread;
 
@@ -166,7 +162,7 @@ namespace fury
 
 		bool m_StartOk = false;
 
-		sf::Window *m_Window = nullptr;
+		PlatformGLContext*m_GLContext = nullptr;
 	};
 #if PLATFORM_WINDOWS
 #pragma warning(pop)

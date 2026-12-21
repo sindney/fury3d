@@ -1,88 +1,87 @@
 #include "Fury/JoyInputUtil.h"
 
-#include <SFML/Window/Joystick.hpp>
+#include "Fury/Platform/PlatformWindow.h"
 
 namespace fury
 {
 	JoyInputUtil::JoyInputUtil()
 	{
-		for (unsigned int i = 0; i < sf::Joystick::Count; i++)
+		for (unsigned int i = 0; i < MaxJoysticks; i++)
 		{
+			m_ButtonCounts[i] = 0;
 			m_Connected[i] = false;
-			for (unsigned int b = 0; b < sf::Joystick::ButtonCount; b++)
+			for (unsigned int b = 0; b < MaxButtons; b++)
 				m_Buttons[i][b] = m_ButtonsPrev[i][b] = false;
-			for (unsigned int a = 0; a < sf::Joystick::AxisCount; a++)
+			for (unsigned int a = 0; a < MaxAxes; a++)
 				m_Axes[i][a] = 0.0f;
 		}
 	}
 
 	bool JoyInputUtil::IsConnected(unsigned int id) const
 	{
-		if (id >= sf::Joystick::Count) return false;
+		if (id >= MaxJoysticks) return false;
 		return m_Connected[id];
 	}
 
 	unsigned int JoyInputUtil::GetButtonCount(unsigned int id) const
 	{
-		if (id >= sf::Joystick::Count || !m_Connected[id]) return 0;
-		return sf::Joystick::getButtonCount(id);
+		if (id >= MaxJoysticks || !m_Connected[id]) return 0;
+		return m_ButtonCounts[id];
 	}
 
 	bool JoyInputUtil::IsButtonDown(unsigned int id, unsigned int button) const
 	{
-		if (id >= sf::Joystick::Count) return false;
-		if (button >= sf::Joystick::ButtonCount) return false;
+		if (id >= MaxJoysticks) return false;
+		if (button >= MaxButtons) return false;
 		return m_Buttons[id][button];
 	}
 
-	// Rising edge: down this frame, up the previous frame.
 	bool JoyInputUtil::WasButtonPressed(unsigned int id, unsigned int button) const
 	{
-		if (id >= sf::Joystick::Count) return false;
-		if (button >= sf::Joystick::ButtonCount) return false;
+		if (id >= MaxJoysticks) return false;
+		if (button >= MaxButtons) return false;
 		return m_Buttons[id][button] && !m_ButtonsPrev[id][button];
 	}
 
-	// SFML axis position in [-100, 100]; 0 if unsupported / disconnected.
 	float JoyInputUtil::GetAxis(unsigned int id, unsigned int axis) const
 	{
-		if (id >= sf::Joystick::Count) return 0.0f;
-		if (axis >= sf::Joystick::AxisCount) return 0.0f;
+		if (id >= MaxJoysticks) return 0.0f;
+		if (axis >= MaxAxes) return 0.0f;
 		return m_Axes[id][axis];
 	}
 
-	// SFML auto-updates joystick state when an sf::Window is bound and
-	// events are being polled, but call update() defensively so a script
-	// that polls outside the event loop still sees fresh values.
+	void JoyInputUtil::BindWindow(PlatformWindow* window)
+	{
+		m_Window = window;
+	}
+
 	void JoyInputUtil::PollState()
 	{
-		sf::Joystick::update();
-		for (unsigned int i = 0; i < sf::Joystick::Count; i++) {
-			const bool connected = sf::Joystick::isConnected(i);
-			if (connected != m_Connected[i]) {
+		PlatformJoystickState states[MaxJoysticks];
+		if (m_Window != nullptr)
+			m_Window->PollJoysticks(states, MaxJoysticks);
+
+		for (unsigned int i = 0; i < MaxJoysticks; i++)
+		{
+			const bool connected = m_Window != nullptr && states[i].Connected;
+			if (connected != m_Connected[i])
+			{
 				m_Connected[i] = connected;
 				if (connected)
 					OnConnected->Emit(std::move(i));
 				else
 					OnDisconnected->Emit(std::move(i));
 			}
-			if (!connected) {
-				for (unsigned int b = 0; b < sf::Joystick::ButtonCount; b++)
-					m_Buttons[i][b] = m_ButtonsPrev[i][b] = false;
-				for (unsigned int a = 0; a < sf::Joystick::AxisCount; a++)
-					m_Axes[i][a] = 0.0f;
-				continue;
-			}
-			for (unsigned int b = 0; b < sf::Joystick::ButtonCount; b++) {
+			m_ButtonCounts[i] = connected ? states[i].ButtonCount : 0;
+			for (unsigned int b = 0; b < MaxButtons; b++)
+			{
 				m_ButtonsPrev[i][b] = m_Buttons[i][b];
-				m_Buttons[i][b] = sf::Joystick::isButtonPressed(i, b);
+				m_Buttons[i][b] = connected && states[i].Buttons[b];
+				if (!connected)
+					m_ButtonsPrev[i][b] = false;
 			}
-			for (unsigned int a = 0; a < sf::Joystick::AxisCount; a++) {
-				const auto axis = static_cast<sf::Joystick::Axis>(a);
-				m_Axes[i][a] = sf::Joystick::hasAxis(i, axis)
-					? sf::Joystick::getAxisPosition(i, axis)
-					: 0.0f;
-			}
+			for (unsigned int a = 0; a < MaxAxes; a++)
+				m_Axes[i][a] = connected && states[i].AxisPresent[a] ? states[i].Axes[a] : 0.0f;
 		}
 	}
 }

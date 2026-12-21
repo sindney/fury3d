@@ -2656,13 +2656,13 @@ namespace fury
 				sol::no_constructor,
 				"GetKeyDown",
 					[](InputUtil &self, int key) {
-						return self.GetKeyDown(static_cast<sf::Keyboard::Key>(key));
+						return self.GetKeyDown(KeyFromScriptValue(key));
 					},
 				"GetMouseDown",
 					sol::overload(
 						[](InputUtil &self) { return self.GetMouseDown(); },
 						[](InputUtil &self, int btn) {
-							return self.GetMouseDown(static_cast<sf::Mouse::Button>(btn));
+							return self.GetMouseDown(MouseButtonFromScriptValue(btn));
 						}),
 				"GetMousePosition",
 					[](InputUtil &self) {
@@ -2692,7 +2692,7 @@ namespace fury
 					});
 			lua["InputUtil"]["Instance"] = []() { return InputUtil::Instance(); };
 
-			// Joystick polling lives in JoyInputUtil. id is the SFML
+			// Joystick polling lives in JoyInputUtil. id is the canonical joystick
 			// joystick index (0..7); state is refreshed each frame by
 			// Engine::Update.
 			lua.new_usertype<JoyInputUtil>("JoyInputUtil",
@@ -2733,77 +2733,77 @@ namespace fury
 
 			// --- Key / MouseButton enum tables --------------------------------
 			sol::table key_tbl = lua.create_named_table("Key");
-			key_tbl["A"] = static_cast<int>(sf::Keyboard::Key::A);
-			key_tbl["B"] = static_cast<int>(sf::Keyboard::Key::B);
-			key_tbl["C"] = static_cast<int>(sf::Keyboard::Key::C);
-			key_tbl["D"] = static_cast<int>(sf::Keyboard::Key::D);
-			key_tbl["E"] = static_cast<int>(sf::Keyboard::Key::E);
-			key_tbl["F"] = static_cast<int>(sf::Keyboard::Key::F);
-			key_tbl["G"] = static_cast<int>(sf::Keyboard::Key::G);
-			key_tbl["H"] = static_cast<int>(sf::Keyboard::Key::H);
-			key_tbl["I"] = static_cast<int>(sf::Keyboard::Key::I);
-			key_tbl["J"] = static_cast<int>(sf::Keyboard::Key::J);
-			key_tbl["K"] = static_cast<int>(sf::Keyboard::Key::K);
-			key_tbl["L"] = static_cast<int>(sf::Keyboard::Key::L);
-			key_tbl["M"] = static_cast<int>(sf::Keyboard::Key::M);
-			key_tbl["N"] = static_cast<int>(sf::Keyboard::Key::N);
-			key_tbl["O"] = static_cast<int>(sf::Keyboard::Key::O);
-			key_tbl["P"] = static_cast<int>(sf::Keyboard::Key::P);
-			key_tbl["Q"] = static_cast<int>(sf::Keyboard::Key::Q);
-			key_tbl["R"] = static_cast<int>(sf::Keyboard::Key::R);
-			key_tbl["S"] = static_cast<int>(sf::Keyboard::Key::S);
-			key_tbl["T"] = static_cast<int>(sf::Keyboard::Key::T);
-			key_tbl["U"] = static_cast<int>(sf::Keyboard::Key::U);
-			key_tbl["V"] = static_cast<int>(sf::Keyboard::Key::V);
-			key_tbl["W"] = static_cast<int>(sf::Keyboard::Key::W);
-			key_tbl["X"] = static_cast<int>(sf::Keyboard::Key::X);
-			key_tbl["Y"] = static_cast<int>(sf::Keyboard::Key::Y);
-			key_tbl["Z"] = static_cast<int>(sf::Keyboard::Key::Z);
-			key_tbl["Num0"] = static_cast<int>(sf::Keyboard::Key::Num0);
-			key_tbl["Num1"] = static_cast<int>(sf::Keyboard::Key::Num1);
-			key_tbl["Num2"] = static_cast<int>(sf::Keyboard::Key::Num2);
-			key_tbl["Num3"] = static_cast<int>(sf::Keyboard::Key::Num3);
-			key_tbl["Num4"] = static_cast<int>(sf::Keyboard::Key::Num4);
-			key_tbl["Num5"] = static_cast<int>(sf::Keyboard::Key::Num5);
-			key_tbl["Num6"] = static_cast<int>(sf::Keyboard::Key::Num6);
-			key_tbl["Num7"] = static_cast<int>(sf::Keyboard::Key::Num7);
-			key_tbl["Num8"] = static_cast<int>(sf::Keyboard::Key::Num8);
-			key_tbl["Num9"] = static_cast<int>(sf::Keyboard::Key::Num9);
-			key_tbl["Space"]     = static_cast<int>(sf::Keyboard::Key::Space);
-			key_tbl["LShift"]    = static_cast<int>(sf::Keyboard::Key::LShift);
-			key_tbl["RShift"]    = static_cast<int>(sf::Keyboard::Key::RShift);
-			key_tbl["LControl"]  = static_cast<int>(sf::Keyboard::Key::LControl);
-			key_tbl["RControl"]  = static_cast<int>(sf::Keyboard::Key::RControl);
-			key_tbl["LAlt"]      = static_cast<int>(sf::Keyboard::Key::LAlt);
-			key_tbl["RAlt"]      = static_cast<int>(sf::Keyboard::Key::RAlt);
-			key_tbl["Up"]        = static_cast<int>(sf::Keyboard::Key::Up);
-			key_tbl["Down"]      = static_cast<int>(sf::Keyboard::Key::Down);
-			key_tbl["Left"]      = static_cast<int>(sf::Keyboard::Key::Left);
-			key_tbl["Right"]     = static_cast<int>(sf::Keyboard::Key::Right);
-			key_tbl["Escape"]    = static_cast<int>(sf::Keyboard::Key::Escape);
-			key_tbl["Enter"]     = static_cast<int>(sf::Keyboard::Key::Enter);
-			key_tbl["Tab"]       = static_cast<int>(sf::Keyboard::Key::Tab);
-			key_tbl["Backspace"] = static_cast<int>(sf::Keyboard::Key::Backspace);
+			key_tbl["A"] = KeyToScriptValue(Key::A);
+			key_tbl["B"] = KeyToScriptValue(Key::B);
+			key_tbl["C"] = KeyToScriptValue(Key::C);
+			key_tbl["D"] = KeyToScriptValue(Key::D);
+			key_tbl["E"] = KeyToScriptValue(Key::E);
+			key_tbl["F"] = KeyToScriptValue(Key::F);
+			key_tbl["G"] = KeyToScriptValue(Key::G);
+			key_tbl["H"] = KeyToScriptValue(Key::H);
+			key_tbl["I"] = KeyToScriptValue(Key::I);
+			key_tbl["J"] = KeyToScriptValue(Key::J);
+			key_tbl["K"] = KeyToScriptValue(Key::K);
+			key_tbl["L"] = KeyToScriptValue(Key::L);
+			key_tbl["M"] = KeyToScriptValue(Key::M);
+			key_tbl["N"] = KeyToScriptValue(Key::N);
+			key_tbl["O"] = KeyToScriptValue(Key::O);
+			key_tbl["P"] = KeyToScriptValue(Key::P);
+			key_tbl["Q"] = KeyToScriptValue(Key::Q);
+			key_tbl["R"] = KeyToScriptValue(Key::R);
+			key_tbl["S"] = KeyToScriptValue(Key::S);
+			key_tbl["T"] = KeyToScriptValue(Key::T);
+			key_tbl["U"] = KeyToScriptValue(Key::U);
+			key_tbl["V"] = KeyToScriptValue(Key::V);
+			key_tbl["W"] = KeyToScriptValue(Key::W);
+			key_tbl["X"] = KeyToScriptValue(Key::X);
+			key_tbl["Y"] = KeyToScriptValue(Key::Y);
+			key_tbl["Z"] = KeyToScriptValue(Key::Z);
+			key_tbl["Num0"] = KeyToScriptValue(Key::Num0);
+			key_tbl["Num1"] = KeyToScriptValue(Key::Num1);
+			key_tbl["Num2"] = KeyToScriptValue(Key::Num2);
+			key_tbl["Num3"] = KeyToScriptValue(Key::Num3);
+			key_tbl["Num4"] = KeyToScriptValue(Key::Num4);
+			key_tbl["Num5"] = KeyToScriptValue(Key::Num5);
+			key_tbl["Num6"] = KeyToScriptValue(Key::Num6);
+			key_tbl["Num7"] = KeyToScriptValue(Key::Num7);
+			key_tbl["Num8"] = KeyToScriptValue(Key::Num8);
+			key_tbl["Num9"] = KeyToScriptValue(Key::Num9);
+			key_tbl["Space"]     = KeyToScriptValue(Key::Space);
+			key_tbl["LShift"]    = KeyToScriptValue(Key::LShift);
+			key_tbl["RShift"]    = KeyToScriptValue(Key::RShift);
+			key_tbl["LControl"]  = KeyToScriptValue(Key::LControl);
+			key_tbl["RControl"]  = KeyToScriptValue(Key::RControl);
+			key_tbl["LAlt"]      = KeyToScriptValue(Key::LAlt);
+			key_tbl["RAlt"]      = KeyToScriptValue(Key::RAlt);
+			key_tbl["Up"]        = KeyToScriptValue(Key::Up);
+			key_tbl["Down"]      = KeyToScriptValue(Key::Down);
+			key_tbl["Left"]      = KeyToScriptValue(Key::Left);
+			key_tbl["Right"]     = KeyToScriptValue(Key::Right);
+			key_tbl["Escape"]    = KeyToScriptValue(Key::Escape);
+			key_tbl["Enter"]     = KeyToScriptValue(Key::Enter);
+			key_tbl["Tab"]       = KeyToScriptValue(Key::Tab);
+			key_tbl["Backspace"] = KeyToScriptValue(Key::Backspace);
 
 			sol::table mb_tbl = lua.create_named_table("MouseButton");
-			mb_tbl["Left"]   = static_cast<int>(sf::Mouse::Button::Left);
-			mb_tbl["Right"]  = static_cast<int>(sf::Mouse::Button::Right);
-			mb_tbl["Middle"] = static_cast<int>(sf::Mouse::Button::Middle);
+			mb_tbl["Left"]   = MouseButtonToScriptValue(MouseButton::Left);
+			mb_tbl["Right"]  = MouseButtonToScriptValue(MouseButton::Right);
+			mb_tbl["Middle"] = MouseButtonToScriptValue(MouseButton::Middle);
 
 			// --- JoystickAxis enum table -------------------------------------
 			// Used with JoyInputUtil.GetAxis(id, JoystickAxis.X).
 			sol::table ja_tbl = lua.create_named_table("JoystickAxis");
-			ja_tbl["X"]    = static_cast<int>(sf::Joystick::Axis::X);
-			ja_tbl["Y"]    = static_cast<int>(sf::Joystick::Axis::Y);
-			ja_tbl["Z"]    = static_cast<int>(sf::Joystick::Axis::Z);
-			ja_tbl["R"]    = static_cast<int>(sf::Joystick::Axis::R);
-			ja_tbl["U"]    = static_cast<int>(sf::Joystick::Axis::U);
-			ja_tbl["V"]    = static_cast<int>(sf::Joystick::Axis::V);
-			ja_tbl["PovX"] = static_cast<int>(sf::Joystick::Axis::PovX);
-			ja_tbl["PovY"] = static_cast<int>(sf::Joystick::Axis::PovY);
+			ja_tbl["X"]    = 0;
+			ja_tbl["Y"]    = 1;
+			ja_tbl["Z"]    = 2;
+			ja_tbl["R"]    = 3;
+			ja_tbl["U"]    = 4;
+			ja_tbl["V"]    = 5;
+			ja_tbl["PovX"] = 6;
+			ja_tbl["PovY"] = 7;
 
 			// --- Engine.run ---------------------------------------------------
-			// The launcher injects the active sf::Window into lua["__window"];
+			// The launcher injects the active PlatformWindow into lua["__window"];
 			// we read it back and dispatch to Engine::Run.
 			//
 			// Lua signature: Engine.run(callbacks [, options])
@@ -3019,7 +3019,7 @@ namespace fury
 				return sol::make_object(sol::state_view(s), residencyTable(s, manager->Residency(key)));
 			};
 			engine_tbl["run"] = [lua](sol::table cb_table, sol::optional<sol::table> opt_table) {
-				sf::Window* window = lua["__window"].get<sf::Window*>();
+				PlatformWindow* window = lua["__window"].get<PlatformWindow*>();
 				if (!window)
 				{
 					FURYE << "Engine.run: __window is not set; the launcher must inject it before calling Engine.run.";

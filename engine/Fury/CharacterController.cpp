@@ -278,7 +278,7 @@ void CharacterController::PhysicsTick(float fixedDt)
 	// look is NOT here: it samples per render frame in SyncFromPhysics.
 	if (!m_FirstPerson)
 	{
-		if (focused && input->GetMouseDown(sf::Mouse::Button::Left))
+		if (focused && input->GetMouseDown(MouseButton::Left))
 		{
 			const auto [mx, my] = input->GetMousePosition();
 			if (m_Dragging)
@@ -307,11 +307,11 @@ void CharacterController::PhysicsTick(float fixedDt)
 	bool jump = false;
 	if (focused)
 	{
-		if (input->GetKeyDown(sf::Keyboard::Key::W) || input->GetKeyDown(sf::Keyboard::Key::Up)) move = move + fwd;
-		if (input->GetKeyDown(sf::Keyboard::Key::S) || input->GetKeyDown(sf::Keyboard::Key::Down)) move = move - fwd;
-		if (input->GetKeyDown(sf::Keyboard::Key::A) || input->GetKeyDown(sf::Keyboard::Key::Left)) move = move - rgt;
-		if (input->GetKeyDown(sf::Keyboard::Key::D) || input->GetKeyDown(sf::Keyboard::Key::Right)) move = move + rgt;
-		jump = input->GetKeyDown(sf::Keyboard::Key::Space);
+		if (input->GetKeyDown(Key::W) || input->GetKeyDown(Key::Up)) move = move + fwd;
+		if (input->GetKeyDown(Key::S) || input->GetKeyDown(Key::Down)) move = move - fwd;
+		if (input->GetKeyDown(Key::A) || input->GetKeyDown(Key::Left)) move = move - rgt;
+		if (input->GetKeyDown(Key::D) || input->GetKeyDown(Key::Right)) move = move + rgt;
+		jump = input->GetKeyDown(Key::Space);
 	}
 	// Gamepad left-stick contribution. The stick magnitude scales the speed, so a
 	// half-deflection stick walks at half speed; the stick and the keys cannot add
@@ -319,7 +319,7 @@ void CharacterController::PhysicsTick(float fixedDt)
 	move = move + fwd * m_MoveInputFwd + rgt * m_MoveInputRight;
 
 	const float moveLen = move.Length();
-	float speed = input->GetKeyDown(sf::Keyboard::Key::LShift) ? m_RunSpeed : m_WalkSpeed;
+	float speed = input->GetKeyDown(Key::LShift) ? m_RunSpeed : m_WalkSpeed;
 	if (m_Swimming) speed *= 0.55f;
 
 	JPH::CharacterVirtual *character = m_Jolt->m_Character;

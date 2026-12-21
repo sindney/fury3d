@@ -158,45 +158,58 @@ furyengine/
 
 ## 4. Application loop
 
-`Engine` is an all-static façade. There is no engine instance — the user owns
-the SFML `sf::Window` and pumps the loop themselves:
+`Engine` is an all-static façade. The launcher owns a `PlatformWindow` and the
+engine consumes backend-neutral events and native surface descriptors:
 
 ```cpp
-sf::Window window(/* …gl context… */);
-fury::Engine::Initialize(window, guiScale, numThreads, LogLevel::INFO);
+auto window = fury::CreatePlatformWindow(fury::WindowBackend::SFML);
+fury::WindowCreateDesc desc;
+desc.Title = "Fury3d";
+desc.Size = { 1280, 720 };
+window->Configure(desc);
+fury::Engine::Initialize(*window, 2, fury::LogLevel::INFO);
 
-sf::Clock clock;
-while (window.isOpen()) {
-    sf::Event ev;
-    while (window.pollEvent(ev)) Engine::HandleEvent(ev);
-
-    Engine::Update(clock.restart().asSeconds()); // emits OnUpdate(dt)
-    Engine::FixedUpdate();                        // emits OnFixedUpdate()
-    pipeline->Execute(octree);                    // your own draw call
-    window.display();
-}
-Engine::Shutdown();
+fury::PlatformEvent event;
+while (window->PollEvent(event))
+    fury::Engine::HandleEvent(event, *window);
 ```
 
-`Engine::Initialize` boots subsystems in this order — important because some
-have hard ordering constraints:
+`Engine::Initialize` starts logging, threads, configuration, CPU meshes, input,
+asset loading, and physics without loading desktop GL. `Engine::Run` calls
+`Engine::InitGraphics` after Lua startup options are available:
 
-1. `Log<0>` (so everything else can log).
-2. `ThreadUtil` (and `SetMainThread()` is captured here).
-3. `MeshUtil` primitives (Quad / Cube / Sphere / Cylinder, used by debug draw).
-4. `InputUtil` (signal stubs created here).
-5. `FbxParser` if `_FURY_FBXPARSER_IMP_` is defined.
-6. `GLLoader::LoadGLFunctions()` — needs the GL context already current.
-7. `RenderUtil`, `BufferManager`, `Gui`.
+1. Resolve `--window`, then `FURY_WINDOW`, then the build default. SFML is the
+   default; an unknown or compiled-out value warns and falls back to SFML.
+2. Resolve the RHI and create the native window with `WindowGraphicsApi::None`
+   for Vulkan/Metal or `WindowGraphicsApi::OpenGL` for OpenGL.
+3. Only an OpenGL window loads GL functions, through `PlatformGLContext`'s proc
+   address callback. Non-GL startup creates no dormant GL context.
+4. Create and probe the RHI device using `RHIWindowInfo` native handles and
+   game-thread logical/drawable size snapshots.
+5. If a non-GL device or probe fails, destroy it, clear probe resources, close
+   and recreate the native window with a fresh GL context, reload GL, and run
+   the OpenGL probe. No failed-device resources are retained.
 
-`Engine` exposes two signals:
+`PlatformWindow` owns native event pumping and window operations. Adapters
+translate native input into `PlatformEvent`; `Engine::HandleEvent` validates
+keys/buttons and updates `InputUtil`, then forwards the same canonical event to
+ImGui and RmlUi. Focus loss clears transient state; focus gain reseeds the
+cursor once. Lua key numbers pass through an explicit compatibility table and
+do not expose either backend's native enum.
 
-- `OnUpdate<float>` — variable-step, every `Update(dt)` call.
-- `OnFixedUpdate<>` — currently fired alongside Update; there's no actual fixed
-  accumulator (the name is aspirational).
+`WindowSize` distinguishes logical points from drawable pixels.
+`NativeWindowDesc` carries Win32, Cocoa, X11, or Wayland handles without SFML,
+SDL, or OS event types. Window/event/size/clipboard calls stay on the game
+thread. GL activation/deactivation uses `PlatformGLContext::MakeCurrent` for
+render-thread handoff. Metal/Vulkan consume native views/layers only during
+surface setup; render-thread frame sizing uses the game-thread snapshot. SDL
+Metal helpers remain alive until after the RHI surface is destroyed.
 
-`HandleEvent(sf::Event&)` forwards into `InputUtil` (state mirrors + signal
-emits) and `Gui` (ImGui).
+The SDL2 adapter supports native Windows and macOS windowing, input, OpenGL,
+and native RHI surfaces. It is not an SDL renderer and does not replace SFML.
+SDL3, runtime backend switching, mobile, Emscripten, and WebGPU are outside the
+current platform change; the latter two consume this contract in follow-on
+changes. Windows IME and interactive editor acceptance require a Windows host.
 
 ---
 
