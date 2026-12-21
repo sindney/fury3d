@@ -5,9 +5,7 @@
 #include <functional>
 #include <vector>
 
-#include <SFML/Window/Keyboard.hpp>
-#include <SFML/Window/Mouse.hpp>
-#include <SFML/System/Clock.hpp>
+#include <chrono>
 
 #include "Fury/ArrayBuffers.h"
 #include "Fury/Color.h"
@@ -80,7 +78,7 @@ namespace fury
 
 		std::atomic<unsigned int> m_LastLightCount{ 0 };
 
-		sf::Clock m_FrameClock;
+		std::chrono::steady_clock::time_point m_FrameClock;
 
 		bool m_DrawingLine = false;
 
@@ -188,6 +186,7 @@ namespace fury
 
 	// 1x1x1 sampler3D dummy (same target-mismatch rule).
 	std::shared_ptr<Texture> GetDummyTexture3D();
+	void ResetDummyTextures();
 
 	// Renders `mesh` into the currently-bound FBO (caller owns FBO + viewport
 	// + clear) with the simple-Lambert shader, using a fixed orbit camera

@@ -18,7 +18,7 @@ share the same router; the binary decides what `argv[1]` may do.
 1. If `argv[1]` is a known CLI subcommand token (`convert`, `info`,
    `exec`, `help`, `--help`, `-h`, `version`, `--version`),
    `main()` dispatches to `fury::Cli::Run`. The CLI path is **pure C++
-   asset workflows**: no SFML window opens, `Engine::Initialize` is never
+   asset workflows**: no native window opens, `Engine::Initialize` is never
    called, no Lua VM is created on the `convert` / `info` paths. The
    `exec` path is a special case - it creates a short-lived `sol::state`
    and runs a Lua script against a loaded scene, but it still does NOT
@@ -200,6 +200,36 @@ Use `stat rendering` for an on-screen performance panel, `dump streaming` for a 
 API capture is opt-in at launch through `tools/gfxrecon_session.py`; ordinary launches install no capture layer and show no Capture button. gfxrecon-gui v0.1.3 supports OpenGL on macOS arm64 and Windows x64, and Vulkan on Windows x64. OpenGL history is limited to 4 GiB. See `docs/GFXRECON.md` for startup examples, repeated captures, replay, GUI opening, tool overrides, and acceptance tests.
 
 The editor-only `--gpu-profiler` arguments and GPU Capture Profiler window have been removed. Continue using `--gpu-dump <dir> [--gpu-dump-frame N]` for PNG/readback and render-graph diagnostics, and gfxrecon for replayable capture.
+
+## Window backend selection
+
+Windowed launcher and capture paths accept:
+
+```sh
+fury <script.lua> --window=sfml
+fury <script.lua> --window=sdl --rhi=opengl
+fury --window=sdl          # bare flag: runs the default launcher script
+```
+
+Selection is `--window`, then `FURY_WINDOW`, then the build default. Valid
+values are `sfml` and `sdl`; SFML remains the default. Unknown, unsupported,
+or compiled-out values log a warning and use SFML. Selection is fixed for the
+process and does not change at runtime. `FURY_WINDOW_BACKEND_SDL=OFF` removes
+the SDL adapter at configure time.
+
+The SDL2 adapter supplies windowing, input, clipboard/cursor operations, and
+optional OpenGL contexts only. Rendering still belongs to the selected RHI.
+OpenGL negotiates a core context from 4.6 down to 3.3. Vulkan and Metal create
+non-GL windows and consume native handles; they do not create a dormant GL
+context. If non-GL initialization fails, the engine destroys the device,
+recreates an OpenGL window/context, and probes the OpenGL fallback.
+
+SDL native support targets Windows and macOS. SDL3, SDL renderer APIs, mobile,
+and runtime backend switching are not supported. Browser SDL configuration is
+a separate follow-on change. Native Windows IME and interactive editor
+acceptance must be verified on Windows; macOS automation does not prove those
+items. Headless `exec`, `cook`, and `package` paths do not initialize either
+window backend, even when `FURY_WINDOW` is set.
 
 ## RHI backend selection
 
@@ -424,7 +454,7 @@ without ever touching the GUI.
 
 **Invariants.** The `exec` path is **headless**:
 
-- No SFML window is opened.
+- No native window is opened.
 - `Engine::Initialize` is not called.
 - No OpenGL context is created.
 - `MeshUtil::Reset()` is not called — no GL-backed primitives are touched

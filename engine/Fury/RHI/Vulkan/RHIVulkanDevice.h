@@ -32,7 +32,6 @@ namespace fury
 	{
 		friend class VulkanCommandList;
 	protected:
-		sf::WindowBase *m_Window = nullptr;
 		bool m_Vsync = true;
 		VkInstance m_Instance = VK_NULL_HANDLE;
 		VkDebugUtilsMessengerEXT m_DebugMessenger = VK_NULL_HANDLE;

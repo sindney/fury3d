@@ -1,6 +1,5 @@
-#include <SFML/Window.hpp>
-
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -74,11 +73,12 @@ namespace
 		return DefSubclassProc(hwnd, msg, wParam, lParam);
 	}
 
-	void InstallResizeCursorHook(sf::Window &window)
+	void InstallResizeCursorHook(fury::PlatformWindow &window)
 	{
 		if (s_FurySubclassHwnd != nullptr) return;
-		const sf::WindowHandle hwnd = window.getNativeHandle();
-		if (hwnd == nullptr) return;
+		const fury::NativeWindowDesc native = window.GetNativeWindowDesc();
+		const HWND hwnd = reinterpret_cast<HWND>(native.Window);
+		if (native.Type != fury::NativeWindowType::Win32 || hwnd == nullptr) return;
 		SetWindowSubclass(hwnd, FurySubclassProc, 1, 0);
 		s_FurySubclassHwnd = hwnd;
 	}
@@ -93,7 +93,7 @@ namespace
 #else // !PLATFORM_WINDOWS
 namespace
 {
-	void InstallResizeCursorHook(sf::Window &) {}
+	void InstallResizeCursorHook(fury::PlatformWindow &) {}
 	void RemoveResizeCursorHook() {}
 }
 #endif // PLATFORM_WINDOWS
@@ -142,7 +142,7 @@ namespace fury
 
 		// Raw back-buffer readback (GL bottom-left origin, unflipped).
 		bool ReadBackBuffer(std::vector<unsigned char> &out, unsigned int &w,
-			unsigned int &h, sf::Window &window)
+			unsigned int &h, PlatformWindow &window)
 		{
 			if (GRHIDevice == nullptr)
 				return false;
@@ -192,7 +192,6 @@ namespace fury
 
 	namespace
 	{
-		bool s_NeedsFocusSeed = true;
 		int s_DroppedUnknownKeys = 0;
 
 		AssetLoader::Limits MakeAssetLoaderLimits(const AssetStreamingConfig& config)
@@ -216,7 +215,7 @@ namespace fury
 #endif
 	}
 
-	bool Engine::Initialize(sf::Window &window, int numThreads, LogLevel level, const char* logfile,
+	bool Engine::Initialize(PlatformWindow &window, int numThreads, LogLevel level, const char* logfile,
 		bool console, const LogFormatter &formatter, bool append)
 	{
 		Log<0>::Initialize(std::move(level), std::move(logfile), std::move(console), formatter, std::move(append));
@@ -244,7 +243,8 @@ namespace fury
 		configLayers.Rebuild(nullptr, "");
 
 		FURYD << ThreadUtil::Instance()->GetWorkerCount() << " thread launched!";
-		FURYD << "Window width: " << window.getSize().x << ", height: " << window.getSize().y;
+		const WindowSize initialWindowSize = window.GetSize();
+		FURYD << "Window width: " << initialWindowSize.Width << ", height: " << initialWindowSize.Height;
 
 		AssetStreamingConfig startupStreaming;
 		std::string streamingError;
@@ -261,26 +261,9 @@ namespace fury
 		MeshUtil::m_UnitCylinder = MeshUtil::CreateCylinder("cylinder_mesh", 1.0f, 1.0f, 1.0f, 4, 10);
 		MeshUtil::m_UnitCone = MeshUtil::CreateCylinder("cone_mesh", 0.0f, 1.0f, 1.0f, 4, 10);
 
-		InputUtil::Initialize(window.getSize().x, window.getSize().y);
+		InputUtil::Initialize(initialWindowSize.Width, initialWindowSize.Height);
 		JoyInputUtil::Initialize();
-
-		Editor::SetWindowForPersistence(&window);
-
-		// Bootstrap focus state. Windows does not auto-fire WM_SETFOCUS
-		// for a window shown via CreateWindowW(WS_VISIBLE), and SFML
-		// only maps WM_SETFOCUS / WM_KILLFOCUS -- so without this seed
-		// m_WindowFocused stays false on first launch and the editor's
-		// drag gate silently fails. Cross-platform: window.hasFocus()
-		// is a generic SFML call.
-		if (window.hasFocus())
-		{
-			InputUtil::Instance()->m_WindowFocused = true;
-			const sf::Vector2i pos = sf::Mouse::getPosition(window);
-			InputUtil::Instance()->m_MousePosition = std::make_pair(static_cast<int>(pos.x), static_cast<int>(pos.y));
-			InputUtil::Instance()->OnWindowFocus->Emit(true);
-		}
-
-		int flag = gl::LoadGLFunctions();
+		BindWindowForGraphics(window);
 
 		RenderUtil::Initialize();
 
@@ -292,23 +275,49 @@ namespace fury
 
 		PhysicsWorld::Initialize();
 		PhysicsWorld::Instance()->Subscribe();
-
-		if (flag == 1)
-			return true;
-
-		if (flag < 1)
-		{
-			FURYE << "Failed to load gl functions.";
-		}
-		else
-		{
-			FURYE << "Failed to load " << flag - 1 << " gl functions.";
-		}
-
-		return false;
+		return true;
 	}
 
-	bool Engine::InitGraphics(sf::Window &window, const std::string &luaRhi)
+	void Engine::BindWindowForGraphics(PlatformWindow &window)
+	{
+		const WindowSize size = window.GetSize();
+		auto& input = InputUtil::Instance();
+		input->m_WindowSize = { static_cast<int>(size.Width), static_cast<int>(size.Height) };
+		input->BindWindow(&window);
+		JoyInputUtil::Instance()->BindWindow(&window);
+		Editor::SetWindowForPersistence(&window);
+
+		static bool bootstrapped = false;
+		if (bootstrapped || !window.IsOpen()) return;
+		bootstrapped = true;
+		if (window.HasFocus())
+		{
+			input->m_WindowFocused = true;
+			const PlatformPoint pos = window.GetMousePosition();
+			input->m_MousePosition = std::make_pair(pos.X, pos.Y);
+			input->OnWindowFocus->Emit(true);
+		}
+	}
+
+	namespace
+	{
+		PlatformGLContext* s_GLLoadContext = nullptr;
+
+		void* LoadPlatformGLProc(const char* name)
+		{
+			return s_GLLoadContext != nullptr ? s_GLLoadContext->GetProcAddress(name) : nullptr;
+		}
+
+		int LoadGLFunctionsForWindow(PlatformWindow& window)
+		{
+			s_GLLoadContext = window.GetGLContext();
+			const int result = gl::LoadGLFunctions(&LoadPlatformGLProc);
+			s_GLLoadContext = nullptr;
+			return result;
+		}
+	}
+
+	bool Engine::InitGraphics(PlatformWindow &window, const std::string &luaRhi)
 	{
 		if (GRHIDevice != nullptr)
 			return true;
@@ -318,13 +327,64 @@ namespace fury
 
 		const RHIBackend backend = RHI::ResolveBackend(luaRhi);
 
-		RHIWindowInfo rhiWindow;
-		rhiWindow.Window = &window;
+		auto createNativeWindow = [&](WindowGraphicsApi api) {
+			WindowCreateDesc desc = window.GetConfiguration();
+			desc.GraphicsApi = api;
+			const bool contextMismatch = window.IsOpen()
+				&& ((api == WindowGraphicsApi::OpenGL) != (window.GetGLContext() != nullptr));
+			if (contextMismatch) window.Close();
+			window.Configure(desc);
+			if (!window.IsOpen() && !window.Create(desc))
+			{
+				FURYE << "Failed to create " << window.GetBackendName() << " native window ("
+					<< (api == WindowGraphicsApi::OpenGL ? "opengl" : "none") << ")";
+				return false;
+			}
+			BindWindowForGraphics(window);
+			return true;
+		};
 
+		auto loadGL = [&]() {
+			const int flag = LoadGLFunctionsForWindow(window);
+			if (flag == 1) return true;
+			if (flag < 1)
+			{
+				FURYE << "Failed to load gl functions.";
+			}
+			else
+			{
+				FURYE << "Failed to load " << flag - 1 << " gl functions.";
+			}
+			return false;
+		};
+
+		auto makeWindowInfo = [&]() {
+			RHIWindowInfo info;
+			info.NativeWindow = window.GetNativeWindowDesc();
+			info.GLContext = window.GetGLContext();
+			info.LogicalSize = window.GetSize();
+			info.DrawableSize = window.GetDrawableSize();
+			info.DisplayScale = window.GetDisplayScale();
+			return info;
+		};
+
+		const WindowGraphicsApi initialApi = backend == RHIBackend::OPENGL
+			? WindowGraphicsApi::OpenGL : WindowGraphicsApi::None;
+		if (!createNativeWindow(initialApi)) return false;
+		if (backend == RHIBackend::OPENGL && !loadGL()) return false;
+
+		RHIWindowInfo rhiWindow = makeWindowInfo();
 		const auto createAndProbe = [&](RHIBackend b) {
-			if (RHI::CreateDevice(b, rhiWindow) == nullptr
-				|| !RHI::ProbeActiveDevice(static_cast<int>(window.getSize().x),
-					static_cast<int>(window.getSize().y)))
+			if (RHI::CreateDevice(b, rhiWindow) == nullptr)
+				return false;
+			if (b != RHIBackend::OPENGL && std::getenv("FURY_FORCE_NONGL_FAILURE") != nullptr
+				&& std::strcmp(std::getenv("FURY_FORCE_NONGL_FAILURE"), "1") == 0)
+			{
+				FURYW << "Forced non-GL device failure for OpenGL fallback validation";
+				return false;
+			}
+			if (!RHI::ProbeActiveDevice(static_cast<int>(rhiWindow.DrawableSize.Width),
+				static_cast<int>(rhiWindow.DrawableSize.Height)))
 				return false;
 			if (b != RHIBackend::OPENGL)
 				(void)RHI::ProbeClusteredCompute();
@@ -341,6 +401,13 @@ namespace fury
 			}
 			FURYE << "RHI backend '" << RHI::BackendToString(backend)
 				<< "' failed to initialize; falling back to 'opengl'";
+			ResetDummyTextures();
+			if (!createNativeWindow(WindowGraphicsApi::OpenGL))
+				return false;
+			FURYI << "OpenGL fallback: native OpenGL window/context created";
+			if (!loadGL()) return false;
+			FURYI << "OpenGL fallback: GL functions reloaded";
+			rhiWindow = makeWindowInfo();
 			if (!createAndProbe(RHIBackend::OPENGL))
 			{
 				RHI::DestroyDevice();
@@ -370,9 +437,19 @@ namespace fury
 		return true;
 	}
 
-	void Engine::HandleEvent(sf::Event &event, sf::Window &window)
+	void Engine::HandleEvent(const PlatformEvent &event, PlatformWindow &window)
 	{
 		auto &inputMgr = InputUtil::Instance();
+
+		if ((event.Type == PlatformEventType::KeyPressed || event.Type == PlatformEventType::KeyReleased)
+			&& !IsValidKey(event.KeyCode))
+		{
+			++s_DroppedUnknownKeys;
+			return;
+		}
+		if ((event.Type == PlatformEventType::MouseButtonPressed || event.Type == PlatformEventType::MouseButtonReleased)
+			&& !IsValidMouseButton(event.Button))
+			return;
 
 #ifdef _FURY_GUI_IMP_
 		const bool consoleWasOpen = Gui::ConsoleOpen();
@@ -384,19 +461,24 @@ namespace fury
 		}
 #endif
 
-		if (event.is<sf::Event::Closed>())
-		{
-			inputMgr->OnWindowClosed->Emit();
-		}
-		else if (const auto* resized = event.getIf<sf::Event::Resized>())
-		{
-			int w = static_cast<int>(resized->size.x);
-			int h = static_cast<int>(resized->size.y);
-			inputMgr->m_WindowSize.first = w;			inputMgr->m_WindowSize.second = h;
-			inputMgr->OnWindowResized->Emit(std::move(w), std::move(h));
+		if ((event.Type == PlatformEventType::KeyPressed || event.Type == PlatformEventType::KeyReleased))
+			(void)inputMgr->ApplyKeyEvent(event);
+		if ((event.Type == PlatformEventType::MouseButtonPressed || event.Type == PlatformEventType::MouseButtonReleased))
+			(void)inputMgr->ApplyMouseButtonEvent(event);
+		(void)inputMgr->HandleFocusEvent(event, window);
 
-			// Keep the render camera's aspect in sync with the window
-			// (previously nothing consumed the resize at runtime).
+		switch (event.Type)
+		{
+		case PlatformEventType::Closed:
+			inputMgr->OnWindowClosed->Emit();
+			break;
+		case PlatformEventType::Resized:
+		{
+			int w = static_cast<int>(event.Size.Width);
+			int h = static_cast<int>(event.Size.Height);
+			inputMgr->m_WindowSize.first = w;
+			inputMgr->m_WindowSize.second = h;
+			inputMgr->OnWindowResized->Emit(std::move(w), std::move(h));
 			if (h > 0 && Pipeline::Active != nullptr)
 			{
 				if (auto camNode = Pipeline::Active->GetCurrentCamera())
@@ -405,170 +487,77 @@ namespace fury
 						camera->SetAspect(static_cast<float>(w) / static_cast<float>(h));
 				}
 			}
+			break;
 		}
-		else if (event.is<sf::Event::FocusLost>())
+		case PlatformEventType::FocusLost:
+		case PlatformEventType::FocusGained:
+			break;
+		case PlatformEventType::TextEntered:
 		{
-			inputMgr->m_WindowFocused = false;
-			// Drop all held keys / mouse buttons. While the window is
-			// unfocused (e.g. a native file dialog is open) SFML won't
-			// deliver release events, so any key held when focus was
-			// lost would read as "down" forever after -- the
-			// "camera slides backwards after File -> Open" symptom.
-			// ResetTransientInputState also flags the focus-gain seed
-			// (see s_NeedsFocusSeed below) so the next FocusGained
-			// re-seeds the cursor position from the live window.
-			inputMgr->ResetTransientInputState();
-			inputMgr->OnWindowFocus->Emit(false);
-			s_NeedsFocusSeed = true;
-			inputMgr->SyncCursorOS();
-		}
-		else if (event.is<sf::Event::FocusGained>())
-		{
-			// One-shot cursor seed on every focus-gain transition:
-			// re-read the live mouse position so the editor's hit-tests
-			// see a real cursor after a focus round trip.
-			if (s_NeedsFocusSeed)
-			{
-				const sf::Vector2i pos = sf::Mouse::getPosition(window);
-				int mx = static_cast<int>(pos.x);
-				int my = static_cast<int>(pos.y);
-				inputMgr->m_MousePosition = std::make_pair(mx, my);
-				// ResetTransientInputState re-zeros m_MousePosition;
-				// re-write it after the reset so the seed survives.
-				inputMgr->ResetTransientInputState();
-				inputMgr->m_MousePosition = std::make_pair(mx, my);
-				inputMgr->OnMouseMove->Emit(std::move(mx), std::move(my));
-				s_NeedsFocusSeed = false;
-			}
-			inputMgr->m_WindowFocused = true;
-			inputMgr->OnWindowFocus->Emit(true);
-			inputMgr->SyncCursorOS();
-		}
-		else if (const auto* text = event.getIf<sf::Event::TextEntered>())
-		{
-			size_t unicode = static_cast<size_t>(text->unicode);
+			size_t unicode = static_cast<size_t>(event.Unicode);
 			inputMgr->OnTextEntered->Emit(std::move(unicode));
+			break;
 		}
-		else if (const auto* keyPressed = event.getIf<sf::Event::KeyPressed>())
+		case PlatformEventType::KeyPressed:
+		case PlatformEventType::KeyReleased:
+			break;
+		case PlatformEventType::MouseWheelScrolled:
 		{
-			auto* key = keyPressed;
-#if PLATFORM_WINDOWS
-			// Drop unknown / out-of-range key codes to prevent an OOB
-			// write into m_KeyDown[]. SFML's Win32 backend returns
-			// Key::Unknown (-1) for IME virtual keys (e.g. VK_PROCESSKEY)
-			// and the cast to unsigned would index 0xFFFFFFFF.
-			if (key->code == sf::Keyboard::Key::Unknown
-				|| static_cast<unsigned int>(key->code) >= sf::Keyboard::KeyCount)
-			{
-				++s_DroppedUnknownKeys;
-				return;
-			}
-#endif
-			inputMgr->m_KeyDown[static_cast<unsigned int>(key->code)] = true;
-			sf::Keyboard::Key code = key->code;
-			inputMgr->OnKeyDown->Emit(std::move(code));
+			const float delta = event.WheelY != 0.0f ? event.WheelY : event.WheelX;
+			inputMgr->m_MouseWheel += delta;
+			float emittedDelta = delta;
+			int wx = event.Position.X;
+			int wy = event.Position.Y;
+			inputMgr->OnMouseWheel->Emit(std::move(emittedDelta), std::move(wx), std::move(wy));
+			break;
 		}
-		else if (const auto* keyReleased = event.getIf<sf::Event::KeyReleased>())
+		case PlatformEventType::MouseButtonPressed:
+		case PlatformEventType::MouseButtonReleased:
+			break;
+		case PlatformEventType::MouseMoved:
 		{
-			auto* key = keyReleased;
-#if PLATFORM_WINDOWS
-			if (key->code == sf::Keyboard::Key::Unknown
-				|| static_cast<unsigned int>(key->code) >= sf::Keyboard::KeyCount)
-			{
-				++s_DroppedUnknownKeys;
-				return;
-			}
-#endif
-			inputMgr->m_KeyDown[static_cast<unsigned int>(key->code)] = false;
-			sf::Keyboard::Key code = key->code;
-			inputMgr->OnKeyUp->Emit(std::move(code));
-		}
-		else if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
-		{
-			// One scroll can deliver several events per frame.
-			inputMgr->m_MouseWheel += wheel->delta;
-			float delta = wheel->delta;
-			int wx = wheel->position.x;
-			int wy = wheel->position.y;
-			inputMgr->OnMouseWheel->Emit(std::move(delta), std::move(wx), std::move(wy));
-		}
-		else if (const auto* btnPressed = event.getIf<sf::Event::MouseButtonPressed>())
-		{
-			auto* btn = btnPressed;
-			inputMgr->m_MouseDown[static_cast<unsigned int>(btn->button)] = true;
-			sf::Mouse::Button b = btn->button;
-			int bx = btn->position.x;
-			int by = btn->position.y;
-			inputMgr->OnMouseDown->Emit(std::move(b), std::move(bx), std::move(by));
-		}
-		else if (const auto* btnReleased = event.getIf<sf::Event::MouseButtonReleased>())
-		{
-			auto* btn = btnReleased;
-			inputMgr->m_MouseDown[static_cast<unsigned int>(btn->button)] = false;
-			sf::Mouse::Button b = btn->button;
-			int bx = btn->position.x;
-			int by = btn->position.y;
-			inputMgr->OnMouseUp->Emit(std::move(b), std::move(bx), std::move(by));
-		}
-		else if (const auto* move = event.getIf<sf::Event::MouseMoved>())
-		{
-			inputMgr->m_MousePosition.first = move->position.x;
-			inputMgr->m_MousePosition.second = move->position.y;
-			int mx = move->position.x;
-			int my = move->position.y;
+			inputMgr->m_MousePosition = { event.Position.X, event.Position.Y };
+			int mx = event.Position.X;
+			int my = event.Position.Y;
 			inputMgr->OnMouseMove->Emit(std::move(mx), std::move(my));
-
-			// Grabbed cursor (fps look): accumulate relative deltas and
-			// recenter only near the window edge. Warping per event races
-			// the WindowServer's event creation on macOS (in-flight events
-			// read the post-warp center position and zero the delta).
-			// macOS does not use this path at all: deltas are polled from
-			// CGGetLastMouseDelta per frame (see the Run loop), the cursor
-			// is disassociated from the mouse while grabbed.
 #if !PLATFORM_MACOS
 			static int s_LastX = 0, s_LastY = 0;
 			static bool s_WasGrabbed = false, s_SkipCenter = false;
 			if (inputMgr->m_CursorGrabbed)
 			{
-				const sf::Vector2u ws = window.getSize();
-				const int cx = static_cast<int>(ws.x / 2);
-				const int cy = static_cast<int>(ws.y / 2);
+				const WindowSize ws = window.GetSize();
+				const int cx = static_cast<int>(ws.Width / 2);
+				const int cy = static_cast<int>(ws.Height / 2);
 				if (!s_WasGrabbed)
 				{
 					s_WasGrabbed = true;
 					s_SkipCenter = false;
-					s_LastX = move->position.x;
-					s_LastY = move->position.y;
+					s_LastX = event.Position.X;
+					s_LastY = event.Position.Y;
 				}
-				if (s_SkipCenter && move->position.x == cx && move->position.y == cy)
+				if (s_SkipCenter && event.Position.X == cx && event.Position.Y == cy)
 				{
-					// Warp feedback event; carries no user movement.
 					s_SkipCenter = false;
 				}
 				else
 				{
-					const int dx = move->position.x - s_LastX;
-					const int dy = move->position.y - s_LastY;
-					// Events created before a recenter warp arrive with
-					// pre-warp positions; against the recentered lastPos
-					// they read as one huge phantom delta (the "snaps to
-					// 90 deg" jump). Drop spikes and keep lastPos parked
-					// so the stream re-syncs on the next sane event.
+					const int dx = event.Position.X - s_LastX;
+					const int dy = event.Position.Y - s_LastY;
 					const bool spike = std::abs(dx) > 150 || std::abs(dy) > 150;
 					if (!spike)
 					{
-						s_LastX = move->position.x;
-						s_LastY = move->position.y;
+						s_LastX = event.Position.X;
+						s_LastY = event.Position.Y;
 						if (dx != 0 || dy != 0)
 						{
 							inputMgr->m_MouseDeltaAccum.first += dx;
 							inputMgr->m_MouseDeltaAccum.second += dy;
 						}
 					}
-					if (std::abs(move->position.x - cx) > static_cast<int>(ws.x) / 4 ||
-						std::abs(move->position.y - cy) > static_cast<int>(ws.y) / 4)
+					if (std::abs(event.Position.X - cx) > static_cast<int>(ws.Width) / 4 ||
+						std::abs(event.Position.Y - cy) > static_cast<int>(ws.Height) / 4)
 					{
-						sf::Mouse::setPosition(sf::Vector2i(cx, cy), window);
+						window.SetMouseCursorPosition({ cx, cy });
 						s_LastX = cx;
 						s_LastY = cy;
 						s_SkipCenter = true;
@@ -579,17 +568,19 @@ namespace fury
 			{
 				s_WasGrabbed = false;
 			}
-#endif // !PLATFORM_MACOS
+#endif
+			break;
 		}
-		else if (event.is<sf::Event::MouseEntered>())
-		{
+		case PlatformEventType::MouseEntered:
 			inputMgr->m_MouseInWindow = true;
 			inputMgr->OnMouseEnter->Emit(true);
-		}
-		else if (event.is<sf::Event::MouseLeft>())
-		{
+			break;
+		case PlatformEventType::MouseLeft:
 			inputMgr->m_MouseInWindow = false;
 			inputMgr->OnMouseEnter->Emit(false);
+			break;
+		default:
+			break;
 		}
 
 		Gui::HandleEvent(event);
@@ -652,6 +643,8 @@ namespace fury
 
 	std::pair<int, int> Engine::GetGLVersion()
 	{
+		if (GRHIDevice == nullptr || GRHIDevice->GetBackend() != RHIBackend::OPENGL || !gl::HasGLContext())
+			return { 0, 0 };
 		return std::make_pair<int, int>(gl::GetMajorVersion(), gl::GetMinorVersion());
 	}
 
@@ -670,24 +663,25 @@ namespace fury
 		return s_Time;
 	}
 
-	static sf::Window *s_RunWindow = nullptr;
+	static PlatformWindow *s_RunWindow = nullptr;
 
 	void Engine::SetFpsCap(int fps)
 	{
 		if (s_RunWindow == nullptr) return;
-		s_RunWindow->setFramerateLimit(fps > 0 ? static_cast<unsigned int>(fps) : 0u);
+		s_RunWindow->SetFramerateLimit(fps > 0 ? static_cast<unsigned int>(fps) : 0u);
 	}
 
 	void Engine::SetVsync(bool enabled)
 	{
 		if (s_RunWindow == nullptr) return;
-		s_RunWindow->setVerticalSyncEnabled(enabled);
+		if (s_RunWindow != nullptr && s_RunWindow->GetGLContext() != nullptr)
+			s_RunWindow->GetGLContext()->SetSwapInterval(enabled ? 1 : 0);
 	}
 
 	void Engine::SetResolution(int width, int height)
 	{
 		if (s_RunWindow == nullptr || width <= 0 || height <= 0) return;
-		s_RunWindow->setSize(sf::Vector2u(static_cast<unsigned int>(width), static_cast<unsigned int>(height)));
+		s_RunWindow->SetSize({ static_cast<unsigned int>(width), static_cast<unsigned int>(height) });
 	}
 
 	void Engine::SetTime(float seconds)
@@ -710,12 +704,12 @@ namespace fury
 		return s_TracyEnabled;
 	}
 
-	void Engine::Run(sf::Window &window, const EngineCallbacks &cb)
+	void Engine::Run(PlatformWindow &window, const EngineCallbacks &cb)
 	{
 		Run(window, cb, EngineOptions{});
 	}
 
-	void Engine::Run(sf::Window &window, const EngineCallbacks &cb, const EngineOptions &opts)
+	void Engine::Run(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts)
 	{
 		AssetStreamingConfig streaming = opts.streaming;
 		std::string streamingError;
@@ -813,6 +807,7 @@ namespace fury
 
 		s_RunWindow = &window;
 		InputUtil::Instance()->BindWindow(&window);
+		JoyInputUtil::Instance()->BindWindow(&window);
 
 		FURYD << "render thread: " << (renderThread ? "on" : "off");
 		auto &renderThreadInst = RenderThread::Get();
@@ -848,7 +843,8 @@ namespace fury
 #if defined(FURY_UI_TEST_HOST)
 				UiTestHost::PreSwap();
 #endif
-				window.display();
+				if (window.GetGLContext() != nullptr)
+					window.GetGLContext()->Present();
 #if defined(FURY_UI_TEST_HOST)
 				UiTestHost::PostSwap();
 #endif
@@ -859,13 +855,13 @@ namespace fury
 		};
 		renderThreadInst.SetExecutor(frameExecutor);
 		if (renderThread)
-			renderThreadInst.Start(window, frameExecutor);
+			renderThreadInst.Start(window.GetGLContext(), frameExecutor);
 
 #if PLATFORM_WINDOWS
 		InstallResizeCursorHook(window);
 #endif
 
-		window.setFramerateLimit(opts.max_fps < 0 ? 0u : static_cast<unsigned int>(opts.max_fps));
+		window.SetFramerateLimit(opts.max_fps < 0 ? 0u : static_cast<unsigned int>(opts.max_fps));
 		FURYD << "framerate cap: " << opts.max_fps;
 		FURYD << "gui_scale: " << opts.gui_scale << " (" << scaleSource << ")"
 		      << ", effective: " << effectiveScale;
@@ -877,8 +873,12 @@ namespace fury
 		const std::int32_t SKIP_TICKS = 1000 / 25;       // 25 Hz fixed
 		const int MAX_FRAMESKIP = 5;
 
-		sf::Clock clock;
-		std::int32_t next_game_tick = clock.getElapsedTime().asMilliseconds();
+		auto clock = std::chrono::steady_clock::now();
+		auto elapsedMilliseconds = [&clock]() {
+			return static_cast<std::int32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now() - clock).count());
+		};
+		std::int32_t next_game_tick = elapsedMilliseconds();
 		bool running = true;
 		int frame_index = 0;
 
@@ -887,23 +887,25 @@ namespace fury
 		unsigned int seriesW = 0;
 		unsigned int seriesH = 0;
 
-		while (window.isOpen() && running)
+		while (window.IsOpen() && running)
 		{
 			renderThreadInst.BeginLoopFrame();
 
 			// The scroll delta is per-frame, not latched.
 			InputUtil::Instance()->ClearMouseWheel();
 
-			while (const std::optional event = window.pollEvent())
+			PlatformEvent event;
+			while (window.PollEvent(event))
 			{
-				if (event->is<sf::Event::Closed>())
+				if (event.Type == PlatformEventType::Closed)
 				{
 					running = false;
 					break;
 				}
-				sf::Event ev = *event;
-				HandleEvent(ev, window);
+				HandleEvent(event, window);
 			}
+			if (GRHIDevice != nullptr)
+				GRHIDevice->SetBackbufferSize(window.GetDrawableSize());
 
 #if PLATFORM_MACOS
 			// Grabbed-cursor look input on macOS: polled raw HID deltas
@@ -923,7 +925,7 @@ namespace fury
 			int numLoops = 0;
 			{
 				FURY_ZONE_NAMED("FixedUpdate");
-				while (clock.getElapsedTime().asMilliseconds() > next_game_tick && numLoops < MAX_FRAMESKIP && running)
+				while (elapsedMilliseconds() > next_game_tick && numLoops < MAX_FRAMESKIP && running)
 				{
 					if (cb.OnFixedUpdate) cb.OnFixedUpdate();
 					FixedUpdate();
@@ -936,7 +938,7 @@ namespace fury
 		// tick (the FixedUpdate loop above). Clamped to [0,1) so a
 		// long stall doesn't overshoot.
 		{
-				std::int32_t now_ms = clock.getElapsedTime().asMilliseconds();
+				std::int32_t now_ms = elapsedMilliseconds();
 				std::int32_t last_tick_ms = next_game_tick - SKIP_TICKS;
 				float a = static_cast<float>(now_ms - last_tick_ms) / static_cast<float>(SKIP_TICKS);
 				if (a < 0.0f) a = 0.0f;
@@ -944,7 +946,7 @@ namespace fury
 				s_FixedTickAlpha = a;
 			}
 
-			std::int32_t elapsed = clock.getElapsedTime().asMilliseconds();
+			std::int32_t elapsed = elapsedMilliseconds();
 			next_game_tick -= elapsed;
 
 			// Wall-clock dt (real seconds since last frame). The fixed-tick
@@ -952,7 +954,9 @@ namespace fury
 			// reading the elapsed-ms slice so the next iteration's
 			// `clock.getElapsedTime()` measures from this point. Scripts
 			// can sum dt across frames to get true elapsed seconds.
-			float dt = clock.restart().asSeconds();
+			const auto frameNow = std::chrono::steady_clock::now();
+			float dt = std::chrono::duration<float>(frameNow - clock).count();
+			clock = frameNow;
 			RenderMetrics::SetGameFrameTime(static_cast<double>(dt));
 
 		{

@@ -1591,7 +1591,9 @@ namespace fury
 				Editor::SetWindowVisible("Console", false);
 				ctx->WindowFocus("//Viewport");
 				ctx->Yield(2);
-				sf::Event grave(sf::Event::KeyPressed{sf::Keyboard::Key::Grave});
+				PlatformEvent grave;
+				grave.Type = PlatformEventType::KeyPressed;
+				grave.KeyCode = Key::Grave;
 				IM_CHECK(Gui::HandleConsoleEvent(grave));
 				ctx->Yield(2);
 				IM_CHECK(Editor::GetWindowVisible("Console"));
@@ -1603,7 +1605,9 @@ namespace fury
 					const ImGuiInputTextState* inputState = ImGui::GetInputTextState(ctx->GetID("##cmd"));
 					return inputState && inputState->TextA.Data ? std::string(inputState->TextA.Data) : std::string();
 				};
-				sf::Event graveText(sf::Event::TextEntered{U'`'});
+				PlatformEvent graveText;
+				graveText.Type = PlatformEventType::TextEntered;
+				graveText.Unicode = U'`';
 				IM_CHECK(Gui::HandleConsoleEvent(graveText));
 				Gui::HandleEvent(graveText);
 				ctx->Yield(1);

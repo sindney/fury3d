@@ -1,21 +1,23 @@
 #ifndef _FURY_RHI_OPENGL_DEVICE_H_
 #define _FURY_RHI_OPENGL_DEVICE_H_
 
+#include <atomic>
+
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/OpenGL/GLCommandList.h"
 
-namespace sf
-{
-	class Window;
-}
-
 namespace fury
 {
+	class PlatformGLContext;
 	class FURY_API RHIOpenGLDevice : public RHIDevice
 	{
 	protected:
 
-		sf::Window *m_Window = nullptr;
+		PlatformGLContext* m_GLContext = nullptr;
+
+		std::atomic<unsigned int> m_BackbufferWidth{ 0 };
+
+		std::atomic<unsigned int> m_BackbufferHeight{ 0 };
 
 		RHICapabilities m_Caps;
 
@@ -25,13 +27,15 @@ namespace fury
 
 	public:
 
-		RHIOpenGLDevice(sf::Window *window);
+		RHIOpenGLDevice(PlatformGLContext* context, WindowSize drawableSize);
 
 		~RHIOpenGLDevice() override;
 
 		RHIBackend GetBackend() const override;
 
 		const RHICapabilities &GetCapabilities() const override;
+
+		void SetBackbufferSize(WindowSize size) override;
 
 		RHITextureRef CreateTexture(const RHITextureDesc &desc) override;
 

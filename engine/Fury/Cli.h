@@ -6,14 +6,13 @@
 
 #include "Fury/Macros.h"
 
-namespace sf { class Window; }
-
 namespace fury
 {
+	class PlatformWindow;
 	class Scene;
 
 	// The fury binary's CLI surface. Invoked from examples/main.cpp when
-	// argv[1] is a known subcommand token; bypasses SFML window creation,
+	// argv[1] is a known subcommand token; bypasses native window creation,
 	// engine initialization, and the Lua VM (none of these are needed for
 	// asset conversion or asset inspection).
 	//
@@ -55,7 +54,7 @@ namespace fury
 		// event dispatch, and PNG screenshots. The window (hidden) is set up
 		// by the caller; tree/inspect/event never touch GL, shot renders
 		// frames through the normal pipeline.
-		static int Gui(int argc, char **argv, sf::Window &window);
+		static int Gui(int argc, char **argv, PlatformWindow &window);
 	};
 }
 

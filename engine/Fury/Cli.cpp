@@ -2615,7 +2615,7 @@ end
 )LUA";
 }
 
-	int Cli::Gui(int argc, char **argv, sf::Window &window)
+	int Cli::Gui(int argc, char **argv, PlatformWindow &window)
 	{
 		if (argc < 3)
 		{
@@ -2788,7 +2788,7 @@ end
 							job();
 						GameUI::RenderSnapshot(packet.uiFrame);
 						RenderUtil::Instance()->EndFrame();
-						window.display();
+						window.GetGLContext()->Present();
 					});
 
 					const float dt = 1.0f / 60.0f;
@@ -2814,13 +2814,13 @@ end
 					}
 					if (shotRc != 0) break;
 
-					const sf::Vector2u shotSize = window.getSize();
-					if (shotSize.x == 0 || shotSize.y == 0)
+					const WindowSize shotSize = window.GetSize();
+					if (shotSize.Width == 0 || shotSize.Height == 0)
 					{
 						std::cerr << "furye-cli gui shot: backbuffer capture failed\n";
 						shotRc = 2; break;
 					}
-					const unsigned int rbw = shotSize.x, rbh = shotSize.y;
+					const unsigned int rbw = shotSize.Width, rbh = shotSize.Height;
 					fury::RHIPixelData shot;
 					if (!fury::GRHIDevice->ReadbackBackbuffer(shot))
 					{

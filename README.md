@@ -71,11 +71,12 @@ Tested compilers:
 * GCC 9+ / Clang 10+ on Linux
 * MSVC 16+ (Visual Studio 2019+) on Windows
 
-Should work with any GPU that supports OpenGL 3.3+. The Metal backend (macOS) needs a Metal-capable Mac and builds against the vendored header-only `metal-cpp`. The Vulkan backend compiles but device creation is not implemented; a `--rhi=vulkan` launch falls back to OpenGL.
+Should work with any GPU that supports OpenGL 3.3+. The Metal backend (macOS) needs a Metal-capable Mac and builds against the vendored header-only `metal-cpp`. Vulkan and Metal create non-GL native surfaces; if device creation or the startup probe fails, the launch recreates an OpenGL context and uses the OpenGL fallback.
 
 Vendored dependencies (git submodules under `engine/ThirdParty/`):
 
-* SFML 3.1.0 — window/input/context.
+* SFML 3.1.0 — default window/input/context backend.
+* SDL2 2.30.5 — optional native window/input/context backend (enabled for validation builds).
 * rapidjson 1.1.0 — JSON serialisation.
 * Lua 5.4.7 + sol2 v3.5.0 — scripting bridge.
 * tinygltf v2.9.7 — glTF 2.0 loader.
@@ -114,6 +115,10 @@ The `fury` (runtime) and `furye` (runtime + editor) executables are emitted dire
 cd examples && ./furye Editor.lua
 ```
 
+SFML is the default window backend. Select SDL2 explicitly with
+`./furye Editor.lua --window=sdl` or `FURY_WINDOW=sdl`; use `--window=sfml` to
+force the default when the environment selects another backend.
+
 A non-editor build (smaller binary, no ImGui editor windows, no nfd dependency) builds `fury` only:
 
 ```sh
@@ -131,8 +136,9 @@ cmake --build build-engine -j
 | `EXPORT_DLL` (Windows) | `ON` | Defines `FURY_API_EXPORT` so the shared lib exports symbols. Ignored for static builds. |
 | `FURY_WITH_TRACY` | `ON` for Debug / RelWithDebInfo / multi-config, `OFF` for Release / MinSizeRel | Instruments the engine with the Tracy profiler (vendored at `engine/ThirdParty/tracy`). Also builds `tracy-profiler` + `tracy-capture` into `examples/`. See [docs/TRACY.md](docs/TRACY.md). |
 | `FURY_WITH_TRACY_GPU` | `ON` when Tracy is on | Adds OpenGL timer-query GPU zones. Unreliable on Apple/TBDR drivers — turn off per machine if so. |
-| `FURY_RHI_VULKAN` | `ON` | Compiles the Vulkan RHI backend. It is a stub: device creation logs "not implemented yet" and the launch falls back to `opengl`. |
+| `FURY_RHI_VULKAN` | `ON` | Compiles the Vulkan RHI backend. Device/probe failure recreates an OpenGL context and falls back to `opengl`. |
 | `FURY_RHI_METAL` | `ON` (Apple only, forced `OFF` elsewhere) | Compiles the Metal RHI backend (macOS). |
+| `FURY_WINDOW_BACKEND_SDL` | `ON` | Builds both SDL2 and SFML window adapters. Set `OFF` for an SFML-only build. SDL2 supplies windowing/input only and never replaces an RHI renderer. |
 
 ### Adding a vendored dependency
 

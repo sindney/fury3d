@@ -1,4 +1,3 @@
-#include <SFML/System/Time.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -767,7 +766,7 @@ namespace fury
 
 	void RenderUtil::BeginFrame()
 	{
-		m_FrameClock.restart();
+		m_FrameClock = std::chrono::steady_clock::now();
 		RenderMetrics::BeginFrame();
 
 		OnBeginFrame->Emit();
@@ -787,9 +786,11 @@ namespace fury
 		m_SkinnedMeshCount = 0;
 		m_LightCount = 0;
 
-		const auto elapsed = m_FrameClock.restart();
-		auto frameTime = elapsed.asMilliseconds();
-		RenderMetrics::EndFrame(static_cast<double>(elapsed.asMicroseconds()) / 1000.0);
+		const auto now = std::chrono::steady_clock::now();
+		const auto elapsed = now - m_FrameClock;
+		m_FrameClock = now;
+		int frameTime = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+		RenderMetrics::EndFrame(static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()) / 1000.0);
 		OnEndFrame->Emit(std::move(frameTime));
 	}
 
@@ -897,6 +898,15 @@ namespace fury
 		// thread may call them (e.g. Terrain::Load on the game thread).
 		void EnsureDummyTextures()
 		{
+			if (GRHIDevice != nullptr)
+			{
+				if (s_DummyCube && !s_DummyCube->GetRHITexture()) s_DummyCube.reset();
+				if (s_Dummy2D && !s_Dummy2D->GetRHITexture()) s_Dummy2D.reset();
+				if (s_Dummy2DArray && !s_Dummy2DArray->GetRHITexture()) s_Dummy2DArray.reset();
+				if (s_DummyNormal && !s_DummyNormal->GetRHITexture()) s_DummyNormal.reset();
+				if (s_Dummy3D && !s_Dummy3D->GetRHITexture()) s_Dummy3D.reset();
+			}
+
 			if (!s_DummyCube)
 			{
 				s_DummyCube = Texture::Create("DummyCube");
@@ -918,7 +928,8 @@ namespace fury
 				s_DummyNormal = Texture::Create("DummyNormal");
 				s_DummyNormal->CreateEmpty(1, 1, 0, TextureFormat::RGBA8, TextureType::TEXTURE_2D, false);
 				const unsigned char flat[] = { 128, 128, 255, 255 };
-				GRHIDevice->UpdateTexture(s_DummyNormal->GetRHITexture(), flat, sizeof(flat));
+				if (GRHIDevice != nullptr)
+					GRHIDevice->UpdateTexture(s_DummyNormal->GetRHITexture(), flat, sizeof(flat));
 			}
 			if (!s_Dummy3D)
 			{
@@ -957,6 +968,15 @@ namespace fury
 	{
 		EnsureDummyTextures();
 		return s_Dummy3D;
+	}
+
+	void ResetDummyTextures()
+	{
+		s_DummyCube.reset();
+		s_Dummy2D.reset();
+		s_DummyNormal.reset();
+		s_Dummy2DArray.reset();
+		s_Dummy3D.reset();
 	}
 
 	std::shared_ptr<Shader> GetParticleShader(bool shadow)

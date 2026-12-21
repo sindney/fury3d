@@ -57,8 +57,6 @@ namespace fury
 
 	protected:
 
-		sf::WindowBase *m_Window = nullptr;
-
 		CA::MetalLayer *m_Layer = nullptr;
 
 		MTL::Device *m_Device = nullptr;
@@ -88,10 +86,7 @@ namespace fury
 
 		MTL::BlitCommandEncoder *m_BlitEncoder = nullptr;
 
-		// Last known drawable size in pixels. SFML window getters do AppKit
-		// calls (main thread only), so the render thread never queries the
-		// window: the ctor seeds these and BeginBackbuffer dims keep them
-		// current (packet.windowW/H is game-thread sourced).
+		// Game-thread drawable snapshots; the render thread never queries the window.
 		std::atomic<unsigned int> m_LayerWidth{0};
 
 		std::atomic<unsigned int> m_LayerHeight{0};
@@ -242,9 +237,7 @@ namespace fury
 
 		void SyncLayerSize();
 
-		// Command list reports the current backbuffer dims (game-thread
-		// sourced); the layer resizes on change.
-		void SetBackbufferSize(unsigned int width, unsigned int height);
+		void SetBackbufferSize(WindowSize size) override;
 	};
 }
 

@@ -1710,7 +1710,8 @@ extern void (CODEGEN_FUNCPTR *_ptrc_glBindImageTexture)(GLuint unit, GLuint text
 
 namespace gl
 {
-	int LoadGLFunctions();
+	using ProcAddress = void* (*)(const char* name);
+	int LoadGLFunctions(ProcAddress procAddress = nullptr);
 
 	int GetMinorVersion(void);
 	int GetMajorVersion(void);

@@ -9,13 +9,11 @@
 #include <RmlUi/Core.h>
 #include <RmlUi/Debugger.h>
 
-#include <SFML/Window/Keyboard.hpp>
-#include <SFML/Window/Window.hpp>
-
 #include "Fury/AssetBackend.h"
 #include "Fury/Engine.h"
 #include "Fury/GameUIRenderer.h"
 #include "Fury/Log.h"
+#include "Fury/Platform/PlatformWindow.h"
 #include "Fury/Scene.h"
 
 namespace
@@ -98,16 +96,15 @@ namespace
 	std::unique_ptr<GameUIFileInterface> s_FileInterface;
 	std::unique_ptr<fury::GameUIRenderer> s_Renderer;
 	Rml::Context *s_Context = nullptr;
-	sf::Window *s_Window = nullptr;
+	fury::PlatformWindow *s_Window = nullptr;
 	float s_DpRatio = 1.0f;
 	bool s_RmlInitialized = false;
 	bool s_DebuggerInitialized = false;
 
-	// SFML 3 -> RmlUi key map (upstream RmlUi_Platform_SFML table, SFML 2
-	// compat stripped - fury3d is SFML 3.1 only).
-	Rml::Input::KeyIdentifier ConvertKey(sf::Keyboard::Key key)
+	// Canonical keys use the SFML-compatible ordinals consumed by the Lua API.
+	Rml::Input::KeyIdentifier ConvertKey(fury::Key key)
 	{
-		using SK = sf::Keyboard::Key;
+		using SK = fury::Key;
 		using KI = Rml::Input::KeyIdentifier;
 		switch (key)
 		{
@@ -199,18 +196,18 @@ namespace
 		return KI::KI_UNKNOWN;
 	}
 
-	int GetKeyModifierState()
+	int GetKeyModifierState(unsigned int modifiers)
 	{
-		int modifiers = 0;
-		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift))
-			modifiers |= Rml::Input::KM_SHIFT;
-		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl))
-			modifiers |= Rml::Input::KM_CTRL;
-		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LAlt) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RAlt))
-			modifiers |= Rml::Input::KM_ALT;
-		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LSystem) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RSystem))
-			modifiers |= Rml::Input::KM_META;
-		return modifiers;
+		int result = 0;
+		if ((modifiers & fury::KeyModifierShift) != 0)
+			result |= Rml::Input::KM_SHIFT;
+		if ((modifiers & fury::KeyModifierControl) != 0)
+			result |= Rml::Input::KM_CTRL;
+		if ((modifiers & fury::KeyModifierAlt) != 0)
+			result |= Rml::Input::KM_ALT;
+		if ((modifiers & fury::KeyModifierSystem) != 0)
+			result |= Rml::Input::KM_META;
+		return result;
 	}
 
 	// Hovering/focusing the document background (root or body) is not a
@@ -264,7 +261,7 @@ namespace fury
 			return true;
 		}
 
-		bool Initialize(sf::Window *window, float dpRatio)
+		bool Initialize(PlatformWindow *window, float dpRatio)
 		{
 			if (window == nullptr) return false;
 			s_Window = window;
@@ -272,9 +269,15 @@ namespace fury
 			if (!EnsureInitialized()) return false;
 			if (s_Context == nullptr)
 			{
-				const sf::Vector2u size = window->getSize();
+				const WindowSize size = window->GetSize();
 				s_Context = Rml::CreateContext("main", Rml::Vector2i(
-					static_cast<int>(size.x), static_cast<int>(size.y)));
+					static_cast<int>(size.Width), static_cast<int>(size.Height)));
+			}
+			else
+			{
+				const WindowSize size = window->GetSize();
+				s_Context->SetDimensions(Rml::Vector2i(
+					static_cast<int>(size.Width), static_cast<int>(size.Height)));
 			}
 			if (s_Context == nullptr)
 			{
@@ -316,53 +319,50 @@ namespace fury
 				s_Context->Update();
 		}
 
-		void HandleEvent(sf::Event &event)
+		void HandleEvent(const PlatformEvent& event)
 		{
 			if (s_Context == nullptr) return;
-			if (const auto *resized = event.getIf<sf::Event::Resized>())
+			const int modifiers = GetKeyModifierState(event.Modifiers);
+			switch (event.Type)
 			{
+			case PlatformEventType::Resized:
 				s_Context->SetDimensions(Rml::Vector2i(
-					static_cast<int>(resized->size.x), static_cast<int>(resized->size.y)));
-			}
-			else if (const auto *moved = event.getIf<sf::Event::MouseMoved>())
-			{
-				s_Context->ProcessMouseMove(moved->position.x, moved->position.y, GetKeyModifierState());
-			}
-			else if (const auto *pressed = event.getIf<sf::Event::MouseButtonPressed>())
-			{
-				s_Context->ProcessMouseButtonDown(static_cast<int>(pressed->button), GetKeyModifierState());
-			}
-			else if (const auto *released = event.getIf<sf::Event::MouseButtonReleased>())
-			{
-				s_Context->ProcessMouseButtonUp(static_cast<int>(released->button), GetKeyModifierState());
-			}
-			else if (const auto *wheel = event.getIf<sf::Event::MouseWheelScrolled>())
-			{
-				const Rml::Vector2f delta = {
-					wheel->wheel == sf::Mouse::Wheel::Horizontal ? -wheel->delta : 0.0f,
-					wheel->wheel == sf::Mouse::Wheel::Vertical ? -wheel->delta : 0.0f,
-				};
-				s_Context->ProcessMouseWheel(delta, GetKeyModifierState());
-			}
-			else if (event.is<sf::Event::MouseLeft>())
-			{
+					static_cast<int>(event.Size.Width), static_cast<int>(event.Size.Height)));
+				break;
+			case PlatformEventType::MouseMoved:
+				s_Context->ProcessMouseMove(event.Position.X, event.Position.Y, modifiers);
+				break;
+			case PlatformEventType::MouseButtonPressed:
+				if (IsValidMouseButton(event.Button))
+					s_Context->ProcessMouseButtonDown(static_cast<int>(event.Button), modifiers);
+				break;
+			case PlatformEventType::MouseButtonReleased:
+				if (IsValidMouseButton(event.Button))
+					s_Context->ProcessMouseButtonUp(static_cast<int>(event.Button), modifiers);
+				break;
+			case PlatformEventType::MouseWheelScrolled:
+				s_Context->ProcessMouseWheel(Rml::Vector2f(-event.WheelX, -event.WheelY), modifiers);
+				break;
+			case PlatformEventType::MouseLeft:
 				s_Context->ProcessMouseLeave();
-			}
-			else if (const auto *text = event.getIf<sf::Event::TextEntered>())
+				break;
+			case PlatformEventType::TextEntered:
 			{
-				Rml::Character character = Rml::Character(text->unicode);
+				Rml::Character character = Rml::Character(event.Unicode);
 				if (character == Rml::Character('\r'))
 					character = Rml::Character('\n');
-				if (text->unicode >= 32 || character == Rml::Character('\n'))
+				if (event.Unicode >= 32 || character == Rml::Character('\n'))
 					s_Context->ProcessTextInput(character);
+				break;
 			}
-			else if (const auto *keyDown = event.getIf<sf::Event::KeyPressed>())
-			{
-				s_Context->ProcessKeyDown(ConvertKey(keyDown->code), GetKeyModifierState());
-			}
-			else if (const auto *keyUp = event.getIf<sf::Event::KeyReleased>())
-			{
-				s_Context->ProcessKeyUp(ConvertKey(keyUp->code), GetKeyModifierState());
+			case PlatformEventType::KeyPressed:
+				s_Context->ProcessKeyDown(ConvertKey(event.KeyCode), modifiers);
+				break;
+			case PlatformEventType::KeyReleased:
+				s_Context->ProcessKeyUp(ConvertKey(event.KeyCode), modifiers);
+				break;
+			default:
+				break;
 			}
 		}
 

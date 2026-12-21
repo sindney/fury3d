@@ -1,7 +1,5 @@
 #include "Fury/RenderThread.h"
 
-#include <SFML/Window/Window.hpp>
-
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -65,27 +63,22 @@ namespace fury
 		return !IsRunning() || OnRenderThread();
 	}
 
-	void RenderThread::Start(sf::Window &window, FrameExecutor executor)
+	void RenderThread::Start(PlatformGLContext* context, FrameExecutor executor)
 	{
 		ASSERT_MSG(!IsRunning(), "RenderThread::Start called twice");
 		ASSERT_MSG(!m_Thread.joinable(), "RenderThread::Start without Stop");
 
 		m_Executor = std::move(executor);
 
-		// Hand the context over. SFML serializes: deactivate here, the
-		// render thread activates on its side (m_StartDone gates the return
-		// so the caller never races ahead of the handoff).
-		(void)window.setActive(false);
+		if (context != nullptr)
+			(void)context->MakeCurrent(false);
 
-		m_Window = &window;
+		m_GLContext = context;
 		m_Quit = false;
 		m_StartDone = false;
 		m_StartOk = false;
-		m_Thread = std::thread([this]() { ThreadMain(m_Window); });
+		m_Thread = std::thread([this]() { ThreadMain(m_GLContext); });
 
-		// Lua os.exit / C exit() runs static dtors on the main thread while
-		// the render thread may still be mid-frame; join it before any
-		// static teardown touches what a frame references.
 		static bool s_AtExitRegistered = false;
 		if (!s_AtExitRegistered)
 		{
@@ -99,8 +92,9 @@ namespace fury
 		{
 			lock.unlock();
 			m_Thread.join();
-			m_Window = nullptr;
-			(void)window.setActive(true);
+			m_GLContext = nullptr;
+			if (context != nullptr)
+				(void)context->MakeCurrent(true);
 			ASSERT_MSG(false, "RenderThread failed to acquire the GL context");
 		}
 	}
@@ -118,10 +112,10 @@ namespace fury
 		m_Thread.join();
 
 		m_Running.store(false, std::memory_order_release);
-		if (m_Window != nullptr)
+		if (m_GLContext != nullptr)
 		{
-			(void)m_Window->setActive(true);
-			m_Window = nullptr;
+			(void)m_GLContext->MakeCurrent(true);
+			m_GLContext = nullptr;
 		}
 		m_Executor = nullptr;
 		m_InFlight = nullptr;
@@ -170,12 +164,12 @@ namespace fury
 		m_DoneCv.wait(lock, [this]() { return m_InFlight == nullptr || m_Quit; });
 	}
 
-	void RenderThread::ThreadMain(sf::Window *window)
+	void RenderThread::ThreadMain(PlatformGLContext* context)
 	{
 		m_ThreadId = std::this_thread::get_id();
 		FURY_SET_THREAD_NAME("render");
 
-		bool acquired = window->setActive(true);
+		const bool acquired = context == nullptr || context->MakeCurrent(true);
 		m_Running.store(acquired, std::memory_order_release);
 		{
 			std::lock_guard<std::mutex> lock(m_Mutex);
@@ -186,7 +180,6 @@ namespace fury
 		if (!acquired)
 			return;
 
-		// The Tracy GPU context binds to the thread that owns GL.
 		FURY_GPU_CONTEXT();
 
 		for (;;)
@@ -221,7 +214,8 @@ namespace fury
 		}
 
 		m_Running.store(false, std::memory_order_release);
-		(void)window->setActive(false);
+		if (context != nullptr)
+			(void)context->MakeCurrent(false);
 	}
 
 	void RenderThread::ExecuteInline(FramePacket &packet)
@@ -379,27 +373,30 @@ namespace fury
 		return wait.get();
 	}
 
-	int RenderThread::RunSmokeTest(sf::Window &window, int frames)
+	int RenderThread::RunSmokeTest(PlatformWindow& window, int frames)
 	{
-		// Lean path: no Engine::Initialize (the Tracy GPU context must be
-		// created on the render thread, so the engine's main-thread init is
-		// skipped entirely). GL function pointers are loaded by the caller.
 		if (frames <= 0)
 			frames = 120;
+		PlatformGLContext* context = window.GetGLContext();
+		if (context == nullptr)
+		{
+			std::cerr << "render-thread-smoke: an OpenGL context is required\n";
+			return 1;
+		}
 
-		(void)window.setActive(false);
+		(void)context->MakeCurrent(false);
 
 		std::atomic<int> presented{ 0 };
 		std::atomic<int> mismatches{ 0 };
 
-		const sf::Vector2u size = window.getSize();
+		const WindowSize size = window.GetDrawableSize();
 
 		std::thread worker([&]()
 		{
 			FURY_SET_THREAD_NAME("render");
-			if (!window.setActive(true))
+			if (!context->MakeCurrent(true))
 			{
-				std::cerr << "render-thread-smoke: setActive(true) failed on render thread\n";
+				std::cerr << "render-thread-smoke: MakeCurrent(true) failed on render thread\n";
 				mismatches = -1;
 				return;
 			}
@@ -413,38 +410,35 @@ namespace fury
 				glClearColor(t, 0.2f, 1.0f - t, 1.0f);
 				glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-				// Read pre-swap (the back buffer is undefined after display):
-				// verifies the render thread really produced the pixels.
 				unsigned char px[4] = { 0, 0, 0, 0 };
-				glReadPixels(static_cast<GLint>(size.x / 2), static_cast<GLint>(size.y / 2),
+				glReadPixels(static_cast<GLint>(size.Width / 2), static_cast<GLint>(size.Height / 2),
 					1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
 				if (std::abs((int)px[0] - (int)r) > 4 || std::abs((int)px[2] - (int)b) > 4
 					|| px[1] != 51)
 					++mismatches;
 
-				window.display();
+				context->Present();
 				FURY_GPU_COLLECT();
 				FURY_FRAME;
 				++presented;
 			}
 
-			(void)window.setActive(false);
+			(void)context->MakeCurrent(false);
 		});
 
-		// Main thread keeps the window responsive (macOS requires the window
-		// thread to pump events) until the render thread finishes.
-		while (presented.load() < frames && mismatches.load() >= 0 && window.isOpen())
+		while (presented.load() < frames && mismatches.load() >= 0 && window.IsOpen())
 		{
-			while (const std::optional event = window.pollEvent())
+			PlatformEvent event;
+			while (window.PollEvent(event))
 			{
-				if (event->is<sf::Event::Closed>())
-					window.close();
+				if (event.Type == PlatformEventType::Closed)
+					window.Close();
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 
 		worker.join();
-		(void)window.setActive(true);
+		(void)context->MakeCurrent(true);
 
 		if (mismatches.load() != 0)
 		{

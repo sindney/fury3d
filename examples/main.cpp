@@ -9,7 +9,7 @@
 //   - If argv[1] is a known headless CLI subcommand token (`convert`,
 //     `info`, `help`, `--help`, `-h`, `version`, `--version`,
 //     `exec`), dispatch to fury::Cli::Run. The headless CLI skips
-//     SFML window creation, engine initialization, and the Lua VM
+//     native window creation, engine initialization, and the Lua VM
 //     for non-exec subcommands — it's pure C++ asset workflows.
 //   - Otherwise, treat argv[1] (or "Editor.lua" if no arg) as a Lua
 //     script path. Open a window, initialize the engine, hand control
@@ -19,12 +19,11 @@
 //   --screenshot <path>         capture a PNG of the rendered scene
 //   --screenshot-frame <N>      configure the frame index for capture
 //   --rhi=<backend>             render backend: opengl, vulkan, metal
+//   --window=<backend>          window backend: sfml, sdl
 // These are stripped from argv before the Lua `arg` table is built, so user
 // scripts never see them.
 //
 // See docs/CLI.md for the CLI surface; docs/LUA.md for the Lua surface.
-
-#include <SFML/Window.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -33,6 +32,8 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,10 @@
 #include <Fury/Log.h>
 #include <Fury/LuaBindings.h>
 #include <Fury/PhysicsWorld.h>
+#include <Fury/Platform/PlatformWindow.h>
+#if FURY_WINDOW_BACKEND_SDL
+#include <Fury/Platform/SDLPlatformWindow.h>
+#endif
 #include <Fury/RenderThread.h>
 #include <Fury/RHI/RHIBackend.h>
 #include <Fury/Scene.h>
@@ -123,40 +128,36 @@ static LONG WINAPI DumpHandler(EXCEPTION_POINTERS *ep) {
 
 namespace
 {
-	// Create the window asking for the highest available core profile so
-	// optional GL 4.3+ features (compute shaders) are usable when the driver
-	// provides them. Attempts descend 4.6 -> 3.3; the negotiated version is
-	// read back from the created context and logged. 3.3 core remains the
-	// guaranteed floor, so nothing changes on old drivers (or macOS, which
-	// caps at 4.1).
-	bool CreateWindowNegotiated(sf::Window &window, sf::VideoMode mode,
-		const char* title, std::uint32_t style)
+	std::unique_ptr<fury::PlatformWindow> CreateEnvironmentPlatformWindow()
 	{
-		static const int kAttempts[][2] = {{4, 6}, {4, 5}, {4, 3}, {4, 1}, {3, 3}};
-		for (const auto &att : kAttempts)
-		{
-			sf::ContextSettings settings;
-			settings.depthBits = 24;
-			settings.stencilBits = 8;
-			settings.antiAliasingLevel = 0;
-			settings.majorVersion = att[0];
-			settings.minorVersion = att[1];
+		std::optional<std::string> environment;
+		if (const char* value = std::getenv("FURY_WINDOW")) environment = value;
+		const fury::WindowBackendSelection selection = fury::ResolveWindowBackend(std::nullopt, environment);
+		if (!selection.Warning.empty()) std::cerr << "fury: " << selection.Warning << "\n";
+		return fury::CreatePlatformWindow(selection.Backend);
+	}
 
-			window.create(mode, title, style, sf::State::Windowed, settings);
-			if (!window.isOpen())
-				continue;
+	bool CreateWindowNegotiated(fury::PlatformWindow& window, fury::WindowSize size,
+		const char* title, bool decorated, fury::WindowGraphicsApi api = fury::WindowGraphicsApi::OpenGL)
+	{
+		fury::WindowCreateDesc desc;
+		desc.Title = title;
+		desc.Size = size;
+		desc.GraphicsApi = api;
+		desc.Decorated = decorated;
+		desc.Resizable = decorated;
+		return window.Create(desc);
+	}
 
-			const auto &actual = window.getSettings();
-			if (actual.majorVersion > 3 ||
-				(actual.majorVersion == 3 && actual.minorVersion >= 3))
-			{
-				std::cout << "fury: GL context " << actual.majorVersion << "."
-					<< actual.minorVersion << " (requested " << att[0] << "." << att[1] << ")\n";
-				return true;
-			}
-			window.close();
-		}
-		return false;
+	fury::RHIWindowInfo MakeRHIWindowInfo(fury::PlatformWindow& window)
+	{
+		fury::RHIWindowInfo info;
+		info.NativeWindow = window.GetNativeWindowDesc();
+		info.GLContext = window.GetGLContext();
+		info.LogicalSize = window.GetSize();
+		info.DrawableSize = window.GetDrawableSize();
+		info.DisplayScale = window.GetDisplayScale();
+		return info;
 	}
 
 	// Walk argv[2..argc-1] and split out the launcher's runtime flags. The
@@ -385,6 +386,21 @@ namespace
 				out_options.rhi = value;
 				continue;
 			}
+			if (std::strcmp(a, "--window") == 0 || std::strncmp(a, "--window=", 9) == 0)
+			{
+				const char *value = nullptr;
+				if (a[8] == '=')
+					value = a + 9;
+				else if (i + 1 < argc)
+					value = argv[++i];
+				if (value == nullptr || value[0] == '\0')
+				{
+					std::cerr << "fury: --window requires a backend name (sfml, sdl)\n";
+					return false;
+				}
+				out_options.window = value;
+				continue;
+			}
 #if defined(FURY_UI_TEST_HOST)
 			// UI automation flags (furye-ui-tests only); stripped here so
 			// they never reach the Lua `arg` table.
@@ -407,20 +423,18 @@ int main(int argc, char *argv[])
 	// `furye-cli render-mesh` needs a GL context, so set up the window + engine here
 	// and delegate to Cli::RenderMesh. Headless-by-default, windowed on demand.
 	if (argc >= 2 && std::strcmp(argv[1], "render-mesh") == 0) {
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-render-mesh", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-render-mesh", false)) {
 			std::cerr << "fury render-mesh: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		int rc = 1;
 		// Headless capture tools always run OpenGL, ignoring any selection.
 		fury::RHI::SetCommandLineBackend("opengl");
-		if (fury::Engine::Initialize(window, 2, fury::LogLevel::DBUG,
+		if (fury::Engine::Initialize(*window, 2, fury::LogLevel::DBUG,
 				fury::FileUtil::GetAbsPath("Log.txt").c_str())
-			&& fury::Engine::InitGraphics(window, "")) {
+			&& fury::Engine::InitGraphics(*window, "")) {
 			rc = fury::Cli::RenderMesh(argc, argv);
 			fury::Engine::Shutdown();
 		} else {
@@ -432,30 +446,28 @@ int main(int argc, char *argv[])
 	// `furye-cli gui` follows the same pattern (hidden window for the `shot`
 	// subcommand; tree/inspect/event are DOM-only and never touch GL).
 	if (argc >= 2 && std::strcmp(argv[1], "gui") == 0) {
-		sf::Vector2u size(1280, 720);
+		fury::WindowSize size{ 1280, 720 };
 		for (int i = 2; i + 1 < argc; ++i) {
 			if (std::strcmp(argv[i], "--size") == 0) {
 				unsigned w = 0, h = 0;
 				if (std::sscanf(argv[i + 1], "%ux%u", &w, &h) == 2 && w > 0 && h > 0)
-					size = sf::Vector2u(w, h);
+					size = { w, h };
 				break;
 			}
 		}
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode(size),
-				"Fury3d-gui", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, size,
+				"Fury3d-gui", false)) {
 			std::cerr << "furye-cli gui: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		int rc = 1;
 		// Headless capture tools always run OpenGL, ignoring any selection.
 		fury::RHI::SetCommandLineBackend("opengl");
-		if (fury::Engine::Initialize(window, 2, fury::LogLevel::DBUG,
+		if (fury::Engine::Initialize(*window, 2, fury::LogLevel::DBUG,
 				fury::FileUtil::GetAbsPath("Log.txt").c_str())
-			&& fury::Engine::InitGraphics(window, "")) {
-			rc = fury::Cli::Gui(argc, argv, window);
+			&& fury::Engine::InitGraphics(*window, "")) {
+			rc = fury::Cli::Gui(argc, argv, *window);
 			fury::Engine::Shutdown();
 		} else {
 			std::cerr << "furye-cli gui: Engine::Initialize failed\n";
@@ -471,21 +483,20 @@ int main(int argc, char *argv[])
 			return 1;
 		}
 		fury::RHI::SetCommandLineBackend(fury::RHI::BackendToString(backend));
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-sh9-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-sh9-smoke", false,
+			backend == fury::RHIBackend::OPENGL ? fury::WindowGraphicsApi::OpenGL : fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury sh9-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::InputUtil::Initialize(256, 256);
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		if (backend == fury::RHIBackend::OPENGL && gl::LoadGLFunctions() != 1) {
 			std::cerr << "fury sh9-smoke: GL function load failed\n";
@@ -506,21 +517,20 @@ int main(int argc, char *argv[])
 			return 1;
 		}
 		fury::RHI::SetCommandLineBackend(fury::RHI::BackendToString(backend));
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-probe-volume-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-probe-volume-smoke", false,
+			backend == fury::RHIBackend::OPENGL ? fury::WindowGraphicsApi::OpenGL : fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury probe-volume-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::InputUtil::Initialize(256, 256);
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		if (backend == fury::RHIBackend::OPENGL && gl::LoadGLFunctions() != 1) {
 			std::cerr << "fury probe-volume-smoke: GL function load failed\n";
@@ -535,20 +545,18 @@ int main(int argc, char *argv[])
 	// `fury vulkan-indirect-smoke`: focused GPU indirect and base-instance check.
 	if (argc >= 2 && std::strcmp(argv[1], "vulkan-indirect-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("vulkan");
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-vk-indirect-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-vk-indirect-smoke", false, fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury vulkan-indirect-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::VULKAN, info);
 		const int rc = device ? fury::RHI::ProbeIndexedIndirectSmoke() : 1;
@@ -559,21 +567,19 @@ int main(int argc, char *argv[])
 	// `fury metal-indirect-smoke`: focused GPU ICB and base-instance check.
 	if (argc >= 2 && std::strcmp(argv[1], "metal-indirect-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("metal");
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-metal-indirect-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-metal-indirect-smoke", false, fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury metal-indirect-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::InputUtil::Initialize(256, 256);
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::METAL, info);
 		const int rc = device ? fury::RHI::ProbeIndexedIndirectSmoke() : 1;
@@ -584,20 +590,18 @@ int main(int argc, char *argv[])
 	// `fury vulkan-visibility-smoke`: packed or 32-bit compatibility check.
 	if (argc >= 2 && std::strcmp(argv[1], "vulkan-visibility-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("vulkan");
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-vk-visibility-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-vk-visibility-smoke", false, fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury vulkan-visibility-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::VULKAN, info);
 		const int rc = device ? fury::RHI::ProbeVisibilitySmoke() : 1;
@@ -608,27 +612,30 @@ int main(int argc, char *argv[])
 	// `fury metal-visibility-smoke`: native 64-bit atomic and resolve check.
 	if (argc >= 2 && std::strcmp(argv[1], "metal-visibility-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("metal");
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-metal-visibility-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-metal-visibility-smoke", false, fury::WindowGraphicsApi::None)) {
 			std::cerr << "fury metal-visibility-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		fury::ThreadUtil::Initialize(0);
 		fury::ThreadUtil::Instance()->SetMainThread();
 		fury::InputUtil::Initialize(256, 256);
 		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
 			fury::Formatter::Simple, false);
 		fury::RHIWindowInfo info;
-		info.Window = &window;
+		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::METAL, info);
 		const int rc = device ? fury::RHI::ProbeVisibilitySmoke() : 1;
 		fury::RHI::DestroyDevice();
 		return rc;
 	}
+
+#if FURY_WINDOW_BACKEND_SDL
+	if (argc >= 2 && std::strcmp(argv[1], "sdl-input-smoke") == 0)
+		return fury::RunSDLInputSmokeTest();
+#endif
 
 	// `fury render-thread-smoke [N]`: standalone render-thread context-handoff
 	// check. Render thread clears+swaps N frames with a center-pixel readback
@@ -640,19 +647,17 @@ int main(int argc, char *argv[])
 			if (frames < 1) frames = 1;
 			if (frames > 100000) frames = 100000;
 		}
-		sf::Window window;
-		if (!CreateWindowNegotiated(window, sf::VideoMode({256, 256}),
-				"Fury3d-rt-smoke", sf::Style::None)) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-rt-smoke", false)) {
 			std::cerr << "fury render-thread-smoke: window creation failed\n";
 			return 1;
 		}
-		window.setVerticalSyncEnabled(false);
-		(void)window.setActive();
 		if (gl::LoadGLFunctions() != 1) {
 			std::cerr << "fury render-thread-smoke: GL function load failed\n";
 			return 1;
 		}
-		return fury::RenderThread::RunSmokeTest(window, frames);
+		return fury::RenderThread::RunSmokeTest(*window, frames);
 	}
 
 	// Fast-path: if argv[1] looks like a CLI subcommand, take the offline
@@ -743,7 +748,7 @@ int main(int argc, char *argv[])
 
 	// A bare `--rhi=<backend>` at argv[1] is a launcher flag, not a script
 	// path: the default launcher script runs with the backend selected.
-	bool arg1_is_rhi = false;
+	bool arg1_is_launcher = false;
 	if (argc > 1 && std::strncmp(argv[1], "--rhi=", 6) == 0)
 	{
 		if (argv[1][6] == '\0')
@@ -752,7 +757,17 @@ int main(int argc, char *argv[])
 			return 1;
 		}
 		launcher_options.rhi = argv[1] + 6;
-		arg1_is_rhi = true;
+		arg1_is_launcher = true;
+	}
+	if (argc > 1 && std::strncmp(argv[1], "--window=", 9) == 0)
+	{
+		if (argv[1][9] == '\0')
+		{
+			std::cerr << "fury: --window requires a backend name (sfml, sdl)\n";
+			return 1;
+		}
+		launcher_options.window = argv[1] + 9;
+		arg1_is_launcher = true;
 	}
 
 	if (!ParseLauncherFlags(argc, argv, launcher_options, filtered_args, filtered_arg_indices))
@@ -766,8 +781,8 @@ int main(int argc, char *argv[])
 #endif
 
 	// Otherwise: existing Lua launcher behavior.
-	sf::Vector2u window_size{1280, 720};
-	sf::Vector2i window_pos{-1, -1};
+	fury::WindowSize window_size{ 1280, 720 };
+	fury::PlatformPoint window_pos{ -1, -1 };
 #if defined(FURY_UI_TEST_HOST)
 	// Isolated run: point the editor's early manual ini readers at the
 	// artifact dir BEFORE GetPersistedWindowSize scans them, so user
@@ -778,36 +793,47 @@ int main(int argc, char *argv[])
 	int pw = 0, ph = 0, px2 = 0, py2 = 0;
 	if (fury::Editor::GetPersistedWindowSize(pw, ph, px2, py2))
 	{
-		window_size.x = static_cast<unsigned int>(pw);
-		window_size.y = static_cast<unsigned int>(ph);
-		window_pos.x = px2;
-		window_pos.y = py2;
+		window_size.Width = static_cast<unsigned int>(pw);
+		window_size.Height = static_cast<unsigned int>(ph);
+		window_pos.X = px2;
+		window_pos.Y = py2;
 	}
 #if defined(FURY_UI_TEST_HOST)
 	if (fury::UiTestHost::Active())
 	{
-		unsigned int fw = window_size.x, fh = window_size.y;
+		unsigned int fw = window_size.Width, fh = window_size.Height;
 		fury::UiTestHost::ApplyWindowConstraints(fw, fh);
-		window_size.x = fw;
-		window_size.y = fh;
-		window_pos = sf::Vector2i(-1, -1);
+		window_size.Width = fw;
+		window_size.Height = fh;
+		window_pos = { -1, -1 };
 	}
 #endif
 
-	sf::Window window;
-	if (!CreateWindowNegotiated(window, sf::VideoMode(window_size),
-			"Fury3d", sf::Style::Titlebar | sf::Style::Resize | sf::Style::Close))
+	std::optional<std::string> requestedWindow;
+	if (!launcher_options.window.empty()) requestedWindow = launcher_options.window;
+	std::optional<std::string> environmentWindow;
+	if (const char* value = std::getenv("FURY_WINDOW")) environmentWindow = value;
+	const fury::WindowBackendSelection windowSelection = fury::ResolveWindowBackend(requestedWindow, environmentWindow);
+	if (!windowSelection.Warning.empty()) std::cerr << "fury: " << windowSelection.Warning << "\n";
+	auto window = fury::CreatePlatformWindow(windowSelection.Backend);
+	if (window == nullptr)
 	{
-		std::cerr << "fury: window creation failed" << std::endl;
+		std::cerr << "fury: window backend creation failed" << std::endl;
 		return 1;
 	}
-	if (window_pos.x >= 0 && window_pos.y >= 0)
-		window.setPosition(window_pos);
-	window.setKeyRepeatEnabled(true);
-	window.setVerticalSyncEnabled(false);
-	(void)window.setActive();
+	fury::WindowCreateDesc windowDesc;
+	windowDesc.Title = "Fury3d";
+	windowDesc.Size = window_size;
+	windowDesc.GraphicsApi = fury::WindowGraphicsApi::OpenGL;
+	if (window_pos.X >= 0 && window_pos.Y >= 0)
+	{
+		windowDesc.Position = window_pos;
+		windowDesc.HasPosition = true;
+	}
+	window->Configure(windowDesc);
+	std::cout << "fury: window backend " << window->GetBackendName() << "\n";
 
-	if (!fury::Engine::Initialize(window, 2,
+	if (!fury::Engine::Initialize(*window, 2,
 #if defined(NDEBUG) && !defined(_DEBUG)
 		fury::LogLevel::WARN,
 #else
@@ -875,9 +901,9 @@ int main(int argc, char *argv[])
 
 		fury::LuaBindings::Register(lua);
 		fury::LuaBindings::SetLauncherOptions(&launcher_options);
-		lua["__window"] = &window;
+		lua["__window"] = window.get();
 
-		const std::string script_path_default = (argc > 1 && !arg1_is_rhi) ? argv[1] : "Editor.lua";
+		const std::string script_path_default = (argc > 1 && !arg1_is_launcher) ? argv[1] : "Editor.lua";
 		// Pak boot: run Player.lua against the pak's boot scene. The script is
 		// read through the asset backend below, so a packed Player.lua wins
 		// over the loose one when the pak carries it.

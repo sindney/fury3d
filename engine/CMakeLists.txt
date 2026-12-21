@@ -125,6 +125,10 @@ if(FURY_WITH_ASAN)
 	endif()
 endif()
 option(FURY_WITH_DBG_OVERLAY "Compile visual debug overlays (LOD tier tint, ...)" ON)
+option(FURY_WINDOW_BACKEND_SDL "Build the SDL2 window backend." ON)
+if(FURY_WINDOW_BACKEND_SDL)
+	add_compile_definitions(SDL_MAIN_HANDLED)
+endif()
 
 # RHI backends. OpenGL is always built (the fallback); Vulkan/Metal are
 # optional. Metal only exists on Apple.
@@ -298,6 +302,23 @@ set(SFML_BUILD_NETWORK OFF CACHE BOOL "" FORCE)
 set(SFML_BUILD_GRAPHICS ON CACHE BOOL "" FORCE)
 set(SFML_BUILD_WINDOW ON CACHE BOOL "" FORCE)
 add_subdirectory(${PROJECT_SOURCE_DIR}/ThirdParty/SFML)
+
+if(FURY_WINDOW_BACKEND_SDL)
+	if(NOT EXISTS "${PROJECT_SOURCE_DIR}/ThirdParty/SDL/CMakeLists.txt")
+		message(FATAL_ERROR "SDL submodule missing - run: git submodule update --init --recursive")
+	endif()
+	set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+	set(SDL_STATIC ON CACHE BOOL "" FORCE)
+	set(SDL_TEST OFF CACHE BOOL "" FORCE)
+	set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+	set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+	set(SDL_HAPTIC OFF CACHE BOOL "" FORCE)
+	set(SDL_SENSOR OFF CACHE BOOL "" FORCE)
+	set(SDL_JOYSTICK ON CACHE BOOL "" FORCE)
+	set(SDL_VIDEO ON CACHE BOOL "" FORCE)
+	set(SDL_OPENGLES OFF CACHE BOOL "" FORCE)
+	add_subdirectory(${PROJECT_SOURCE_DIR}/ThirdParty/SDL)
+endif()
 # SFML's patched freetype assumes HarfBuzz, so libfreetype.a has undefined
 # hb_* refs. Previously only SFML::Graphics (unlinked by our binaries)
 # consumed it; rmlui_core links freetype without harfbuzz and the final link
@@ -436,14 +457,13 @@ if(OS_MACOSX AND FURY_RHI_METAL)
 endif()
 
 file(GLOB IMGUI_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/*.cpp)
-# Backends live in their own subdirectory so we glob them separately;
-# both backends (OpenGL3 + the fury-3d-bespoke SFML3) are required whenever
-# GUI_IMP is on. Upstream backend headers `#include "imgui.h"` directly,
-# so the ImGui core directory must be in the search path.
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui)
-file(GLOB IMGUI_BACKEND_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/*.cpp)
-list(FILTER IMGUI_BACKEND_SRC EXCLUDE REGEX "imgui_impl_vulkan\\.cpp$")
-list(APPEND IMGUI_SRC ${IMGUI_BACKEND_SRC})
+list(APPEND IMGUI_SRC
+	${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_opengl3.cpp
+	${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_sfml3.cpp)
+if(FURY_WINDOW_BACKEND_SDL)
+	list(APPEND IMGUI_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_sdl2.cpp)
+endif()
 if(FURY_RHI_VULKAN)
 	set(IMGUI_VULKAN_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_vulkan.cpp)
 	set_source_files_properties(${IMGUI_VULKAN_SRC} PROPERTIES COMPILE_DEFINITIONS "VK_NO_PROTOTYPES")
@@ -585,6 +605,11 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ParticleRenderer.cpp
 	${PROJECT_SOURCE_DIR}/Fury/ParticleSystem.cpp
 	${PROJECT_SOURCE_DIR}/Fury/PhysicsWorld.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/NullPlatformWindow.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformImGui.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformTypes.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformWindow.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/SFMLPlatformWindow.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Pipeline.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Plane.cpp
 	${PROJECT_SOURCE_DIR}/Fury/PlayerController.cpp
@@ -651,6 +676,13 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalShaderModule.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/RHIMetalDevice.cpp
 	${PROJECT_SOURCE_DIR}/Fury/WaveSampler.cpp)
+
+if(FURY_WINDOW_BACKEND_SDL)
+	list(APPEND FURY_CORE_SRC
+		${PROJECT_SOURCE_DIR}/Fury/Platform/SDLEventTranslation.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Platform/SDLInputSmoke.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Platform/SDLPlatformWindow.cpp)
+endif()
 
 if(FURY_RHI_VULKAN)
 	set(_FURY_VULKAN_SRC
@@ -719,6 +751,10 @@ set(NFD_BUILD_GLFW3_TESTS OFF CACHE BOOL "" FORCE)
 set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${PROJECT_SOURCE_DIR}/ThirdParty/nfd)
 
+if(OS_MACOSX)
+	list(APPEND FURY_CORE_SRC "${PROJECT_SOURCE_DIR}/Fury/Platform/SFMLPlatformWindowMac.mm")
+endif()
+
 # Common path: the engine IS the executable. The launcher source lives in
 # examples/main.cpp so demo authors can read it.
 set(FURY_LAUNCHER_SRC "${PROJECT_SOURCE_DIR}/../examples/main.cpp")
@@ -759,6 +795,9 @@ elseif(OS_MACOSX)
 		# Metal RHI backend: system frameworks + header-only metal-cpp include.
 		list(APPEND FURY_PLATFORM_LIBS "-framework Metal" "-framework Foundation" "-framework QuartzCore" "-framework AppKit")
 	endif()
+endif()
+if(FURY_WINDOW_BACKEND_SDL)
+	list(APPEND FURY_PLATFORM_LIBS SDL2::SDL2-static)
 endif()
 
 # Shader cross-compile toolchain (Fury/ShaderCompiler.cpp): in-process Slang
@@ -907,7 +946,8 @@ function(fury_add_target NAME)
 		WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 		FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 		FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
-		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>)
+		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
+		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 	if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
 		target_compile_definitions(${NAME} PRIVATE FURY_TRACY_GPU)
 	endif()
@@ -1040,7 +1080,8 @@ if(BUILD_SHARED_LIBS)
 			WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
-			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>)
+			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
+		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 		target_link_libraries(furye PUBLIC ${FURY_PLATFORM_LIBS} nfd::nfd)
 		if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
 			target_compile_definitions(furye PRIVATE FURY_TRACY_GPU)
@@ -1055,7 +1096,8 @@ if(BUILD_SHARED_LIBS)
 			WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
-			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>)
+			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
+		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 		target_link_libraries(fury PUBLIC ${FURY_PLATFORM_LIBS})
 		if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
 			target_compile_definitions(fury PRIVATE FURY_TRACY_GPU)
@@ -1105,6 +1147,39 @@ else()
 endif()
 
 if(BUILD_TESTING)
+	add_executable(platform_window_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/PlatformWindowTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformTypes.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformWindow.cpp
+		${PROJECT_SOURCE_DIR}/Fury/Platform/NullPlatformWindow.cpp
+		${PROJECT_SOURCE_DIR}/Fury/InputUtil.cpp
+		${PROJECT_SOURCE_DIR}/Fury/JoyInputUtil.cpp)
+	target_include_directories(platform_window_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(platform_window_tests PRIVATE Threads::Threads)
+	if(OS_MACOSX)
+		target_sources(platform_window_tests PRIVATE ${PROJECT_SOURCE_DIR}/Fury/Engine_dpi_mac.mm)
+		target_link_libraries(platform_window_tests PRIVATE "-framework AppKit")
+	endif()
+	if(MSVC)
+		target_compile_definitions(platform_window_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME platform_window COMMAND platform_window_tests)
+
+	if(FURY_WINDOW_BACKEND_SDL)
+		add_executable(sdl_event_translation_tests
+			${PROJECT_SOURCE_DIR}/../tests/native/SDLEventTranslationTests.cpp
+			${PROJECT_SOURCE_DIR}/Fury/Platform/SDLEventTranslation.cpp
+			${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformTypes.cpp)
+		target_include_directories(sdl_event_translation_tests PRIVATE ${PROJECT_SOURCE_DIR})
+		target_link_libraries(sdl_event_translation_tests PRIVATE SDL2::SDL2-static Threads::Threads)
+		if(MSVC)
+			target_compile_definitions(sdl_event_translation_tests PRIVATE FURY_API_EXPORT)
+		endif()
+		add_test(NAME sdl_event_translation COMMAND sdl_event_translation_tests)
+		add_test(NAME sdl_input_smoke COMMAND fury sdl-input-smoke)
+		set_tests_properties(sdl_input_smoke PROPERTIES TIMEOUT 30)
+	endif()
+
 	add_executable(console_manager_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/ConsoleManagerTests.cpp
 		${PROJECT_SOURCE_DIR}/Fury/ConsoleManager.cpp)

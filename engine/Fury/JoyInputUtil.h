@@ -1,15 +1,14 @@
 #ifndef _FURY_JOY_INPUT_UTIL_H_
 #define _FURY_JOY_INPUT_UTIL_H_
 
-#include <SFML/Window/Joystick.hpp>
-
+#include "Fury/Platform/PlatformTypes.h"
 #include "Fury/Signal.h"
 #include "Fury/Singleton.h"
 
 namespace fury
 {
-	// Polls sf::Joystick once per frame so on_update scripts see fresh
-	// button / axis state even when no input event arrives.
+	class PlatformWindow;
+
 	class FURY_API JoyInputUtil final : public Singleton<JoyInputUtil>
 	{
 		friend class Engine;
@@ -18,15 +17,10 @@ namespace fury
 
 		typedef std::shared_ptr<JoyInputUtil> Ptr;
 
-		// Mirror sf::Joystick::Count / ButtonCount / AxisCount for callers
-		// who don't want to reach into SFML.
-		static constexpr unsigned int MaxJoysticks = sf::Joystick::Count;
-		static constexpr unsigned int MaxButtons = sf::Joystick::ButtonCount;
-		static constexpr unsigned int MaxAxes = sf::Joystick::AxisCount;
+		static constexpr unsigned int MaxJoysticks = JoystickCount;
+		static constexpr unsigned int MaxButtons = JoystickButtonCount;
+		static constexpr unsigned int MaxAxes = JoystickAxisCount;
 
-		// XInput-compatible button names. Most controllers shipped as
-		// Xbox-compatible (the vast majority) map these to the matching
-		// SFML button index; non-XInput pads may need a remap table.
 		enum class FURY_API Button : unsigned int {
 			A = 0,
 			B = 1,
@@ -48,24 +42,19 @@ namespace fury
 		bool IsConnected(unsigned int id) const;
 		unsigned int GetButtonCount(unsigned int id) const;
 		bool IsButtonDown(unsigned int id, unsigned int button) const;
-
-		// Rising edge this frame (was up, now down). Edge state is cleared
-		// by PollState.
 		bool WasButtonPressed(unsigned int id, unsigned int button) const;
-
-		// SFML axis position in [-100, 100]; 0 if unsupported / disconnected.
 		float GetAxis(unsigned int id, unsigned int axis) const;
-
-		// Refreshes connection / button / axis state from sf::Joystick and
-		// rolls the previous-frame button buffer for edge queries.
+		void BindWindow(PlatformWindow* window);
 		void PollState();
 
 	private:
 
-		bool m_Connected[sf::Joystick::Count];
-		bool m_Buttons[sf::Joystick::Count][sf::Joystick::ButtonCount];
-		bool m_ButtonsPrev[sf::Joystick::Count][sf::Joystick::ButtonCount];
-		float m_Axes[sf::Joystick::Count][sf::Joystick::AxisCount];
+		PlatformWindow* m_Window = nullptr;
+		unsigned int m_ButtonCounts[MaxJoysticks];
+		bool m_Connected[MaxJoysticks];
+		bool m_Buttons[MaxJoysticks][MaxButtons];
+		bool m_ButtonsPrev[MaxJoysticks][MaxButtons];
+		float m_Axes[MaxJoysticks][MaxAxes];
 	};
 }
 

@@ -1,16 +1,15 @@
 #include "Fury/RHI/OpenGL/RHIOpenGLDevice.h"
 
-#include <SFML/Window.hpp>
-
 #include "Fury/GLLoader.h"
 #include "Fury/Log.h"
+#include "Fury/Platform/PlatformWindow.h"
 #include "Fury/RHI/OpenGL/GLResources.h"
 #include "Fury/RHI/OpenGL/GLShaderModule.h"
 
 namespace fury
 {
-	RHIOpenGLDevice::RHIOpenGLDevice(sf::Window *window)
-		: m_Window(window)
+	RHIOpenGLDevice::RHIOpenGLDevice(PlatformGLContext* context, WindowSize drawableSize)
+		: m_GLContext(context), m_BackbufferWidth(drawableSize.Width), m_BackbufferHeight(drawableSize.Height)
 	{
 		m_Caps.NdcDepthZeroToOne = false;
 		m_Caps.ClipSpaceYDown = false;
@@ -38,6 +37,12 @@ namespace fury
 	const RHICapabilities &RHIOpenGLDevice::GetCapabilities() const
 	{
 		return m_Caps;
+	}
+
+	void RHIOpenGLDevice::SetBackbufferSize(WindowSize size)
+	{
+		m_BackbufferWidth.store(size.Width, std::memory_order_release);
+		m_BackbufferHeight.store(size.Height, std::memory_order_release);
 	}
 
 	RHITextureRef RHIOpenGLDevice::CreateTexture(const RHITextureDesc &desc)
@@ -122,8 +127,8 @@ namespace fury
 
 	void RHIOpenGLDevice::Present()
 	{
-		if (m_Window != nullptr)
-			m_Window->display();
+		if (m_GLContext != nullptr)
+			m_GLContext->Present();
 	}
 
 	bool RHIOpenGLDevice::Readback(const RHITextureRef &texture, RHIPixelData &out)
@@ -135,18 +140,20 @@ namespace fury
 
 	bool RHIOpenGLDevice::ReadbackBackbuffer(RHIPixelData &out)
 	{
-		if (m_Window == nullptr)
+		if (m_GLContext == nullptr)
 			return false;
 
-		const auto size = m_Window->getSize();
-		if (size.x == 0 || size.y == 0)
+		const unsigned int width = m_BackbufferWidth.load(std::memory_order_acquire);
+		const unsigned int height = m_BackbufferHeight.load(std::memory_order_acquire);
+		if (width == 0 || height == 0)
 			return false;
 
-		out.Width = (int)size.x;
-		out.Height = (int)size.y;
+		out.Width = static_cast<int>(width);
+		out.Height = static_cast<int>(height);
 		out.Format = TextureFormat::RGBA8;
-		out.Pixels.resize(static_cast<size_t>(size.x) * size.y * 4);
-		glReadPixels(0, 0, (GLsizei)size.x, (GLsizei)size.y, GL_RGBA, GL_UNSIGNED_BYTE, out.Pixels.data());
+		out.Pixels.resize(static_cast<size_t>(width) * height * 4);
+		glReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+			GL_RGBA, GL_UNSIGNED_BYTE, out.Pixels.data());
 		return true;
 	}
 
@@ -181,11 +188,11 @@ namespace fury
 
 	RHIDevice *CreateOpenGLDevice(const RHIWindowInfo &window)
 	{
-		if (window.Window == nullptr)
+		if (window.GLContext == nullptr)
 		{
 			FURYE << "OpenGLRHI needs a window with an active GL context";
 			return nullptr;
 		}
-		return new RHIOpenGLDevice(static_cast<sf::Window *>(window.Window));
+		return new RHIOpenGLDevice(window.GLContext, window.DrawableSize);
 	}
 }

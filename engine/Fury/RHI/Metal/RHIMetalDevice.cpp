@@ -2,14 +2,11 @@
 
 #if FURY_RHI_METAL
 
-#include <SFML/Window/WindowBase.hpp>
-
 #include <atomic>
 
 #include "ImGui/imgui.h"
 #include "ImGui/backends/imgui_impl_metal.h"
 
-#include "Fury/InputUtil.h"
 #include "Fury/Log.h"
 #include "Fury/ShaderCache.h"
 #include "Fury/RHI/Metal/MetalEnumMap.h"
@@ -71,8 +68,7 @@ namespace fury
 	}
 
 	RHIMetalDevice::RHIMetalDevice(const RHIWindowInfo &window)
-		: m_Window(window.Window)
-		, m_CommandList(this)
+		: m_CommandList(this)
 	{
 		m_Device = MTL::CreateSystemDefaultDevice();
 		if (m_Device == nullptr)
@@ -89,7 +85,7 @@ namespace fury
 			return;
 		}
 
-		m_Layer = static_cast<CA::MetalLayer *>(MetalAttachLayer(m_Window));
+		m_Layer = static_cast<CA::MetalLayer *>(MetalAttachLayer(window.NativeWindow));
 		if (m_Layer == nullptr)
 		{
 			FURYE << "RHIMetalDevice: failed to attach a CAMetalLayer to the window";
@@ -101,15 +97,9 @@ namespace fury
 		}
 		m_Layer->setDevice(m_Device);
 		m_Layer->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
-		// ReadbackBackbuffer samples the drawable texture.
 		m_Layer->setFramebufferOnly(false);
-		if (m_Window != nullptr)
-		{
-			// Main thread: SFML's size getter does AppKit calls.
-			const auto size = m_Window->getSize();
-			m_LayerWidth = size.x;
-			m_LayerHeight = size.y;
-		}
+		m_LayerWidth = window.DrawableSize.Width;
+		m_LayerHeight = window.DrawableSize.Height;
 		SyncLayerSize();
 
 		m_Caps.NdcDepthZeroToOne = true;
@@ -239,25 +229,17 @@ namespace fury
 		}
 	}
 
-	void RHIMetalDevice::SetBackbufferSize(unsigned int width, unsigned int height)
+	void RHIMetalDevice::SetBackbufferSize(WindowSize size)
 	{
-		if (width == 0 || height == 0)
+		if (size.Width == 0 || size.Height == 0)
 			return;
-		if (m_LayerWidth.exchange(width) != width || m_LayerHeight.exchange(height) != height)
-			SyncLayerSize();
+		m_LayerWidth.store(size.Width, std::memory_order_release);
+		m_LayerHeight.store(size.Height, std::memory_order_release);
 	}
 
 	void RHIMetalDevice::BeginFrame()
 	{
 		BeginFrameTracking();
-		// Window-size tracking without touching SFML off the main thread:
-		// InputUtil's size pair is event-handler written (main thread).
-		{
-			int winW = 0, winH = 0;
-			InputUtil::Instance()->GetWindowSize(winW, winH);
-			if (winW > 0 && winH > 0)
-				SetBackbufferSize(static_cast<unsigned int>(winW), static_cast<unsigned int>(winH));
-		}
 		// The pool covers this frame's autoreleased objects (command buffer,
 		// drawable, pass descriptors); drained in Present on the same thread.
 		m_FramePool = NS::AutoreleasePool::alloc()->init();

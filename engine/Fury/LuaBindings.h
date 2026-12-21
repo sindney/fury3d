@@ -46,6 +46,7 @@ namespace fury
 			// --rhi=<backend> CLI override. Empty = unset (falls through to
 			// FURY_RHI env, then the script's option, then editor ini).
 			std::string rhi;
+			std::string window;
 			AssetStreamingConfig streaming;
 			std::set<std::string> streaming_overrides;
 			// --gpu-dump <dir> [--gpu-dump-frame N]: render-target readbacks +

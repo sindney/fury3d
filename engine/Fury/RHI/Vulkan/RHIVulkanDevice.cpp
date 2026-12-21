@@ -2,13 +2,16 @@
 
 #if FURY_RHI_VULKAN
 
-#include <SFML/Window/Vulkan.hpp>
-#include <SFML/Window/WindowBase.hpp>
-
-#if PLATFORM_MACOS
+#if PLATFORM_WINDOWS
+#include <windows.h>
+#include <vulkan/vulkan_win32.h>
+#elif PLATFORM_MACOS
 #include <CoreFoundation/CoreFoundation.h>
 #include <vulkan/vulkan_metal.h>
 #include "Fury/RHI/Metal/MetalWindowBridge.h"
+#elif PLATFORM_LINUX
+#include <X11/Xlib.h>
+#include <vulkan/vulkan_xlib.h>
 #endif
 
 #include "ImGui/imgui.h"
@@ -145,9 +148,9 @@ namespace fury
 	}
 
 	RHIVulkanDevice::RHIVulkanDevice(const RHIWindowInfo &window)
-		: m_Window(window.Window), m_Vsync(window.Vsync)
+		: m_Vsync(window.Vsync)
 	{
-		if (m_Window == nullptr || volkInitialize() != VK_SUCCESS)
+		if (window.NativeWindow.Type == NativeWindowType::None || volkInitialize() != VK_SUCCESS)
 		{
 			FURYE << "Vulkan loader initialization failed";
 			return;
@@ -156,9 +159,13 @@ namespace fury
 		vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
 		std::vector<VkExtensionProperties> availableExtensions(extensionCount);
 		vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, availableExtensions.data());
-		std::vector<const char *> extensions = sf::Vulkan::getGraphicsRequiredInstanceExtensions();
-#if PLATFORM_MACOS
-		extensions = { VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME };
+		std::vector<const char *> extensions = { VK_KHR_SURFACE_EXTENSION_NAME };
+#if PLATFORM_WINDOWS
+		extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+#elif PLATFORM_MACOS
+		extensions.push_back(VK_EXT_METAL_SURFACE_EXTENSION_NAME);
+#elif PLATFORM_LINUX
+		extensions.push_back(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
 #endif
 		const bool debugUtils = HasInstanceExtension(availableExtensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		if (debugUtils) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -200,15 +207,36 @@ namespace fury
 		if (debugUtils && vkCreateDebugUtilsMessengerEXT != nullptr)
 			vkCreateDebugUtilsMessengerEXT(m_Instance, &debugInfo, nullptr, &m_DebugMessenger);
 #if PLATFORM_MACOS
-		void *layer = MetalAttachLayer(m_Window);
+		void *layer = MetalAttachLayer(window.NativeWindow);
 		VkMetalSurfaceCreateInfoEXT surfaceInfo = { VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT };
 		surfaceInfo.pLayer = static_cast<const CAMetalLayer *>(layer);
 		auto createMetalSurface = reinterpret_cast<PFN_vkCreateMetalSurfaceEXT>(vkGetInstanceProcAddr(m_Instance, "vkCreateMetalSurfaceEXT"));
 		const bool surfaceCreated = layer != nullptr && createMetalSurface != nullptr &&
 			createMetalSurface(m_Instance, &surfaceInfo, nullptr, &m_Surface) == VK_SUCCESS;
 		if (layer != nullptr) CFRelease(layer);
+#elif PLATFORM_WINDOWS
+		VkWin32SurfaceCreateInfoKHR surfaceInfo = { VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
+		surfaceInfo.hinstance = window.NativeWindow.Instance != nullptr
+			? static_cast<HINSTANCE>(window.NativeWindow.Instance) : GetModuleHandleW(nullptr);
+		surfaceInfo.hwnd = reinterpret_cast<HWND>(window.NativeWindow.Window);
+		auto createWin32Surface = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
+			vkGetInstanceProcAddr(m_Instance, "vkCreateWin32SurfaceKHR"));
+		const bool surfaceCreated = createWin32Surface != nullptr && surfaceInfo.hwnd != nullptr
+			&& createWin32Surface(m_Instance, &surfaceInfo, nullptr, &m_Surface) == VK_SUCCESS;
+#elif PLATFORM_LINUX
+		Display* display = static_cast<Display*>(window.NativeWindow.Display);
+		const bool closeDisplay = display == nullptr;
+		if (closeDisplay) display = XOpenDisplay(nullptr);
+		VkXlibSurfaceCreateInfoKHR surfaceInfo = { VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR };
+		surfaceInfo.dpy = display;
+		surfaceInfo.window = static_cast<::Window>(window.NativeWindow.Window);
+		auto createXlibSurface = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(
+			vkGetInstanceProcAddr(m_Instance, "vkCreateXlibSurfaceKHR"));
+		const bool surfaceCreated = display != nullptr && createXlibSurface != nullptr
+			&& createXlibSurface(m_Instance, &surfaceInfo, nullptr, &m_Surface) == VK_SUCCESS;
+		if (closeDisplay && display != nullptr) XCloseDisplay(display);
 #else
-		const bool surfaceCreated = m_Window->createVulkanSurface(m_Instance, m_Surface);
+		const bool surfaceCreated = false;
 #endif
 		if (!surfaceCreated)
 		{

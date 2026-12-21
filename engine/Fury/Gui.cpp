@@ -11,19 +11,17 @@
 // For ImDrawListSharedData (draw-data snapshot clones own one each).
 #include "ImGui/imgui_internal.h"
 #include "ImGui/backends/imgui_impl_opengl3.h"
-#include "ImGui/backends/imgui_impl_sfml3.h"
 
 #include "Fury/Gui.h"
 #include "Fury/Console.h"
 #include "Fury/ConsoleInput.h"
 #include "Fury/Editor/Editor.h"
+#include "Fury/Platform/PlatformImGui.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RenderThread.h"
 #include "Fury/RuntimeDiagnostics.h"
 #include "Fury/Texture.h"
 #include "Fury/Log.h"
-
-#include <SFML/Window.hpp>
 
 #undef DELETE
 
@@ -41,7 +39,7 @@ namespace fury
 			Backend
 		};
 
-		static sf::Window *m_Window = nullptr;
+		static PlatformWindow *m_Window = nullptr;
 
 		static float m_GlobalScale = 1.0f;
 
@@ -71,7 +69,7 @@ namespace fury
 			ImGui_ImplOpenGL3_RenderDrawData(drawData);
 		}
 
-		bool Initialize(sf::Window *window, float scale, float fontScale)
+		bool Initialize(PlatformWindow *window, float scale, float fontScale)
 		{
 			m_Window = window;
 			m_GlobalScale = scale;
@@ -98,9 +96,9 @@ namespace fury
 			style.FontScaleMain = fontScale;
 			style.ScaleAllSizes(scale);
 
-			if (!ImGui_ImplSFML3_Init(window))
+			if (!InitializeImGuiPlatform(window))
 			{
-				FURYE << "ImGui SFML3 backend init failed";
+				FURYE << "ImGui platform backend init failed";
 				return false;
 			}
 
@@ -128,7 +126,7 @@ namespace fury
 				// here, before the render-thread handoff): the font atlas
 				// uploads and the backend's device objects get created up
 				// front, so neither lands on the render thread later.
-				ImGui_ImplSFML3_NewFrame(m_Window, 1.0f / 60.0f);
+				NewImGuiPlatformFrame(m_Window, 1.0f / 60.0f);
 				ImGui::NewFrame();
 				ImGui::Render();
 				ImGui_ImplOpenGL3_NewFrame();
@@ -140,7 +138,7 @@ namespace fury
 				// the render thread starts: the backend publishes TexID/Status
 				// into the atlas, which ImGui::NewFrame reads on this thread
 				// every frame. Runtime font changes need a re-run of this.
-				ImGui_ImplSFML3_NewFrame(m_Window, 1.0f / 60.0f);
+				NewImGuiPlatformFrame(m_Window, 1.0f / 60.0f);
 				ImGui::NewFrame();
 				ImGui::Render();
 				GRHIDevice->WarmUpUiFontAtlas();
@@ -164,7 +162,7 @@ namespace fury
 			{
 				ImGui_ImplOpenGL3_Shutdown();
 			}
-			ImGui_ImplSFML3_Shutdown();
+			ShutdownImGuiPlatform(m_Window);
 			ImGui::DestroyContext();
 			m_Window = nullptr;
 			s_ConsoleOpen = false;
@@ -173,26 +171,26 @@ namespace fury
 			s_ConsoleInput = ConsoleInputState();
 		}
 
-		void HandleEvent(sf::Event &event)
+		void HandleEvent(const PlatformEvent &event)
 		{
 			if (ImGui::GetCurrentContext() == nullptr) return;
-			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			if (event.Type == PlatformEventType::TextEntered)
 			{
 				if (s_SuppressGraveText)
 				{
 					s_SuppressGraveText = false;
-					if (text->unicode == '`' || text->unicode == '~') return;
+					if (event.Unicode == '`' || event.Unicode == '~') return;
 				}
 			}
-			ImGui_ImplSFML3_ProcessEvent(event);
+			ProcessImGuiPlatformEvent(m_Window, event);
 		}
 
-		bool HandleConsoleEvent(const sf::Event &event)
+		bool HandleConsoleEvent(const PlatformEvent &event)
 		{
 			if (ImGui::GetCurrentContext() == nullptr) return false;
-			if (const auto* key = event.getIf<sf::Event::KeyPressed>())
+			if (event.Type == PlatformEventType::KeyPressed)
 			{
-				if (key->code == sf::Keyboard::Key::Grave)
+				if (event.KeyCode == Key::Grave)
 				{
 #if WITH_EDITOR
 					if (ImGui::GetActiveID() != 0) return false;
@@ -207,19 +205,19 @@ namespace fury
 					return true;
 #endif
 				}
-				if (s_ConsoleOpen && key->code == sf::Keyboard::Key::Escape)
+				if (s_ConsoleOpen && event.KeyCode == Key::Escape)
 				{
 					s_ConsoleOpen = false;
 					return true;
 				}
 			}
-			if (const auto* text = event.getIf<sf::Event::TextEntered>())
+			if (event.Type == PlatformEventType::TextEntered)
 			{
-				if (s_SuppressGraveText && (text->unicode == '`' || text->unicode == '~'))
+				if (s_SuppressGraveText && (event.Unicode == '`' || event.Unicode == '~'))
 					return true;
 			}
-			return s_ConsoleOpen && (event.is<sf::Event::KeyPressed>() || event.is<sf::Event::KeyReleased>() ||
-				event.is<sf::Event::TextEntered>());
+			return s_ConsoleOpen && (event.Type == PlatformEventType::KeyPressed
+				|| event.Type == PlatformEventType::KeyReleased || event.Type == PlatformEventType::TextEntered);
 		}
 
 		bool ConsoleOpen()
@@ -289,7 +287,7 @@ namespace fury
 			// game thread (it is a GL call).
 			if (m_Renderer == UiRenderer::OpenGL3 && RenderThread::Get().MayUseGL())
 				ImGui_ImplOpenGL3_NewFrame();
-			ImGui_ImplSFML3_NewFrame(m_Window, frameTime);
+			NewImGuiPlatformFrame(m_Window, frameTime);
 			ImGui::NewFrame();
 		}
 
@@ -384,11 +382,11 @@ namespace fury
 		void CloseWindow()
 		{
 			// Idempotent: m_Window is null after Shutdown(), and isOpen()
-			// returns false once SFML has processed the close. A second
+			// returns false once the native window has processed the close. A second
 			// Close() call is a no-op rather than a crash.
-			if (m_Window != nullptr && m_Window->isOpen())
+			if (m_Window != nullptr && m_Window->IsOpen())
 			{
-				m_Window->close();
+				m_Window->Close();
 			}
 		}
 
