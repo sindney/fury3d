@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/FileUtil.h"
 #include "Fury/Log.h"
 #include "ImGui/imgui.h"
@@ -427,7 +428,7 @@ namespace fury
 				// Fixed size: log lines and the final pak path must not grow
 				// the modal (no AlwaysAutoResize).
 				ImGui::SetNextWindowSize(ImVec2(660.0f, 480.0f), ImGuiCond_Always);
-				if (!ImGui::BeginPopupModal(kPopupTitle, nullptr, 0))
+				if (!ImGui::BeginPopupModal(Icons::Title(kPopupTitle, EIcon::UploadDataWindow), nullptr, 0))
 				{
 					// Not rendering: either the first frame after OpenPopup
 					// (everVisible still false) or the user dismissed the

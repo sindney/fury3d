@@ -28,6 +28,7 @@
 #include "Fury/EntityManager.h"
 #include "Fury/FbxConverter.h"
 #include "Fury/FileUtil.h"
+#include "Fury/ShaderCache.h"
 #include "Fury/ShaderCompiler.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -1764,7 +1765,7 @@ namespace fury
 				in.computeSource = source;
 			else
 			{
-				in.vertexSource = source;
+				in.vertexSource = BuildShaderStageSource(source, "VERTEX_SHADER", {}, false, false);
 				in.fragmentSource = source;
 			}
 

@@ -23,6 +23,7 @@
 #include "Fury/Editor/EditorAnimationWindow.h"
 #include "Fury/Editor/EditorConfirmDialog.h"
 #include "Fury/Editor/EditorFolderTree.h"
+#include "Fury/Editor/EditorIcons.h"
 #include "Fury/Editor/EditorLog.h"
 #include "Fury/Editor/EditorThemes.h"
 #include "Fury/Editor/EditorUiRow.h"
@@ -300,7 +301,7 @@ void RenderRestartModal() {
 void RenderSettingsWindow(bool* open) {
 	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(640, 460), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin("Settings", open)) {
+	if (!ImGui::Begin(Icons::Title("Settings", EIcon::Settings), open)) {
 		ImGui::End();
 		return;
 	}
@@ -1183,7 +1184,7 @@ void RenderProfilerShadowSection() {
 
 void RenderProfilerWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(420, 480), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin("Profiler", open)) {
+	if (!ImGui::Begin(Icons::Title("Profiler", EIcon::StatsReport), open)) {
 		ImGui::End();
 		return;
 	}
@@ -1386,19 +1387,19 @@ void HandleRowInteractions(SceneNode* node, int depth, bool isOpen) {
 		// offers only Add Child regardless of selection size.
 		const bool multi = (Editor::GetSelectionSet().members.size() > 1);
 
-		if (ImGui::MenuItem("Add Child", nullptr, false, !multi)) {
+		if (Icons::MenuItem(EIcon::PlusCircle, "Add Child", nullptr, false, !multi)) {
 			DoAddChild(node);
 		} else if (multi) {
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Requires a single selection");
 		}
 		if (!isRoot) {
 			ImGui::Separator();
-			if (ImGui::MenuItem("Duplicate", nullptr, false, !multi)) {
+			if (Icons::MenuItem(EIcon::Copy, "Duplicate", nullptr, false, !multi)) {
 				DoDuplicate(node);
 			} else if (multi) {
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Requires a single selection");
 			}
-			if (ImGui::MenuItem("Rename", nullptr, false, !multi)) {
+			if (Icons::MenuItem(EIcon::EditPencil, "Rename", nullptr, false, !multi)) {
 				DoRenameActivate(node);
 			} else if (multi) {
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Requires a single selection");
@@ -1407,7 +1408,7 @@ void HandleRowInteractions(SceneNode* node, int depth, bool isOpen) {
 			// selection has been promoted to {node} above when
 			// the row wasn't already in the set, so the loop
 			// covers the intended targets either way).
-			if (ImGui::MenuItem("Delete")) {
+			if (Icons::MenuItem(EIcon::XmarkCircle, "Delete")) {
 				const auto &after = Editor::GetSelectionSet();
 				std::vector<SceneNode*> toDelete;
 				toDelete.reserve(after.members.size());
@@ -1652,7 +1653,7 @@ void RenderTreeFromProvider(const TreeNode& tn, int depth) {
 
 void RenderSceneInspectorWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(280, 480), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin("Scene Inspector", open)) {
+	if (!ImGui::Begin(Icons::Title("Scene Inspector", EIcon::Network), open)) {
 		ImGui::End();
 		return;
 	}
@@ -1780,7 +1781,7 @@ int EngineLevelIndex(LogLevel l) {
 void RenderConsoleWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 320), ImGuiCond_FirstUseEver);
 	if (g_FocusConsoleInput) ImGui::SetNextWindowFocus();
-	if (!ImGui::Begin("Console", open)) {
+	if (!ImGui::Begin(Icons::Title("Console", EIcon::Journal), open)) {
 		ImGui::End();
 		return;
 	}
@@ -1990,6 +1991,17 @@ static std::string TileLabel(const std::string& path, const std::string& name) {
 }
 
 // Human-readable kind name for the list-mode "Kind" column.
+EIcon AssetTypeIcon(const std::type_index& type) {
+	if (type == typeid(Mesh)) return EIcon::Box3dPoint;
+	if (type == typeid(Material)) return EIcon::Palette;
+	if (type == typeid(AnimationClip)) return EIcon::Keyframes;
+	if (type == typeid(ParticleSystem)) return EIcon::Sparks;
+	if (type == typeid(Heightmap)) return EIcon::Table;
+	if (type == typeid(OceanWaves)) return EIcon::SeaWaves;
+	if (type == typeid(ProbeVolumeAsset)) return EIcon::SunLight;
+	return EIcon::MediaImage;
+}
+
 const char* TypeKindName(const std::type_index& type) {
 	if (type == typeid(Mesh)) return "Mesh";
 	if (type == typeid(Material)) return "Material";
@@ -2364,17 +2376,16 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 			}
 		}
 
-	// Type badge (M / Mat / T / Anim / PS / HM / OW) in the top-left corner.
-	const char* badge =
-		(tile.type == typeid(Mesh)) ? "M" :
-		(tile.type == typeid(Material)) ? "Mat" :
-		(tile.type == typeid(AnimationClip)) ? "Anim" :
-		(tile.type == typeid(ParticleSystem)) ? "PS" :
-		(tile.type == typeid(Heightmap)) ? "HM" :
-		(tile.type == typeid(OceanWaves)) ? "OW" :
-		(tile.type == typeid(ProbeVolumeAsset)) ? "PV" : "T";
-		ImGui::GetWindowDrawList()->AddText(thumb_min,
-											ImGui::GetColorU32(ImVec4(1, 1, 0, 0.9f)), badge);
+	// Type icon on a backdrop chip in the top-left corner, so it stays
+	// readable over any thumbnail.
+	constexpr float kBadgePad = 3.0f;
+	const float badge = Icons::Size();
+	const ImVec2 badge_min(thumb_min.x + kBadgePad, thumb_min.y + kBadgePad);
+	const ImVec2 badge_max(badge_min.x + badge + kBadgePad * 2.0f, badge_min.y + badge + kBadgePad * 2.0f);
+	ImGui::GetWindowDrawList()->AddRectFilled(badge_min, badge_max,
+											  ImGui::GetColorU32(ImGuiCol_WindowBg, 0.78f), 3.0f);
+	Icons::Draw(ImGui::GetWindowDrawList(), AssetTypeIcon(tile.type),
+				ImVec2(badge_min.x + kBadgePad, badge_min.y + kBadgePad), badge, Icons::Color());
 
 		// Invisible button over the thumbnail area so the whole
 		// tile is clickable. We use SetCursorScreenPos to place
@@ -2530,7 +2541,7 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 		// clone path here and stay hidden instead of mis-serializing.
 		if ((tile.type == typeid(Mesh) || tile.type == typeid(Material) ||
 			 tile.type == typeid(ParticleSystem)) &&
-			ImGui::MenuItem("Duplicate")) {
+			Icons::MenuItem(EIcon::Copy, "Duplicate")) {
 			std::string baseName = path + " (copy)";
 			auto pred = [&](const std::string& n) {
 				auto em = Scene::Active->GetEntityManager();
@@ -2576,12 +2587,12 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 				Editor::MarkSceneDirty();
 			}
 		}
-		if (ImGui::MenuItem("Rename")) {
+		if (Icons::MenuItem(EIcon::EditPencil, "Rename")) {
 			g_RenamingAsset = std::make_pair(tile.type, path);
 			std::snprintf(g_RenameBuffer, sizeof(g_RenameBuffer),
 						  "%s", label.c_str());
 		}
-		if (ImGui::MenuItem("Delete")) {
+		if (Icons::MenuItem(EIcon::XmarkCircle, "Delete")) {
 			unsigned int refs = CountAssetReferences(tile.type, tile.ptr);
 			auto em = Scene::Active->GetEntityManager();
 			// Consumer noun for the confirm dialog: Mesh/Material feed
@@ -2625,7 +2636,7 @@ void RenderAssetTile(const TileEntry& tile, bool& anyTileScrolled) {
 		// path. Materials are not thumbnails, so no Refresh item
 		// for them.
 		if (tile.type == typeid(Mesh)) {
-			if (ImGui::MenuItem("Refresh")) {
+			if (Icons::MenuItem(EIcon::RefreshDouble, "Refresh")) {
 				auto mesh = std::static_pointer_cast<Mesh>(tile.ptr);
 				Editor::RefreshMeshThumbnailNow(mesh);
 			}
@@ -2659,8 +2670,11 @@ void RenderFolderTile(const std::string& folderPath, bool& anyScrolled) {
 	ImVec2 p1 = ImGui::GetItemRectMax();
 	ImGui::GetWindowDrawList()->AddRectFilled(
 		p0, p1, ImGui::GetColorU32(ImVec4(0.55f, 0.45f, 0.20f, 1.0f)));
-	ImGui::GetWindowDrawList()->AddText(
-		thumb_min, ImGui::GetColorU32(ImVec4(1, 1, 0, 0.9f)), "[+]");
+	const float folder = kTileThumbnail * 0.5f;
+	Icons::Draw(ImGui::GetWindowDrawList(), EIcon::Folder,
+				ImVec2(thumb_min.x + (kTileThumbnail - folder) * 0.5f,
+					   thumb_min.y + (kTileThumbnail - folder) * 0.5f),
+				folder, Icons::Color());
 
 	ImGui::SetCursorScreenPos(tile_min);
 	ImGui::InvisibleButton("##folder_hit",
@@ -2714,7 +2728,7 @@ void RenderListHeader() {
 
 void RenderContentBrowserWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 400), ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin("Content Browser", open)) {
+	if (!ImGui::Begin(Icons::Title("Content Browser", EIcon::MediaImageFolder), open)) {
 		ImGui::End();
 		return;
 	}
@@ -2899,7 +2913,7 @@ void RenderContentBrowserWindow(bool* open) {
 	// Right-click on empty grid space -> Refresh.
 	ImGui::InvisibleButton("##empty_grid", ImGui::GetContentRegionAvail());
 	if (ImGui::BeginPopupContextItem("ctx_empty")) {
-		if (ImGui::MenuItem("Refresh"))
+		if (Icons::MenuItem(EIcon::RefreshDouble, "Refresh"))
 			g_NeedsRefresh = true;
 		ImGui::EndPopup();
 	}
@@ -2924,17 +2938,17 @@ void RenderViewportToolbar() {
 	// (Snap toggle lives in Settings -> Editor next to the snap step
 	// sizes; the toolbar stays minimal.)
 	bool changed = false;
-	if (ImGui::RadioButton("Translate", g_GizmoOp == ImGuizmo::TRANSLATE)) {
+	if (Icons::IconToggleButton(EIcon::Drag, "Translate", g_GizmoOp == ImGuizmo::TRANSLATE, "Translate")) {
 		g_GizmoOp = ImGuizmo::TRANSLATE;
 		changed = true;
 	}
 	ImGui::SameLine();
-	if (ImGui::RadioButton("Rotate", g_GizmoOp == ImGuizmo::ROTATE)) {
+	if (Icons::IconToggleButton(EIcon::RefreshDouble, "Rotate", g_GizmoOp == ImGuizmo::ROTATE, "Rotate")) {
 		g_GizmoOp = ImGuizmo::ROTATE;
 		changed = true;
 	}
 	ImGui::SameLine();
-	if (ImGui::RadioButton("Scale", g_GizmoOp == ImGuizmo::SCALE)) {
+	if (Icons::IconToggleButton(EIcon::ScaleFrameReduce, "Scale", g_GizmoOp == ImGuizmo::SCALE, "Scale")) {
 		g_GizmoOp = ImGuizmo::SCALE;
 		changed = true;
 	}
@@ -3226,7 +3240,7 @@ void RenderViewportWindow(bool* open) {
 	// otherwise WantCaptureKeyboard goes true and the WASD camera-move
 	// (gated on `not WantCaptureKeyboard` in Editor.lua) stops working
 	// while the user drag-rotates over the viewport.
-	if (!ImGui::Begin("Viewport", open,
+	if (!ImGui::Begin(Icons::Title("Viewport", EIcon::Eye), open,
 					  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavFocus)) {
 		// Collapsed: no content rect. Mark not visible so gizmo +
 		// picking no-op, and clear the pipeline RT so the scene

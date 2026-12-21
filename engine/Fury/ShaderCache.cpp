@@ -366,6 +366,8 @@ namespace fury
 			out += "#define WITH_EDITOR\n";
 		if (withDebugOverlay)
 			out += "#define WITH_DBG_OVERLAY\n";
+		if (stageDefine == "VERTEX_SHADER" && split.body.find("FURY_MAX_SKIN_JOINTS") != std::string::npos)
+			out += "#define FURY_MAX_SKIN_JOINTS " + std::to_string(MaxSkinJoints) + "\n";
 		for (const auto &define : defines)
 			out += "#define " + define + "\n";
 		return out + split.body;

@@ -14,20 +14,21 @@ namespace fury
 			#include "Fury/Editor/EditorThemes_inline.cpp.inc"
 		}
 
+		// icon_color: light on the dark themes, dark on the light one.
 		const ThemeEntry kThemes[] = {
-			{"Programmer",       &SetupImGuiProgrammerStyle},
-			{"Forest Green",     &SetupForestGreenStyle},
-			{"Amethyst",         &SetupImGuiAmethystStyle},
-			{"Sapphire",         &SetupImGuiSapphireStyle},
-			{"Amber Yellow",     &SetupImGuiAmberYellowStyle},
-			{"Dracula",          &SetupImGuiDraculaStyle},
-			{"Catppuccin Mocha", &SetupImGuiCatppuccinMochaStyle},
-			{"Gruvbox Hard",     &SetupImGuiGruvboxHardStyle},
-			{"Crimson Vesuvius", &SetupImGuiCrimsonVesuviusStyle},
-			{"Rose Quartz",      &SetupImGuiRoseQuartzStyle},
-			{"Cyberpunk",        &SetupImGuiCyberpunkStyle},
-			{"Paper And Ink",    &SetupImGuiPaperAndInkStyle},
-			{"Dark",             &SetupImGuiDarkStyle},
+			{"Programmer",       &SetupImGuiProgrammerStyle,       ImVec4(0.85f, 0.86f, 0.87f, 1.00f)},
+			{"Forest Green",     &SetupForestGreenStyle,           ImVec4(0.85f, 0.90f, 0.85f, 1.00f)},
+			{"Amethyst",         &SetupImGuiAmethystStyle,         ImVec4(0.92f, 0.90f, 0.95f, 1.00f)},
+			{"Sapphire",         &SetupImGuiSapphireStyle,         ImVec4(0.90f, 0.93f, 0.97f, 1.00f)},
+			{"Amber Yellow",     &SetupImGuiAmberYellowStyle,      ImVec4(1.00f, 0.95f, 0.80f, 1.00f)},
+			{"Dracula",          &SetupImGuiDraculaStyle,          ImVec4(0.97f, 0.97f, 0.95f, 1.00f)},
+			{"Catppuccin Mocha", &SetupImGuiCatppuccinMochaStyle,  ImVec4(0.80f, 0.84f, 0.96f, 1.00f)},
+			{"Gruvbox Hard",     &SetupImGuiGruvboxHardStyle,      ImVec4(0.92f, 0.86f, 0.70f, 1.00f)},
+			{"Crimson Vesuvius", &SetupImGuiCrimsonVesuviusStyle,  ImVec4(1.00f, 0.90f, 0.90f, 1.00f)},
+			{"Rose Quartz",      &SetupImGuiRoseQuartzStyle,       ImVec4(0.95f, 0.90f, 0.95f, 1.00f)},
+			{"Cyberpunk",        &SetupImGuiCyberpunkStyle,        ImVec4(0.00f, 1.00f, 0.62f, 1.00f)},
+			{"Paper And Ink",    &SetupImGuiPaperAndInkStyle,      ImVec4(0.12f, 0.12f, 0.12f, 1.00f)},
+			{"Dark",             &SetupImGuiDarkStyle,             ImVec4(1.00f, 1.00f, 1.00f, 1.00f)},
 		};
 
 		const std::size_t kThemesCount = sizeof(kThemes) / sizeof(kThemes[0]);
@@ -40,6 +41,11 @@ namespace fury
 			if (idx < 0 || idx >= (int)kThemesCount) idx = 0;
 			s_CurrentThemeIndex = idx;
 			kThemes[idx].apply();
+		}
+
+		ImVec4 GetThemeIconColor()
+		{
+			return kThemes[s_CurrentThemeIndex].icon_color;
 		}
 
 		void ApplyPersistedTheme()

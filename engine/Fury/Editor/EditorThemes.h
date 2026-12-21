@@ -3,6 +3,8 @@
 
 #include <cstddef>
 
+#include "ImGui/imgui.h"
+
 namespace fury
 {
 	namespace Editor
@@ -32,12 +34,18 @@ namespace fury
 		{
 			const char* display_name;
 			void (*apply)();
+			// Tint of the editor's icons: light on dark themes, dark on
+			// light ones. The icon atlas is white, so this is the icon color.
+			ImVec4 icon_color;
 		};
 
 		extern const ThemeEntry kThemes[];
 		extern const std::size_t kThemesCount;
 
 		void ApplyTheme(ETheme theme);
+
+		// Icon tint of the active theme (see ThemeEntry::icon_color).
+		ImVec4 GetThemeIconColor();
 
 		// Re-applies the persisted theme (used after Settings handler reads
 		// imgui.ini on startup).
