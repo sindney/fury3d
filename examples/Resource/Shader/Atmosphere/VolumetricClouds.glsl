@@ -87,10 +87,11 @@ float height_gradient(float h, float type)
 	return mix(mix(stratus, cumulus, t2), cb, clamp(type * 2.0 - 1.0, 0.0, 1.0));
 }
 
-vec2 weather_at(vec3 worldKm)
+vec2 weather_at(vec3 worldKm, vec3 worldDx, vec3 worldDy)
 {
 	// one weather tile spans ~24 km
-	return texture(u_weather_map, (worldKm.xz) * 0.04167).rg;
+	vec2 uv = worldKm.xz * 0.04167;
+	return textureGrad(u_weather_map, uv, worldDx.xz * 0.04167, worldDy.xz * 0.04167).rg;
 }
 
 // density in [0,1]; full=0 skips detail erosion (cheap sampler)
@@ -133,19 +134,18 @@ float sample_density(vec3 worldKm, float h, vec2 weather, int full, float distKm
 }
 
 // sun optical depth through the slab; 6 cone-ish taps on the cheap sampler
-float light_optical_depth(vec3 worldKm)
+float light_optical_depth(vec3 worldKm, vec3 worldDx, vec3 worldDy)
 {
 	float thick = u_cloud_top_km - u_cloud_base_km;
 	float ds = thick * 0.06;
 	float sum = 0.0;
-	for (int j = 1; j <= 6; j++)
+	for (int j = 1; j <= 6 && j <= u_light_samples; j++)
 	{
-		if (j > u_light_samples) break;
 		vec3 lp = worldKm + u_sun_dir * (ds * float(j));
 		float alt = u_view_height + (lp.y - camera_pos.y * CM_TO_KM);
 		float lh = (alt - u_cloud_base_km) / thick;
-		if (lh < 0.0 || lh > 1.0) continue;
-		sum += sample_density(lp, lh, weather_at(lp), 0, 0.5) * ds;
+		if (lh >= 0.0 && lh <= 1.0)
+			sum += sample_density(lp, lh, weather_at(lp, worldDx, worldDy), 0, 0.5) * ds;
 	}
 	return sum;
 }
@@ -155,9 +155,11 @@ void main()
 	vec2 ndc = out_uv * 2.0 - 1.0;
 	vec3 rayViewFar = (inverse(projection_matrix) * vec4(ndc, 1.0, 1.0)).xyz;
 	vec3 ray = normalize((inverse(invert_view_matrix) * vec4(normalize(rayViewFar), 0.0)).xyz);
+	vec3 rayDx = dFdx(ray);
+	vec3 rayDy = dFdy(ray);
 
 	// scene-occluder distance along the ray (km); sky pixels never clip
-	float depth = texture(gbuffer_depth, out_uv).r;
+	float depth = textureLod(gbuffer_depth, out_uv, 0.0).r;
 	float tSceneKm = 1e9;
 	if (depth < 0.99999)
 		tSceneKm = length(rayViewFar * camera_far) * depth * CM_TO_KM;
@@ -230,68 +232,65 @@ void main()
 	int emptyRun = 0;
 	int stepsUsed = 0;
 
-	for (int i = 0; i < 160; i++)
+	for (int i = 0; i < 160 && t < tEnd && T >= 0.01; i++)
 	{
-		if (t >= tEnd || T < 0.01)
-			break;
 		stepsUsed = i;
-
 		vec3 posKm = camKm + ray * t;
+		vec3 posDx = rayDx * t;
+		vec3 posDy = rayDy * t;
 		float alt = u_view_height + (posKm.y - camKm.y);
 		float h = (alt - u_cloud_base_km) / thick;
 		if (h < 0.0 || h > 1.0)
 		{
 			t += dt;
-			continue;
 		}
-
-		vec2 weather = weather_at(posKm);
-		float d = sample_density(posKm, h, weather, fineMode, t);
-
-		if (fineMode == 0)
+		else
 		{
-			if (d <= 0.0)
+			vec2 weather = weather_at(posKm, posDx, posDy);
+			float d = sample_density(posKm, h, weather, fineMode, t);
+			if (fineMode == 0)
 			{
+				if (d <= 0.0)
+				{
+					t += dt;
+				}
+				else
+				{
+					// hit the implicit surface: step back, switch to fine sampling
+					fineMode = 1;
+					t -= dt;
+					dt = span / float(u_max_steps) * 0.25;
+					t += dt;
+				}
+			}
+			else if (d <= 0.0)
+			{
+				// a few empty fine steps are normal inside the surface; a long
+				// run means we left it - back to cheap marching
+				if (++emptyRun >= 4)
+				{
+					fineMode = 0;
+					emptyRun = 0;
+					dt = span / float(u_max_steps);
+				}
 				t += dt;
-				continue;
 			}
-			// hit the implicit surface: step back, switch to fine sampling
-			fineMode = 1;
-			t -= dt;
-			dt = span / float(u_max_steps) * 0.25;
-			t += dt;
-			continue;
-		}
-
-		if (d <= 0.0)
-		{
-			// a few empty fine steps are normal inside the surface; a long
-			// run means we left it - back to cheap marching
-			if (++emptyRun >= 4)
+			else
 			{
-				fineMode = 0;
 				emptyRun = 0;
-				dt = span / float(u_max_steps);
+				// fade far samples into haze
+				float a = 1.0 - exp(-d * u_cloud_density * dt);
+				a *= 1.0 - smoothstep(u_cloud_fade_km * 0.5, u_cloud_fade_km * 1.5, t);
+				float dSun = light_optical_depth(posKm, posDx, posDy);
+				float beer = exp(-dSun * u_cloud_density);
+				float powder = mix(1.0, 1.0 - exp(-dSun * u_cloud_density * 2.0), u_powder_strength);
+				float amb = pow(1.0 - d, 0.5) * mix(0.3, 1.0, h);
+				vec3 S = sunCol * (beer * powder * phase * 4.0 * ATM_PI) + ambCol * amb;
+				L += T * a * S;
+				T *= 1.0 - a;
+				t += dt;
 			}
-			t += dt;
-			continue;
 		}
-		emptyRun = 0;
-
-		// fade far samples into haze
-		float a = 1.0 - exp(-d * u_cloud_density * dt);
-		a *= 1.0 - smoothstep(u_cloud_fade_km * 0.5, u_cloud_fade_km * 1.5, t);
-
-		float dSun = light_optical_depth(posKm);
-		float beer = exp(-dSun * u_cloud_density);
-		float powder = mix(1.0, 1.0 - exp(-dSun * u_cloud_density * 2.0), u_powder_strength);
-		float amb = pow(1.0 - d, 0.5) * mix(0.3, 1.0, h);
-
-		vec3 S = sunCol * (beer * powder * phase * 4.0 * ATM_PI) + ambCol * amb;
-		L += T * a * S;
-		T *= 1.0 - a;
-
-		t += dt;
 	}
 
 	// cirrus deck above the slab, behind whatever the march accumulated

@@ -64,3 +64,11 @@ LOD 0 green, 1 yellow, 2 red, 3 cyan, 4 magenta, 5 white (wraps modulo 6).
   ImGui/ImGuizmo/nfd and editor TUs. Independent of flavor: `fury`
   (headless) still carries `WITH_DBG_OVERLAY=1` by default.
 - `FURY_TRACY_GPU`: Tracy profiler GPU zones, per-target option.
+- `FURY_RHI_WEBGPU`: native Dawn runtime backend for `fury`; off by default.
+- `FURY_WITH_TINT`: host WGSL compiler for `furye-cli`, independent of whether
+  the runtime backend is enabled. Packaged WebGPU games require cooked WGSL
+  and reflection rather than these host libraries. See `docs/WEBGPU.md` and
+  `engine/ThirdParty/Dawn.md`.
+
+`FURY_WEBGPU_STATS=1` is a runtime diagnostic, not a build flag: it prints
+WebGPU PSO/layout/bind-group counters and frame timing at capture.

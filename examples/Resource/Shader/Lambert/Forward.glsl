@@ -9,6 +9,7 @@
 // (no diffuse texture), SKINNED_MESH.
 
 #include "../GBufferCommon.glsl"
+#include "../ShadowCommon.glsl"
 
 #ifdef VERTEX_SHADER
 
@@ -127,7 +128,7 @@ void main()
 #ifdef COLOR_ONLY
 	vec4 base = vec4(diffuse_color.rgb, 1.0);
 #else
-	vec4 base = texture(diffuse_texture, out_uv);
+	vec4 base = textureLod(diffuse_texture, out_uv, 0.0);
 #endif
 
 	float alpha = base.a * (1.0 - transparency);
@@ -234,7 +235,7 @@ void main()
 		// light influence) — count as lit.
 		if (current <= light_radius)
 		{
-			float closest = texture(shadow_buffer, dir).x * light_radius;
+			float closest = textureLod(shadow_buffer, dir, 0.0).x * light_radius;
 			vec3 worldN = normalize((shadow_matrix * vec4(out_normal, 0.0)).xyz);
 			float ndl = max(dot(worldN, -normalize(dir)), 0.0);
 			float bias = 0.002 * (light_radius / 10.0)
@@ -246,7 +247,7 @@ void main()
 	{
 		vec4 sc = shadow_matrix * vec4(vs_pos, 1.0);
 		sc = sc / sc.w;
-		float f = sc.z > 1.0 ? 1.0 : float(sc.z < texture(shadow_map, sc.xy).x);
+		float f = sc.z > 1.0 || !ShadowUvInside(sc.xy) ? 1.0 : float(sc.z < ShadowDepth2D(shadow_map, sc.xy));
 		radiance *= f;
 	}
 	else if (u_shadow_type == 3)
@@ -262,7 +263,7 @@ void main()
 		else if (vz > shadow_far.z) index = 2;
 		vec4 sc = shadow_matrix_csm[index] * vec4(vs_pos, 1.0);
 		sc = sc / sc.w;
-		float f = sc.z > 1.0 ? 1.0 : float(sc.z < texture(shadow_buffer_csm, vec3(sc.xy, float(index))).x);
+		float f = sc.z > 1.0 || !ShadowUvInside(sc.xy) ? 1.0 : float(sc.z < ShadowDepth2DArray(shadow_buffer_csm, sc.xy, float(index)));
 		radiance *= f;
 	}
 #endif

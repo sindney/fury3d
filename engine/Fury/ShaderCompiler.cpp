@@ -14,6 +14,8 @@
 #include <slang-deprecated.h>
 #include <slang-com-ptr.h>
 
+#include "Fury/WgslCompiler.h"
+
 #include "SPIRV-Cross/spirv_msl.hpp"
 
 namespace fury
@@ -213,6 +215,7 @@ namespace fury
 			const std::string stem = Sanitize(in.name) + "_" + stageName;
 			slang::TargetDesc target = {};
 			target.format = SLANG_SPIRV;
+			target.profile = global->findProfile("spirv_1_3");
 			slang::SessionDesc sessionDesc = {};
 			sessionDesc.targets = &target;
 			sessionDesc.targetCount = 1;
@@ -231,6 +234,7 @@ namespace fury
 			}
 			Slang::ComPtr<slang::ICompileRequest> request(Slang::INIT_ATTACH, requestRaw);
 			request->setCodeGenTarget(SLANG_SPIRV);
+			request->setTargetProfile(0, target.profile);
 			request->setMatrixLayoutMode(SLANG_MATRIX_LAYOUT_ROW_MAJOR);
 			for (const auto &path : in.searchPaths)
 				request->addSearchPath(path.c_str());
@@ -424,6 +428,11 @@ namespace fury
 				}
 				if (!in.computeSource.empty())
 				{
+					if (in.emitWgsl)
+					{
+						out.error = in.name + ": compute shaders are not supported on WebGPU";
+						return false;
+					}
 					if (!CompileStage(m_Global.get(), in, in.computeSource, "COMPUTE_SHADER", "compute", "computeMain", out.compute, out.error))
 						return false;
 					out.ok = true;
@@ -433,6 +442,12 @@ namespace fury
 					return false;
 				if (!CompileStage(m_Global.get(), in, in.fragmentSource, "FRAGMENT_SHADER", "fragment", "fragmentMain", out.fragment, out.error))
 					return false;
+				if (in.emitWgsl)
+				{
+					if (!CompileSpirvToWgsl(in.name.c_str(), "vertex", 0, 1, out.vertex, out.error)
+						|| !CompileSpirvToWgsl(in.name.c_str(), "fragment", 1, 2, out.fragment, out.error))
+						return false;
+				}
 				out.ok = true;
 				return true;
 			}

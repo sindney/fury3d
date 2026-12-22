@@ -15,10 +15,11 @@ namespace fury
 	{
 		OpenGL,
 		Vulkan,
-		Metal
+		Metal,
+		WebGPU
 	};
 
-	constexpr unsigned int FURY_SHADER_DDC_MASTER_VERSION = 3;
+	constexpr unsigned int FURY_SHADER_DDC_MASTER_VERSION = 4;
 	constexpr int MaxSkinJoints = 64;
 
 	struct ShaderArtifact
@@ -65,6 +66,8 @@ namespace fury
 	bool CompileOrLoadMetalShader(const ShaderCompileInput &input, ShaderModuleCompile &out,
 		bool *cacheHit, std::string &error);
 	bool CompileOrLoadVulkanShader(const ShaderCompileInput &input, ShaderModuleCompile &out,
+		bool *cacheHit, std::string &error);
+	bool CompileOrLoadWebGPUShader(const ShaderCompileInput &input, ShaderModuleCompile &out,
 		bool *cacheHit, std::string &error);
 
 	extern FURY_API int g_ShaderCompilerInvocations;

@@ -148,6 +148,8 @@ end
 
 local temporal = os.getenv("FURY_SCENARIO_TEMPORAL") == "1"
 local clustered_requested = os.getenv("FURY_CLUSTERED") == "1"
+local gpu_cluster_requested = os.getenv("FURY_GPU_CLUSTER") == "1"
+local visibility_requested = os.getenv("FURY_VISIBILITY") == "1"
 local cluster_debug = os.getenv("FURY_CLUSTER_DEBUG") or ""
 local camera_drift = os.getenv("FURY_CAMERA_DRIFT") == "1"
 local cluster_debug_cycle = os.getenv("FURY_CLUSTER_DEBUG_CYCLE") == "1"
@@ -588,6 +590,8 @@ local function on_init()
     -- never touch the scene's config.
     if cfg.hdr ~= nil then console_set("r.hdr", cfg.hdr and "1" or "0") end
     console_set("r.clustered", clustered_requested and "1" or "0")
+    console_set("r.clusterLod", gpu_cluster_requested and "1" or "0")
+    console_set("r.visibility", visibility_requested and "1" or "0")
     if rs then rs:SetPipelinePath(cfg.pipeline_path or scene_pipeline_path) end
     if rs and cfg.chain then
         rs:ClearChain()
@@ -599,6 +603,10 @@ local function on_init()
     PostProcess.LoadFromDirectory("Resource/PostProcess")
     if rs then
         Pipeline.ApplyRenderSettings(pl, rs)
+        if clustered_requested or gpu_cluster_requested or visibility_requested then
+            print(string.format("SCENARIO_ADVANCED clustered=%d clusterLod=%d visibility=%d",
+                clustered_requested and 1 or 0, gpu_cluster_requested and 1 or 0, visibility_requested and 1 or 0))
+        end
         print(string.format("render_scenario: hdr=%s csm=%s clustered=%s pipeline=%s",
             tostring(Console.Get("r.hdr") == "1"), tostring(Console.Get("r.csm") == "1"),
             tostring(Console.Get("r.clustered") == "1"), rs:GetPipelinePath()))

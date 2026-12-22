@@ -71,13 +71,13 @@ uniform vec4 lod_debug_color = vec4(0.0, 0.0, 0.0, 0.0);
 
 void main()
 {
-	vec3 lighting = texture(hdr_light, out_uv).rgb;
-	vec3 albedo = GBufferDecodeDiffuse(texture(gbuffer_diffuse, out_uv));
+	vec3 lighting = textureLod(hdr_light, out_uv, 0.0).rgb;
+	vec3 albedo = GBufferDecodeDiffuse(textureLod(gbuffer_diffuse, out_uv, 0.0));
 
 	vec3 ambient = vec3(u_ambient);
 	if (u_probe_enabled != 0)
 	{
-		vec4 probe = texture(hdr_probe, out_uv);
+		vec4 probe = textureLod(hdr_probe, out_uv, 0.0);
 		if (probe.a > 0.5)
 			ambient = probe.rgb;
 	}
@@ -92,12 +92,12 @@ void main()
 	// pass overwrites them)
 	if (u_atmosphere_enabled != 0)
 	{
-		float depth = texture(gbuffer_depth, out_uv).r;
+		float depth = textureLod(gbuffer_depth, out_uv, 0.0).r;
 		if (!GBufferIsFarDepth(depth))
 		{
 			float distKm = length(vs_pos) * depth * 0.00001;
 			float w = sqrt(clamp(distKm / u_ap_range, 0.0, 1.0));
-			vec4 ap = texture(u_ap_volume, vec3(out_uv, w));
+			vec4 ap = textureLod(u_ap_volume, vec3(out_uv, w), 0.0);
 			col = col * ap.a + ap.rgb;
 		}
 	}
@@ -106,7 +106,7 @@ void main()
 	// per-pixel correct (cloud in front of far terrain shows, behind hides)
 	if (u_clouds_enabled != 0)
 	{
-		vec4 cloud = texture(u_cloud_tex, out_uv);
+		vec4 cloud = textureLod(u_cloud_tex, out_uv, 0.0);
 		col = cloud.rgb + (1.0 - cloud.a) * col;
 	}
 

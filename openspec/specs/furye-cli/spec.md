@@ -33,10 +33,10 @@ The build SHALL produce a third executable `furye-cli` next to `fury` and `furye
 
 `furye-cli` SHALL add:
 
-- `cook <scene> [--texture-target legacy|modern] [--ddc <path>]` - runs the cook step per the `asset-cooking` spec and writes the cook manifest.
-- `package <scene> [--compression none|lz4] [--output <path>]` - runs cook if no fresh manifest exists, then packs per the `pak-packaging` spec.
+- `cook <scene> [--texture-target <target>] [--rhi <list>] [--ddc <path>]` - runs the cook step per the `asset-cooking` spec and writes the cook manifest. Texture-target values are defined by that spec; the RHI list accepts `opengl,vulkan,metal,webgpu` subject to host/target support.
+- `package <scene> [--compression none|lz4] [--rhi <list>] [--output <path>]` - runs cook if no fresh manifest exists, then packs per the `pak-packaging` spec.
 
-Each SHALL accept `--help` and print its own usage. Combined, `furye-cli package scene.bin` SHALL leave a deployable `scene.pak` next to the scene.
+Each SHALL accept `--help` and print its own usage. Combined, `furye-cli package scene.bin` SHALL leave a deployable `scene.pak` next to the scene. WebGPU reports SHALL distinguish compiled basic-renderer permutations from explicitly unsupported GPU-driven exclusions.
 
 #### Scenario: One-shot package
 
@@ -48,6 +48,11 @@ Each SHALL accept `--help` and print its own usage. Combined, `furye-cli package
 
 - **WHEN** a user runs `furye-cli cook scene.bin --texture-target legacy`
 - **THEN** the DDC is populated, the manifest is written, and no `.pak` is produced
+
+#### Scenario: WebGPU-only invocation
+
+- **WHEN** a user runs `furye-cli package scene.bin --rhi webgpu`
+- **THEN** only supported WGSL/reflection shader artifacts are packed and the report lists any advanced-path exclusions
 
 ### Requirement: `furye-cli` SHALL run editor Lua scripts headlessly
 

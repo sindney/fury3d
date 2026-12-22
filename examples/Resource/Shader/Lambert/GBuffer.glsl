@@ -243,7 +243,9 @@ void main()
 	if (!VisibilityResolveSurface())
 		discard;
 #endif
+	// Sample in uniform control flow for WGSL (before discard/varying branches).
 	vec4 texel = texture(diffuse_texture, out_uv);
+	vec3 mapNormal = texture(normal_texture, out_uv).xyz * 2.0 - 1.0;
 #ifdef ALPHA_TEST
 	if (texel.a * (1.0 - transparency) < u_alpha_cutoff)
 		discard;
@@ -259,7 +261,7 @@ void main()
 #ifdef BILLBOARD
 	if (u_billboard_normal_atlas > 0.5)
 	{
-		vec3 objectNormal = texture(normal_texture, out_uv).xyz * 2.0 - 1.0;
+		vec3 objectNormal = mapNormal;
 		if (dot(objectNormal, objectNormal) > 1e-6)
 			nrm = normalize(out_billboard_normal_matrix * objectNormal);
 	}
@@ -269,7 +271,6 @@ void main()
 	{
 		tangent = normalize(tangent);
 		vec3 bitangent = cross(nrm, tangent);
-		vec3 mapNormal = texture(normal_texture, out_uv).xyz * 2.0 - 1.0;
 		nrm = normalize(mat3(tangent, bitangent, nrm) * mapNormal);
 	}
 

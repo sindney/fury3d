@@ -17,7 +17,8 @@
     "feature_hdr_off": {
       "backends": [
         "opengl",
-        "metal"
+        "metal",
+        "webgpu"
       ],
       "capture_frame": 40,
       "requires": [
@@ -55,7 +56,8 @@
     "feature_hdr_on": {
       "backends": [
         "opengl",
-        "metal"
+        "metal",
+        "webgpu"
       ],
       "capture_frame": 40,
       "requires": [

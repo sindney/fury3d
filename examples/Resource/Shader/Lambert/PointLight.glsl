@@ -58,7 +58,7 @@ uniform samplerCube shadow_buffer;
 
 vec3 pos_from_depth(const in vec2 screenUV)
 {
- 	float depth = texture(gbuffer_depth, screenUV).r;
+	float depth = textureLod(gbuffer_depth, screenUV, 0.0).r;
 	vec3 view_ray = vec3(vs_pos.xy * (camera_far / vs_pos.z), camera_far);
 	return -view_ray * depth;
 }
@@ -115,7 +115,7 @@ void main()
 
 #ifdef PBR
 	// Sky mask — see SunLight.glsl.
-	if (GBufferIsFarDepth(texture(gbuffer_depth, screenUV).r))
+	if (GBufferIsFarDepth(textureLod(gbuffer_depth, screenUV, 0.0).r))
 	{
 		fragment_output = vec4(0.0);
 		return;
@@ -124,11 +124,11 @@ void main()
 
 	vec3 vs_surface_pos = pos_from_depth(screenUV);
 
-	vec4 raw_normal = texture(gbuffer_normal, screenUV);
+	vec4 raw_normal = textureLod(gbuffer_normal, screenUV, 0.0);
 	vec3 vs_normal = GBufferDecodeNormal(raw_normal);
 
 #ifdef PBR
-	vec4 diffuse = texture(gbuffer_diffuse, screenUV);
+	vec4 diffuse = textureLod(gbuffer_diffuse, screenUV, 0.0);
 	fragment_output = apply_lighting_pbr(vs_normal, vs_surface_pos,
 		GBufferDecodeDiffuse(diffuse), GBufferDecodeMetallic(diffuse),
 		GBufferDecodeRoughness(raw_normal));

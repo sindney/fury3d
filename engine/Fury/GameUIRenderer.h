@@ -12,6 +12,8 @@ namespace fury
 {
 	class Texture;
 
+	void ReleaseGameUIReplayResources();
+
 	// One frame of recorded UI draw data: built on the game thread by
 	// GameUIRenderer (via Context::Render), carried by the frame packet,
 	// replayed on the GL thread. Mirrors the Gui.cpp snapshot pattern.

@@ -88,7 +88,7 @@ namespace fury
 						RHIBackend backend;
 						if (RHI::BackendFromString(value, backend) && RHI::IsBackendSupported(backend) &&
 							RHI::BackendToString(backend) == ConsoleManager::CanonicalName(value)) return true;
-						error = "r.rhi must name a supported backend: opengl, vulkan, or metal where available";
+						error = "r.rhi must name a supported backend: opengl, vulkan, metal, or webgpu where available";
 						return false;
 					}));
 				entries.push_back(std::make_unique<ConsoleStartupReadOnlyVariable<bool>>("r.renderThread", true,

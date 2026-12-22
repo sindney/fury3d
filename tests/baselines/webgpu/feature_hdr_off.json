@@ -1,0 +1,25 @@
+{
+  "scenario": "feature_hdr_off",
+  "backend": "webgpu",
+  "approved_by": "render_baseline.py --update",
+  "meta": {
+    "name": "feature_hdr_off",
+    "backend": "webgpu",
+    "size": "1280x720",
+    "hdr": "false",
+    "cam": "MainCamera",
+    "time": "12.500",
+    "anim": "0.800",
+    "temporal": "0",
+    "particles": "37",
+    "pipeline": "",
+    "clustered": "0",
+    "clustered_effective": "0"
+  },
+  "tolerances": {
+    "mean_abs_diff": 1.0,
+    "max_abs_diff": 64,
+    "frac_gt_8": 0.001
+  },
+  "masks": []
+}

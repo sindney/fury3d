@@ -367,7 +367,10 @@ namespace fury
 		std::string error;
 		MeshStreamDescriptor source = LoadMeshStreamDescriptor(mesh->GetStreamContentKey(), ddc, error);
 		if (!error.empty() || source.lods.empty())
+		{
+			FURYW << "Mesh stream descriptor " << mesh->GetStreamContentKey() << " under " << ddc.Root() << ": " << error;
 			return false;
+		}
 		AssetStreamDescriptor descriptor;
 		descriptor.kind = AssetStreamKind::Mesh;
 		descriptor.streamMesh = true;

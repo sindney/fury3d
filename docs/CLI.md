@@ -241,7 +241,7 @@ fury game.pak --rhi=vulkan
 fury --rhi=metal          # bare flag: runs the default launcher script
 ```
 
-`--rhi` takes `opengl`, `vulkan`, or `metal` (also spelled `--rhi <name>`;
+`--rhi` takes `opengl`, `vulkan`, `metal`, or `webgpu` (also spelled `--rhi <name>`;
 at `argv[1]` only the `=` form is recognized). The active backend resolves
 at engine startup, first source winning:
 
@@ -252,21 +252,22 @@ at engine startup, first source winning:
 5. `Config/DefaultEngine.json`, then `Resource/Config/BaseEngine.json`
 6. platform default: `opengl`
 
-Platform support matrix: Windows `opengl, vulkan`; macOS
-`opengl, vulkan, metal`; Linux `opengl, vulkan`. A backend compiled out via
-CMake (`FURY_RHI_VULKAN=OFF` / `FURY_RHI_METAL=OFF`) counts as unsupported.
+Platform support matrix for the native runtime: Windows `opengl, vulkan, webgpu`;
+macOS `opengl, vulkan, metal, webgpu`; Linux `opengl, vulkan`. Native editor
+selection excludes WebGPU. A backend compiled out via CMake
+(`FURY_RHI_VULKAN=OFF`, `FURY_RHI_METAL=OFF`, or `FURY_RHI_WEBGPU=OFF`)
+counts as unsupported.
 An unknown or unsupported value logs a warning and resolves to `opengl`.
 After device creation the backend runs a probe (texture upload, trivial
 pipeline, one cleared+presented frame); any failure logs the failing step
 and re-initializes with `opengl` in the same launch. There is no runtime
 switching — changing the backend takes effect on the next launch.
 
-The matrix above is about compilation and platform gating. Of the three
-names, only `opengl` and `metal` create a real device today: the Vulkan
-device is a stub that logs "not implemented yet", fails the startup probe,
-and falls back to `opengl`. Vulkan remains useful on the cook side, where
-`furye-cli cook --rhi` can still produce and pack Vulkan shader artifacts
-(see the cook section).
+OpenGL, Vulkan, and Metal create native devices on their supported hosts.
+WebGPU creates a native Dawn device for the basic deferred runtime and rejects
+native editor selection. Its startup probe uses embedded WGSL; no DDC or host
+compiler is needed to create the device. See `docs/WEBGPU.md` for supported
+features, advanced-path exclusions, cook requirements, and validation commands.
 
 Headless CLI paths ignore the selection: `furye-cli` subcommands (`cook`,
 `package`) create no RHI device at all, and the capture tools
@@ -684,10 +685,10 @@ furye-cli cook <scene.json|.bin> [--texture-target legacy|modern]
   `<exe dir>/ktx`; see "KTX-Software tooling" below).
 - `--manifest <path>` - manifest output (default:
   `<scene-stem>.cookmanifest.json`).
-- `--rhi <list>` - shader targets: comma-separated `opengl,vulkan,metal`
-  (default: host platform backends). Artifacts cook even for targets
-  whose runtime is not implemented yet (Vulkan); a pak carrying only
-  Vulkan shader artifacts will not run until the Vulkan device lands.
+- `--rhi <list>` - shader targets: comma-separated
+  `opengl,vulkan,metal,webgpu` (default: host platform backends enabled in
+  the tool build). WebGPU emits the supported basic-renderer WGSL set and
+  lists compute/cluster/indirect/visibility permutations as exclusions.
 - `--verbose` / `-v` - echo each ktx invocation.
 
 **What it does.** Loads the scene headlessly and enumerates every
@@ -703,6 +704,8 @@ source hashes. Cook loads the existing `.clod` payloads and emits a
 `cluster_meshes` manifest section with schema, vertex, cluster, and group counts;
 it does not generate missing payloads. Package writes those artifacts under the
 same `cluster_meshes/CLOD_...clod` keys used by runtime pak resolution.
+For an isolated DDC, set `FURY_CLOD_ROOT` to the source `Resource/ClusterLOD`
+directory so scene loading and cook use the same payload location.
 
 **Format mapping.** Texture usage derives from the texture's cook
 settings (sRGB flag, normal-map binding, HDR source format):
@@ -741,9 +744,12 @@ shader compiles once per `--rhi` target through the ShaderCompiler
 chain (see `docs/ARCHITECTURE.md` §9.x): GLSL stage sources for
 OpenGL, SPIR-V for Vulkan, MSL plus a versioned reflection sidecar
 (version 2: globals block name/size/index, member offsets + defaults,
-stage-input locations) for Metal. The runtime loads the Metal MSL +
-reflection from the DDC or the pak on a hit and only invokes the
-compiler on a miss.
+stage-input locations) for Metal, and WGSL plus reflection schema 4 for
+WebGPU. WGSL retains the Slang SPIR-V front end and uses the pinned Tint
+revision, with separate texture/sampler bindings and normal/offscreen
+vertex entries. The runtime loads the matching backend artifacts from
+DDC or the pak on a hit and only invokes a compiler on a development miss;
+packaged WebGPU never invokes Slang or Tint. See `docs/WEBGPU.md`.
 
 Run the same discovery as a compile-only gate with `furye-cli shaderc --all`
 (optionally `--rhi=<list>`). It compiles both engine pipelines, the dynamic
@@ -775,7 +781,9 @@ backend, the define set, and the compiler version
 subfolders: `DDC/<hex[0:2]>/<hex[2:4]>/<full-hash>.<ext>` (`.ktx2` for
 textures; `.vert.glsl`/`.frag.glsl`/`.refl` for OpenGL,
 `.vert.spv`/`.frag.spv`/`.refl` for Vulkan, `.vert.metal`/`.frag.metal`/
-`.refl` for Metal), so no folder holds a large number of files. On a
+`.refl` for Metal, and `.vert.wgsl`/`.frag.wgsl`/`.refl` for WebGPU),
+so no folder holds a large number of files. WebGPU keys also include the
+Dawn/Tint revision and WGSL binding schema. On a
 hit the cached artifact is reused and no ktx process (or shader
 compiler) runs; a miss cooks and then stores the entry.
 
@@ -784,7 +792,7 @@ compiler) runs; a miss cooks and then stores the entry.
 `textures` array mapping each canonical path to its DDC file, BC format,
 dimensions, mip count, and sRGB flag, a `shaders` array mapping each
 cooked shader permutation to its backend (`opengl` / `vulkan` /
-`metal`), DDC files, and source shader, a `passthrough` array mapping
+`metal` / `webgpu`), DDC files, and source shader, a `passthrough` array mapping
 canonical paths to source files (with a reason; this includes the
 pipeline JSONs and every `.glsl`/`.json` file under `Resource/Shader`,
 `Resource/Pipeline`, and `Resource/PostProcess` as `shader-source`
@@ -831,9 +839,9 @@ manifest into the output pak:
 - every cooked shader artifact (per-backend stage blob + `.refl`
   reflection sidecar), keyed `DDC/<tiered path>` - the runtime resolves
   this key from the pak before falling back to the loose DDC, so a
-  Metal launch loads its MSL + reflection straight out of the pak
-  (verified by `tests/pak_pipeline.sh`). Vulkan artifacts ride along
-  when targeted, but the Vulkan runtime device is not implemented;
+  Metal launch loads MSL + reflection and a WebGPU launch loads WGSL +
+  reflection directly from the pak (verified by `tests/pak_pipeline.sh`
+  and the isolated WebGPU shader smoke);
 - every shader / pipeline / postprocess source under `Resource/Shader`,
   `Resource/Pipeline`, and `Resource/PostProcess`, as `shader-source`
   passthrough entries;

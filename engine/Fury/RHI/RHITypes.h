@@ -45,7 +45,8 @@ namespace fury
 	{
 		OPENGL = 0,
 		VULKAN,
-		METAL
+		METAL,
+		WEBGPU
 	};
 
 	// Sampler state is carried on the texture (GL texparam model); backends
@@ -195,6 +196,9 @@ namespace fury
 		int Components = 3;
 
 		bool Integer = false;
+
+		// Four 8-bit normalized components, as used by RmlUi colors.
+		bool ByteNormalized = false;
 	};
 
 	struct RHIMeshGeometryDesc

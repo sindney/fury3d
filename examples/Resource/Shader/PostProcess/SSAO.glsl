@@ -69,8 +69,8 @@ vec3 view_pos_from_depth(vec2 uv, float depth)
 
 void main()
 {
-	vec3 col = texture(scene, out_uv).rgb;
-	float depth = texture(gbuffer_depth, out_uv).r;
+	vec3 col = textureLod(scene, out_uv, 0.0).rgb;
+	float depth = textureLod(gbuffer_depth, out_uv, 0.0).r;
 
 	float ao = 1.0;
 
@@ -78,7 +78,7 @@ void main()
 	if (!GBufferIsFarDepth(depth))
 	{
 		vec3 pos = view_pos_from_depth(out_uv, depth);
-		vec4 nrm = texture(gbuffer_normal, out_uv);
+		vec4 nrm = textureLod(gbuffer_normal, out_uv, 0.0);
 		vec3 normal = normalize(GBufferDecodeNormal(nrm));
 
 	// Random per-pixel kernel rotation around the normal.
@@ -102,14 +102,13 @@ void main()
 		// project sample back to screen
 		vec4 clip = projection_matrix * vec4(samplePos, 1.0);
 		vec2 sampleUV = clip.xy / clip.w * 0.5 + 0.5;
-		if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0)
-			continue;
-
-		float sampleDepth = texture(gbuffer_depth, sampleUV).r;
-		float sampleViewZ = -sampleDepth * camera_far;
-
-		float rangeCheck = smoothstep(0.0, 1.0, u_radius / max(abs(pos.z - sampleViewZ), 1e-4));
-		occlusion += (sampleViewZ >= samplePos.z + u_bias ? 1.0 : 0.0) * rangeCheck;
+		if (sampleUV.x >= 0.0 && sampleUV.x <= 1.0 && sampleUV.y >= 0.0 && sampleUV.y <= 1.0)
+		{
+			float sampleDepth = textureLod(gbuffer_depth, sampleUV, 0.0).r;
+			float sampleViewZ = -sampleDepth * camera_far;
+			float rangeCheck = smoothstep(0.0, 1.0, u_radius / max(abs(pos.z - sampleViewZ), 1e-4));
+			occlusion += (sampleViewZ >= samplePos.z + u_bias ? 1.0 : 0.0) * rangeCheck;
+		}
 	}
 
 		ao = 1.0 - (occlusion / float(SAMPLE_COUNT)) * u_strength;

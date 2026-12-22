@@ -17,6 +17,9 @@
 #if FURY_RHI_VULKAN
 #include "Fury/RHI/Vulkan/VulkanProbeShader.h"
 #endif
+#if FURY_RHI_WEBGPU
+#include "Fury/RHI/WebGPU/RHIWebGPUDevice.h"
+#endif
 
 namespace fury
 {
@@ -29,6 +32,10 @@ namespace fury
 
 #if FURY_RHI_METAL
 	RHIDevice *CreateMetalDevice(const RHIWindowInfo &window);
+#endif
+
+#if FURY_RHI_WEBGPU
+	RHIDevice *CreateWebGPUDevice(const RHIWindowInfo &window);
 #endif
 
 	RHIDevice *GRHIDevice = nullptr;
@@ -61,6 +68,7 @@ namespace fury
 			case RHIBackend::OPENGL: return "opengl";
 			case RHIBackend::VULKAN: return "vulkan";
 			case RHIBackend::METAL: return "metal";
+			case RHIBackend::WEBGPU: return "webgpu";
 			}
 			return "unknown";
 		}
@@ -85,6 +93,11 @@ namespace fury
 				backend = RHIBackend::METAL;
 				return true;
 			}
+			if (lower == "webgpu" || lower == "wgpu")
+			{
+				backend = RHIBackend::WEBGPU;
+				return true;
+			}
 			return false;
 		}
 
@@ -98,6 +111,8 @@ namespace fury
 				return FURY_RHI_VULKAN != 0;
 			case RHIBackend::METAL:
 				return FURY_RHI_METAL != 0;
+			case RHIBackend::WEBGPU:
+				return FURY_RHI_WEBGPU != 0;
 			}
 			return false;
 		}
@@ -115,6 +130,12 @@ namespace fury
 				return PLATFORM_DESKTOP != 0;
 			case RHIBackend::METAL:
 				return PLATFORM_MACOS != 0;
+			case RHIBackend::WEBGPU:
+#if WITH_EDITOR
+				return false;
+#else
+				return PLATFORM_DESKTOP != 0;
+#endif
 			}
 			return false;
 		}
@@ -122,7 +143,7 @@ namespace fury
 		std::vector<RHIBackend> GetSupportedBackends()
 		{
 			std::vector<RHIBackend> result;
-			for (RHIBackend backend : { RHIBackend::OPENGL, RHIBackend::VULKAN, RHIBackend::METAL })
+			for (RHIBackend backend : { RHIBackend::OPENGL, RHIBackend::VULKAN, RHIBackend::METAL, RHIBackend::WEBGPU })
 			{
 				if (IsBackendSupported(backend))
 					result.push_back(backend);
@@ -150,6 +171,13 @@ namespace fury
 				}
 				if (!IsBackendSupported(backend))
 				{
+#if WITH_EDITOR
+					if (backend == RHIBackend::WEBGPU)
+					{
+						FURYW << "RHI backend 'webgpu' is runtime-only and unsupported for the editor; using 'opengl'";
+						return RHIBackend::OPENGL;
+					}
+#endif
 					FURYW << "RHI backend '" << value << "' (" << source
 						<< ") is not supported on this platform/build; using 'opengl'";
 					return RHIBackend::OPENGL;
@@ -213,6 +241,10 @@ namespace fury
 				return false;
 
 			const RHIBackend backend = GRHIDevice->GetBackend();
+#if FURY_RHI_WEBGPU
+			if (backend == RHIBackend::WEBGPU)
+				return static_cast<RHIWebGPUDevice *>(GRHIDevice)->ProbeActiveDevice(width, height);
+#endif
 
 			RHITextureDesc texDesc;
 			texDesc.Name = "RHIProbe";
@@ -329,18 +361,11 @@ namespace fury
 				return 1;
 			};
 
-			std::string source;
-			std::string include;
-			if (!FileUtil::LoadString("Resource/Shader/Probe/SH9Golden.glsl", source)
-				|| !FileUtil::LoadString("Resource/Shader/SH9.glsl", include))
+			std::string source, error;
+			if (!LoadShaderSource("Resource/Shader/Probe/SH9Golden.glsl", source, error))
 				return fail("shader fixture load failed");
-			const std::string directive = "#include \"../SH9.glsl\"";
-			const size_t includePosition = source.find(directive);
-			if (includePosition == std::string::npos)
-				return fail("include directive not found");
-			source.replace(includePosition, directive.size(), include);
 
-			const ShaderCompileInput input = BuildShaderCompileInput("RHISH9Golden", source, {}, false, false);
+			const ShaderCompileInput input = BuildShaderCompileInput("RHISH9Golden", source, {}, false, WITH_DBG_OVERLAY != 0);
 			auto sourceBlob = [](const std::string &text) {
 				RHIShaderBlob blob;
 				blob.Data.assign(text.begin(), text.end());
@@ -889,6 +914,11 @@ void main()
 			case RHIBackend::METAL:
 #if FURY_RHI_METAL
 				device = CreateMetalDevice(window);
+#endif
+				break;
+			case RHIBackend::WEBGPU:
+#if FURY_RHI_WEBGPU
+				device = CreateWebGPUDevice(window);
 #endif
 				break;
 			}

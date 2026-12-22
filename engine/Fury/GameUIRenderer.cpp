@@ -10,6 +10,7 @@
 #include "Fury/RenderThread.h"
 #include "Fury/RenderUtil.h"
 #include "Fury/Scene.h"
+#include "Fury/ShaderCache.h"
 #include "Fury/Texture.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/RHICommandList.h"
@@ -169,10 +170,25 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 			return false;
 
 		const auto backend = fury::GRHIDevice->GetBackend();
-		const char *vert = backend == fury::RHIBackend::METAL ? kUIVertMSL : (backend == fury::RHIBackend::VULKAN ? kUIVertVK : kUIVert);
-		const bool linearUiOutput = backend == fury::RHIBackend::VULKAN && !fury::GRHIDevice->GetCapabilities().SupportsUnormBackbufferView;
-		const char *frag = backend == fury::RHIBackend::METAL ? kUIFragMSL : (linearUiOutput ? kUIFragVK : kUIFrag);
-		s.module = fury::GRHIDevice->CreateShaderModule("GameUI", SourceBlob(vert), SourceBlob(frag), fury::RHIShaderBlob());
+		if (backend == fury::RHIBackend::WEBGPU)
+		{
+			std::string source, error;
+			if (!fury::LoadShaderSource("Resource/Shader/GameUI.glsl", source, error))
+			{
+				FURYW << "GameUI shader source failed: " << error;
+				return false;
+			}
+			const auto input = fury::BuildShaderCompileInput("Resource/Shader/GameUI.glsl", source, {}, false, WITH_DBG_OVERLAY != 0);
+			s.module = fury::GRHIDevice->CreateShaderModule(input.name,
+				SourceBlob(input.vertexSource.c_str()), SourceBlob(input.fragmentSource.c_str()), fury::RHIShaderBlob());
+		}
+		else
+		{
+			const char *vert = backend == fury::RHIBackend::METAL ? kUIVertMSL : (backend == fury::RHIBackend::VULKAN ? kUIVertVK : kUIVert);
+			const bool linearUiOutput = backend == fury::RHIBackend::VULKAN && !fury::GRHIDevice->GetCapabilities().SupportsUnormBackbufferView;
+			const char *frag = backend == fury::RHIBackend::METAL ? kUIFragMSL : (linearUiOutput ? kUIFragVK : kUIFrag);
+			s.module = fury::GRHIDevice->CreateShaderModule("GameUI", SourceBlob(vert), SourceBlob(frag), fury::RHIShaderBlob());
+		}
 		if (s.module == nullptr || !s.module->IsValid())
 		{
 			FURYW << "GameUI shader module failed";
@@ -185,6 +201,7 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 		vboDesc.Type = backend == fury::RHIBackend::VULKAN ? fury::RHIBufferType::STORAGE : fury::RHIBufferType::VERTEX;
 		vboDesc.Usage = fury::RHIBufferUsage::DYNAMIC;
 		vboDesc.Size = 0;
+		vboDesc.Stride = sizeof(Rml::Vertex);
 		s.vbo = fury::GRHIDevice->CreateBuffer(vboDesc);
 
 		fury::RHIBufferDesc eboDesc;
@@ -224,6 +241,11 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 
 namespace fury
 {
+	void ReleaseGameUIReplayResources()
+	{
+		ReplayState() = UIReplayRHI{};
+	}
+
 	void GameUIRenderer::BeginBuild(const Rml::Vector2i &dimensions)
 	{
 		m_Build = std::make_shared<GameUIFrameData>();
@@ -288,6 +310,24 @@ namespace fury
 		else
 			cmd->SetVertexBuffer(s.vbo);
 		cmd->SetIndexBuffer(s.ebo);
+		if (GRHIDevice->GetBackend() == fury::RHIBackend::WEBGPU)
+		{
+			fury::RHIMeshGeometryDesc geometry;
+			geometry.MeshName = "GameUI";
+			geometry.ChannelCount = 3;
+			const char *names[3] = { "inPos", "inColor", "inUV" };
+			const int components[3] = { 2, 4, 2 };
+			for (int i = 0; i < 3; ++i)
+			{
+				geometry.Channels[i].Name = names[i];
+				geometry.Channels[i].Attrib = i;
+				geometry.Channels[i].Buffer = s.vbo;
+				geometry.Channels[i].Empty = false;
+				geometry.Channels[i].Components = components[i];
+			}
+			geometry.Channels[1].ByteNormalized = true;
+			cmd->SetMeshGeometry(geometry);
+		}
 
 		for (const auto &batch : frame->batches)
 		{

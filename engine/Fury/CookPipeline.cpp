@@ -127,14 +127,42 @@ namespace fury
 			std::vector<std::string> defines;
 		};
 
+		const char *WebGPUExclusionReason(const ShaderWork &item)
+		{
+			if (!item.input.computeSource.empty()) return "compute/SSBO";
+			if (item.shader == "Resource/Shader/VisibilityHardware.glsl"
+				|| item.shader == "Resource/Shader/Lambert/ClusteredLight.glsl"
+				|| item.shader == "Resource/Shader/ClusterGridDebug.glsl"
+				|| item.shader == "Resource/Shader/ClusterLightCountDebug.glsl")
+				return "GPU cluster/visibility";
+			for (const auto &define : item.defines)
+			{
+				if (define == "INSTANCE_SSBO" || define == "CLUSTER_BASE_INSTANCE"
+					|| define.compare(0, 11, "VISIBILITY_") == 0)
+					return "indirect/GPU cluster/visibility";
+			}
+			return nullptr;
+		}
+
 		bool CookShaderSupportsTarget(const ShaderWork &item, ShaderTarget target)
 		{
+			if (target == ShaderTarget::WebGPU)
+				return WebGPUExclusionReason(item) == nullptr;
 			if (target != ShaderTarget::Metal)
 				return true;
 			if (item.shader == "Resource/Shader/VisibilityHardware.glsl")
 				return false;
 			return item.shader != "Resource/Shader/VisibilitySoftware.glsl"
 				|| std::find(item.defines.begin(), item.defines.end(), "VISIBILITY_PACKED64") == item.defines.end();
+		}
+
+		void AddShaderExclusion(CookResult &result, const ShaderWork &item, ShaderTarget target)
+		{
+			if (target != ShaderTarget::WebGPU || CookShaderSupportsTarget(item, target)) return;
+			const std::string entry = item.shader + " [" + item.permutation + "] webgpu: "
+				+ WebGPUExclusionReason(item);
+			if (std::find(result.shaderExclusions.begin(), result.shaderExclusions.end(), entry) == result.shaderExclusions.end())
+				result.shaderExclusions.push_back(entry);
 		}
 
 		std::string ToLower(const std::string& s)
@@ -579,7 +607,7 @@ namespace fury
 				ShaderTarget target;
 				if (!ParseShaderTarget(name, target))
 				{
-					error = "unknown --rhi backend '" + name + "' (expected opengl,vulkan,metal)";
+					error = "unknown --rhi backend '" + name + "' (expected opengl,vulkan,metal,webgpu)";
 					return false;
 				}
 				if (std::find(targets.begin(), targets.end(), target) == targets.end())
@@ -719,6 +747,8 @@ namespace fury
 				{ "Resource/Shader/Atmosphere/VolumetricClouds.glsl", {} },
 				{ "Resource/Shader/Atmosphere/CloudNoiseGen.glsl", {} },
 				{ "Resource/Shader/GBufferPreview.glsl", {} },
+				{ "Resource/Shader/Probe/SH9Golden.glsl", {} },
+				{ "Resource/Shader/GameUI.glsl", {} },
 				{ "Resource/Shader/ClusterGridDebug.glsl", {} },
 				{ "Resource/Shader/ClusterLightCountDebug.glsl", {} }
 			};
@@ -744,7 +774,9 @@ namespace fury
 				rapidjson::Document doc;
 				if (!loadJson(entry.path().string(), doc) || !doc.HasMember("shader") || !doc["shader"].IsString())
 					continue;
-				if (!addShader(doc["shader"].GetString(), {}, entry.path().stem().string()))
+				const std::string shaderPath = doc["shader"].GetString();
+				if (!addShader(shaderPath, {}, shaderPath)
+					|| !addShader(shaderPath, { "LDR" }, shaderPath + "|ldr"))
 					return false;
 			}
 			return true;
@@ -988,6 +1020,8 @@ namespace fury
 			targetNames += (targetNames.empty() ? "" : ",") + std::string(ShaderTargetName(target));
 		for (const auto &item : work)
 		{
+			for (ShaderTarget target : targets)
+				AddShaderExclusion(result, item, target);
 			const bool metal = std::find(targets.begin(), targets.end(), ShaderTarget::Metal) != targets.end()
 				&& CookShaderSupportsTarget(item, ShaderTarget::Metal);
 			if (std::none_of(targets.begin(), targets.end(),
@@ -995,6 +1029,8 @@ namespace fury
 				continue;
 			ShaderCompileInput compileInput = item.input;
 			compileInput.emitMsl = metal;
+			compileInput.emitWgsl = std::find(targets.begin(), targets.end(), ShaderTarget::WebGPU) != targets.end()
+				&& CookShaderSupportsTarget(item, ShaderTarget::WebGPU);
 			ShaderModuleCompile compiled;
 			if (!CompileGlslToMSL(compileInput, compiled))
 			{
@@ -1004,6 +1040,7 @@ namespace fury
 			for (ShaderTarget target : targets)
 				result.shadersCooked += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		}
+		std::sort(result.shaderExclusions.begin(), result.shaderExclusions.end());
 		return result;
 	}
 
@@ -1412,6 +1449,8 @@ namespace fury
 		g_ShaderCompilerInvocations = 0;
 		for (auto &item : shaderWork)
 		{
+			for (ShaderTarget target : shaderTargets)
+				AddShaderExclusion(result, item, target);
 			ShaderModuleCompile compiled;
 			bool hasCompiled = false;
 			for (ShaderTarget target : shaderTargets)
@@ -1432,6 +1471,8 @@ namespace fury
 						ShaderCompileInput compileInput = item.input;
 						compileInput.emitMsl = CookShaderSupportsTarget(item, ShaderTarget::Metal)
 							&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::Metal) != shaderTargets.end();
+						compileInput.emitWgsl = CookShaderSupportsTarget(item, ShaderTarget::WebGPU)
+							&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::WebGPU) != shaderTargets.end();
 						if (!CompileGlslToMSL(compileInput, compiled))
 						{
 							result.error = compiled.error;
@@ -1513,6 +1554,7 @@ namespace fury
 			[](const PassthroughEntry& a, const PassthroughEntry& b) { return a.key < b.key; });
 		result.unresolved.assign(unresolvedSet.begin(), unresolvedSet.end());
 		std::sort(result.unresolved.begin(), result.unresolved.end());
+		std::sort(result.shaderExclusions.begin(), result.shaderExclusions.end());
 
 		std::string manifestPath = opts.manifestOut;
 		if (manifestPath.empty())

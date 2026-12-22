@@ -1,6 +1,7 @@
 #ifndef _FURY_SHADER_COMPILER_H_
 #define _FURY_SHADER_COMPILER_H_
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,50 @@
 
 namespace fury
 {
+	struct WgslBinding
+	{
+		std::string name;
+
+		// "uniform_buffer", "sampled_texture", "depth_texture", "sampler", ...
+		std::string resourceType;
+
+		std::string dimension;
+
+		std::string sampledKind;
+
+		std::string samplerType;
+
+		std::string imageFormat;
+
+		int group = -1;
+
+		int binding = -1;
+
+		// 1 = vertex, 2 = fragment.
+		unsigned int stageVisibility = 0;
+
+		bool comparison = false;
+
+		uint64_t size = 0;
+
+		uint64_t sizeNoPadding = 0;
+
+		int arraySize = -1;
+	};
+
+	struct WgslSamplerPair
+	{
+		int textureGroup = -1;
+
+		int textureBinding = -1;
+
+		int samplerGroup = -1;
+
+		int samplerBinding = -1;
+
+		unsigned int stageVisibility = 0;
+	};
+
 	// One stage of a compiled shader module: MSL source + the reflection data
 	// the Metal backend binds with. Loose GLSL uniforms arrive packed into a
 	// single globals block (Slang's "globalParams"); textures/samplers/buffers
@@ -16,6 +61,18 @@ namespace fury
 	struct ShaderStageCompile
 	{
 		std::string msl;
+
+		std::string wgsl;
+
+		std::string wgslEntryPoint = "main";
+
+		std::string wgslOffscreenEntryPoint;
+
+		unsigned int stageVisibility = 0;
+
+		std::vector<WgslBinding> wgslBindings;
+
+		std::vector<WgslSamplerPair> wgslSamplerPairs;
 
 		std::vector<unsigned char> spirv;
 
@@ -100,6 +157,8 @@ namespace fury
 		std::vector<std::pair<std::string, std::string>> defines;
 
 		bool emitMsl = true;
+
+		bool emitWgsl = false;
 	};
 
 	// Pluggable GLSL cross-compiler interface. Outputs include SPIR-V, MSL,

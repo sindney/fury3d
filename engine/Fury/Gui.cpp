@@ -73,6 +73,11 @@ namespace fury
 		{
 			m_Window = window;
 			m_GlobalScale = scale;
+			if (GRHIDevice != nullptr && GRHIDevice->GetBackend() == RHIBackend::WEBGPU)
+			{
+				FURYI << "ImGui overlay unavailable on WebGPU";
+				return false;
+			}
 
 			IMGUI_CHECKVERSION();
 			ImGui::CreateContext();

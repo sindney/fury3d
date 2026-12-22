@@ -52,3 +52,6 @@
 [submodule "engine/ThirdParty/SDL"]
 	path = engine/ThirdParty/SDL
 	url = https://github.com/libsdl-org/SDL.git
+[submodule "engine/ThirdParty/dawn"]
+	path = engine/ThirdParty/dawn
+	url = https://dawn.googlesource.com/dawn

@@ -23,6 +23,7 @@
 #include "Fury/ConfigLayers.h"
 #include "Fury/GLLoader.h"
 #include "Fury/GameUI.h"
+#include "Fury/GameUIRenderer.h"
 #include "Fury/GpuDump.h"
 #include "Fury/Gui.h"
 #include "Fury/InputUtil.h"
@@ -40,6 +41,7 @@
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
 #include "Fury/ThreadUtil.h"
+#include "Fury/Texture.h"
 #include "Fury/Vector4.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -634,6 +636,10 @@ namespace fury
 		UiTestHost::DestroyEngine();
 #endif
 		Editor::SetWindowForPersistence(nullptr);
+		ReleaseGameUIReplayResources();
+		ReleaseRenderUtilResources();
+		Texture::ReleaseTempories();
+		RenderThread::Get().Stop();
 
 		RHI::DestroyDevice();
 
@@ -1098,6 +1104,12 @@ namespace fury
 					FURYE << "screenshot capture failed for path '"
 						<< opts.screenshot_path << "'";
 					if (opts.exit_code_out) *opts.exit_code_out = 1;
+				}
+				if (std::getenv("FURY_WEBGPU_STATS") != nullptr)
+				{
+					const auto metrics = RenderMetrics::GetSnapshot();
+					FURYI << "WebGPU frame stats: game_ms=" << metrics.gameFrameSeconds * 1000.0
+						<< " render_cpu_ms=" << metrics.renderCpuMilliseconds;
 				}
 				running = false;
 			}
