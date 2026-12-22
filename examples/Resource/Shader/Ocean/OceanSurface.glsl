@@ -11,6 +11,7 @@
 // and SSAO gates off it via the roughness alpha.
 
 #include "../GBufferCommon.glsl"
+#include "../ShadowCommon.glsl"
 
 #ifdef VERTEX_SHADER
 
@@ -171,16 +172,15 @@ uniform int u_debug_view;    // 0 off, 1 foam, 2 displacement, 3 wireframe
 uniform float u_disp_debug_scale;
 uniform vec3 u_debug_color;  // per-piece wireframe color (debug 3)
 
-vec4 sample_pack(sampler2DArray arr, vec2 xz, float tile)
+vec4 sample_pack(sampler2DArray arr, vec2 uv, vec2 uvDx, vec2 uvDy)
 {
-	vec2 uv = xz / tile;
 	float ft = u_time / u_loop_seconds * u_frames;
 	float f0 = floor(ft);
 	float tl = ft - f0;
 	float i0 = mod(f0, u_frames);
 	float i1 = mod(f0 + 1.0, u_frames);
-	vec4 a = texture(arr, vec3(uv, i0));
-	vec4 b = texture(arr, vec3(uv, i1));
+	vec4 a = textureGrad(arr, vec3(uv, i0), uvDx, uvDy);
+	vec4 b = textureGrad(arr, vec3(uv, i1), uvDx, uvDy);
 	return mix(a, b, tl); // xyz = normal *0.5+0.5, a = foam copy
 }
 
@@ -188,16 +188,15 @@ vec4 sample_pack(sampler2DArray arr, vec2 xz, float tile)
 // baked frame rate even after the bake-side Nyquist rolloff, so its
 // detail plays at 1/4 speed - reads as flowing texture instead of
 // morphing (temporal aliasing)
-vec4 sample_pack_ts(sampler2DArray arr, vec2 xz, float tile, float tScale)
+vec4 sample_pack_ts(sampler2DArray arr, vec2 uv, vec2 uvDx, vec2 uvDy, float tScale)
 {
-	vec2 uv = xz / tile;
 	float ft = u_time * tScale / u_loop_seconds * u_frames;
 	float f0 = floor(ft);
 	float tl = ft - f0;
 	float i0 = mod(f0, u_frames);
 	float i1 = mod(f0 + 1.0, u_frames);
-	vec4 a = texture(arr, vec3(uv, i0));
-	vec4 b = texture(arr, vec3(uv, i1));
+	vec4 a = textureGrad(arr, vec3(uv, i0), uvDx, uvDy);
+	vec4 b = textureGrad(arr, vec3(uv, i1), uvDx, uvDy);
 	return mix(a, b, tl);
 }
 
@@ -244,10 +243,10 @@ float csm_shadow(vec3 worldPos)
 	// pass feeds it the view-space position too)
 	vec4 sc = shadow_matrix_csm[index] * vp;
 	sc = sc / sc.w;
-	if (sc.z > 1.0)
+	if (sc.z > 1.0 || !ShadowUvInside(sc.xy))
 		return 1.0;
 	float bias = 0.0005;
-	return sc.z - bias < texture(shadow_buffer_csm, vec3(sc.xy, float(index))).x ? 1.0 : 0.0;
+	return sc.z - bias < ShadowDepth2DArray(shadow_buffer_csm, sc.xy, float(index)) ? 1.0 : 0.0;
 }
 
 void main()
@@ -256,6 +255,19 @@ void main()
 	// every pass that shares gbuffer_depth must write it (Forward/Particle
 	// precedent). Written before any early return: undefined otherwise.
 	gl_FragDepth = GBufferLinearDepth(-v_view_pos.z, camera_far);
+
+	vec2 swellUV = v_world_pos.xz / u_swell_tile;
+	vec2 swellAltUV = (kRot37 * v_world_pos.xz + vec2(51700.0, 29300.0)) / (u_swell_tile * 0.62);
+	vec2 rippleUV = v_world_pos.xz / u_ripple_tile;
+	vec2 chopUV = v_world_pos.xz / u_chop_tile;
+	vec2 chopAltUV = (kRot37 * v_world_pos.xz + vec2(73100.0, 38900.0)) / (u_chop_tile * 1.37);
+	vec2 rippleAltUV = (kRot37 * v_world_pos.xz + vec2(17700.0, 62300.0)) / (u_ripple_tile * 1.37);
+	vec2 swellDx = dFdx(swellUV), swellDy = dFdy(swellUV);
+	vec2 swellAltDx = dFdx(swellAltUV), swellAltDy = dFdy(swellAltUV);
+	vec2 rippleDx = dFdx(rippleUV), rippleDy = dFdy(rippleUV);
+	vec2 chopDx = dFdx(chopUV), chopDy = dFdy(chopUV);
+	vec2 chopAltDx = dFdx(chopAltUV), chopAltDy = dFdy(chopAltUV);
+	vec2 rippleAltDx = dFdx(rippleAltUV), rippleAltDy = dFdy(rippleAltUV);
 
 	if (u_debug_view == 2) // displacement heatmap: R = crest, B = trough (full at 80 cm)
 	{
@@ -278,12 +290,11 @@ void main()
 	// flat + fogged; normals would be up and foam zero anyway)
 	if (u_waves_valid != 0 && v_band_fade.x + v_band_fade.z > 0.0001)
 	{
-		packS = sample_pack(u_nrm_swell, v_world_pos.xz, u_swell_tile);
+		packS = sample_pack(u_nrm_swell, swellUV, swellDx, swellDy);
 		// anti-tile: blend a rotated 0.62x-tile copy so the 100 m swell
 		// period stops reading from elevated views
-		vec3 ns2 = sample_pack(u_nrm_swell,
-			kRot37 * v_world_pos.xz + vec2(51700.0, 29300.0), u_swell_tile * 0.62).xyz * 2.0 - 1.0;
-		packR = sample_pack(u_nrm_ripple, v_world_pos.xz, u_ripple_tile);
+		vec3 ns2 = sample_pack(u_nrm_swell, swellAltUV, swellAltDx, swellAltDy).xyz * 2.0 - 1.0;
+		packR = sample_pack(u_nrm_ripple, rippleUV, rippleDx, rippleDy);
 		vec3 ns = packS.xyz * 2.0 - 1.0;
 		vec3 nr = packR.xyz * 2.0 - 1.0;
 		ns.xz = mix(ns.xz, ns2.xz, 0.35);
@@ -299,10 +310,9 @@ void main()
 		// down-sun white-out into glints.
 		if (u_chop_valid != 0 && v_band_fade.w > 0.0001)
 		{
-			vec4 packC = sample_pack_ts(u_nrm_chop, v_world_pos.xz, u_chop_tile, 0.25);
+			vec4 packC = sample_pack_ts(u_nrm_chop, chopUV, chopDx, chopDy, 0.25);
 			vec3 nc = packC.xyz * 2.0 - 1.0;
-			vec3 nc2 = sample_pack_ts(u_nrm_chop,
-				kRot37 * v_world_pos.xz + vec2(73100.0, 38900.0), u_chop_tile * 1.37, 0.25).xyz * 2.0 - 1.0;
+			vec3 nc2 = sample_pack_ts(u_nrm_chop, chopAltUV, chopAltDx, chopAltDy, 0.25).xyz * 2.0 - 1.0;
 			nc.xz = mix(nc.xz, nc2.xz, 0.4);
 			nxz += nc.xz * v_band_fade.w * 4.0;
 			foamChop = packC.a * v_band_fade.w;
@@ -312,8 +322,7 @@ void main()
 		// foam gate: a rotated rescaled fetch of the ripple band's foam copy
 		// breaks the 8 m crest-to-crest regularity (the big swell-scale gate
 		// used to paint the 373 m blobs the user flagged as fake)
-		foamGateRipple = sample_pack(u_nrm_ripple,
-			kRot37 * v_world_pos.xz + vec2(17700.0, 62300.0), u_ripple_tile * 1.37).a;
+		foamGateRipple = sample_pack(u_nrm_ripple, rippleAltUV, rippleAltDx, rippleAltDy).a;
 	}
 	n = normalize(vec3(n.x * u_normal_strength, 1.0, n.z * u_normal_strength));
 	// distance flatten: detail never exceeds the pixel footprint (~80% flat
@@ -324,7 +333,7 @@ void main()
 	// water column depth from the pre-pass scene depth copy; the gbuffer
 	// depth is already linear (viewZ / far), so scene depth = d * far
 	vec2 screenUV = gl_FragCoord.xy / u_rt_size;
-	float sceneLinear = texture(u_scene_depth, screenUV).x * camera_far;
+	float sceneLinear = textureLod(u_scene_depth, screenUV, 0.0).x * camera_far;
 	float waterLinear = -v_view_pos.z;
 	float depthDiff = max(sceneLinear - waterLinear, 0.0);
 
@@ -421,7 +430,7 @@ void main()
 	vec3 fogCol = horizonCol;
 	if (u_atmosphere_enabled != 0)
 	{
-		skyCol = texture(u_skyview_lut, skyview_uv(rdir, u_sun_dir)).rgb;
+		skyCol = textureLod(u_skyview_lut, skyview_uv(rdir, u_sun_dir), 0.0).rgb;
 		// fog target: the horizon glow row toward the fragment. muH + 0.05:
 		// the boundary row itself bilinearly mixes the below-horizon ground
 		// bounce (a warm band at noon)
@@ -430,8 +439,8 @@ void main()
 		vec3 dirH = normalize(fragH);
 		float r = u_bottom_radius + u_view_height;
 		float muH = -sqrt(max(0.0, r * r - u_bottom_radius * u_bottom_radius)) / r;
-		fogCol = texture(u_skyview_lut,
-			skyview_uv(normalize(vec3(dirH.x, muH + 0.05, dirH.z)), u_sun_dir)).rgb;
+		fogCol = textureLod(u_skyview_lut,
+			skyview_uv(normalize(vec3(dirH.x, muH + 0.05, dirH.z)), u_sun_dir), 0.0).rgb;
 	}
 	col += fres * skyCol * 0.4;
 
@@ -450,7 +459,7 @@ void main()
 	{
 		float distKm = length(v_view_pos) * 0.00001;
 		float w = sqrt(clamp(distKm / u_ap_range, 0.0, 1.0));
-		vec4 ap = texture(u_ap_volume, vec3(screenUV, w));
+		vec4 ap = textureLod(u_ap_volume, vec3(screenUV, w), 0.0);
 		col = col * ap.a + ap.rgb;
 	}
 	col = mix(col, fogCol, fogF);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -16,6 +17,7 @@
 #include "Fury/FileUtil.h"
 #include "Fury/HashUtil.h"
 #include "Fury/Log.h"
+#include "Fury/WgslCompiler.h"
 
 namespace fury
 {
@@ -119,6 +121,7 @@ namespace fury
 				case ShaderTarget::OpenGL: return { ".comp.glsl", ".refl" };
 				case ShaderTarget::Vulkan: return { ".comp.spv", ".refl" };
 				case ShaderTarget::Metal: return { ".comp.metal", ".refl" };
+				case ShaderTarget::WebGPU: return {};
 				}
 			}
 			switch (target)
@@ -129,6 +132,8 @@ namespace fury
 				return { ".vert.spv", ".frag.spv", ".refl" };
 			case ShaderTarget::Metal:
 				return { ".vert.metal", ".frag.metal", ".refl" };
+			case ShaderTarget::WebGPU:
+				return { ".vert.wgsl", ".frag.wgsl", ".refl" };
 			}
 			return {};
 		}
@@ -226,6 +231,63 @@ namespace fury
 			return std::vector<unsigned char>(text, text + buffer.GetSize());
 		}
 
+		rapidjson::Value SerializeWgslStage(const ShaderStageCompile &stage,
+			rapidjson::Document::AllocatorType &allocator)
+		{
+			rapidjson::Value out = SerializeStage(stage, allocator);
+			AddString(out, "wgslEntryPoint", stage.wgslEntryPoint, allocator);
+			AddString(out, "wgslOffscreenEntryPoint", stage.wgslOffscreenEntryPoint, allocator);
+			rapidjson::Value bindings(rapidjson::kArrayType);
+			for (const auto &b : stage.wgslBindings)
+			{
+				rapidjson::Value item(rapidjson::kObjectType);
+				AddString(item, "name", b.name, allocator);
+				AddString(item, "resourceType", b.resourceType, allocator);
+				AddString(item, "dimension", b.dimension, allocator);
+				AddString(item, "sampledKind", b.sampledKind, allocator);
+				AddString(item, "samplerType", b.samplerType, allocator);
+				AddString(item, "imageFormat", b.imageFormat, allocator);
+				item.AddMember("group", b.group, allocator);
+				item.AddMember("binding", b.binding, allocator);
+				item.AddMember("stageVisibility", b.stageVisibility, allocator);
+				item.AddMember("comparison", b.comparison, allocator);
+				item.AddMember("size", b.size, allocator);
+				item.AddMember("sizeNoPadding", b.sizeNoPadding, allocator);
+				item.AddMember("arraySize", b.arraySize, allocator);
+				bindings.PushBack(item, allocator);
+			}
+			out.AddMember("wgslBindings", bindings, allocator);
+			rapidjson::Value pairs(rapidjson::kArrayType);
+			for (const auto &p : stage.wgslSamplerPairs)
+			{
+				rapidjson::Value item(rapidjson::kObjectType);
+				item.AddMember("textureGroup", p.textureGroup, allocator);
+				item.AddMember("textureBinding", p.textureBinding, allocator);
+				item.AddMember("samplerGroup", p.samplerGroup, allocator);
+				item.AddMember("samplerBinding", p.samplerBinding, allocator);
+				item.AddMember("stageVisibility", p.stageVisibility, allocator);
+				pairs.PushBack(item, allocator);
+			}
+			out.AddMember("wgslSamplerPairs", pairs, allocator);
+			return out;
+		}
+
+		std::vector<unsigned char> SerializeWgslReflection(const ShaderModuleCompile &compiled)
+		{
+			rapidjson::Document doc;
+			doc.SetObject();
+			auto &allocator = doc.GetAllocator();
+			doc.AddMember("version", 4, allocator);
+			doc.AddMember("wgslSchemaVersion", WgslBindingSchemaVersion, allocator);
+			doc.AddMember("vertex", SerializeWgslStage(compiled.vertex, allocator), allocator);
+			doc.AddMember("fragment", SerializeWgslStage(compiled.fragment, allocator), allocator);
+			rapidjson::StringBuffer buffer;
+			rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+			doc.Accept(writer);
+			const char *text = buffer.GetString();
+			return std::vector<unsigned char>(text, text + buffer.GetSize());
+		}
+
 		bool ReadString(const rapidjson::Value &object, const char *name, std::string &out)
 		{
 			if (!object.HasMember(name) || !object[name].IsString())
@@ -292,8 +354,105 @@ namespace fury
 			return true;
 		}
 
-		bool DeserializeReflection(const std::vector<unsigned char> &bytes, ShaderModuleCompile &out, bool compute)
+		bool ReadWgslStage(const rapidjson::Value &value, unsigned int stageVisibility,
+			ShaderStageCompile &out)
 		{
+			out.stageVisibility = stageVisibility;
+			if (!value.IsObject() || !value.HasMember("wgslBindings") || !value["wgslBindings"].IsArray()
+				|| !value.HasMember("wgslSamplerPairs") || !value["wgslSamplerPairs"].IsArray()
+				|| !ReadString(value, "wgslEntryPoint", out.wgslEntryPoint)
+				|| !ReadString(value, "wgslOffscreenEntryPoint", out.wgslOffscreenEntryPoint)
+				|| (stageVisibility == 1 && out.wgslOffscreenEntryPoint.empty()))
+				return false;
+			std::vector<std::pair<int, int>> points;
+			for (const auto &item : value["wgslBindings"].GetArray())
+			{
+				WgslBinding b;
+				if (!item.IsObject()
+					|| !ReadString(item, "name", b.name)
+					|| !ReadString(item, "resourceType", b.resourceType)
+					|| !ReadString(item, "dimension", b.dimension)
+					|| !ReadString(item, "sampledKind", b.sampledKind)
+					|| !ReadString(item, "samplerType", b.samplerType)
+					|| !ReadString(item, "imageFormat", b.imageFormat)
+					|| !item.HasMember("group") || !item["group"].IsInt()
+					|| !item.HasMember("binding") || !item["binding"].IsInt()
+					|| !item.HasMember("stageVisibility") || !item["stageVisibility"].IsUint()
+					|| !item.HasMember("comparison") || !item["comparison"].IsBool()
+					|| !item.HasMember("size") || !item["size"].IsUint64()
+					|| !item.HasMember("sizeNoPadding") || !item["sizeNoPadding"].IsUint64()
+					|| !item.HasMember("arraySize") || !item["arraySize"].IsInt())
+					return false;
+				b.group = item["group"].GetInt();
+				b.binding = item["binding"].GetInt();
+				b.stageVisibility = item["stageVisibility"].GetUint();
+				b.comparison = item["comparison"].GetBool();
+				b.size = item["size"].GetUint64();
+				b.sizeNoPadding = item["sizeNoPadding"].GetUint64();
+				b.arraySize = item["arraySize"].GetInt();
+				if (b.group != static_cast<int>(stageVisibility == 1 ? 0 : 1) || b.binding < 0
+					|| b.stageVisibility != stageVisibility || b.sizeNoPadding > b.size
+					|| (b.arraySize < -1))
+					return false;
+				const auto point = std::make_pair(b.group, b.binding);
+				if (std::find(points.begin(), points.end(), point) != points.end())
+					return false;
+				points.push_back(point);
+				if (b.resourceType == "uniform_buffer")
+				{
+					if (b.binding != 0 || b.size != out.globalsBlockSize)
+						return false;
+				}
+				out.wgslBindings.push_back(std::move(b));
+			}
+			for (const auto &item : value["wgslSamplerPairs"].GetArray())
+			{
+				WgslSamplerPair p;
+				if (!item.IsObject()
+					|| !item.HasMember("textureGroup") || !item["textureGroup"].IsInt()
+					|| !item.HasMember("textureBinding") || !item["textureBinding"].IsInt()
+					|| !item.HasMember("samplerGroup") || !item["samplerGroup"].IsInt()
+					|| !item.HasMember("samplerBinding") || !item["samplerBinding"].IsInt()
+					|| !item.HasMember("stageVisibility") || !item["stageVisibility"].IsUint())
+					return false;
+				p.textureGroup = item["textureGroup"].GetInt();
+				p.textureBinding = item["textureBinding"].GetInt();
+				p.samplerGroup = item["samplerGroup"].GetInt();
+				p.samplerBinding = item["samplerBinding"].GetInt();
+				p.stageVisibility = item["stageVisibility"].GetUint();
+				if (p.stageVisibility != stageVisibility)
+					return false;
+				out.wgslSamplerPairs.push_back(p);
+			}
+			return true;
+		}
+
+		bool DeserializeWgslReflection(const std::vector<unsigned char> &bytes, ShaderModuleCompile &out)
+		{
+			rapidjson::Document doc;
+			doc.Parse(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+			if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("version") || !doc["version"].IsInt()
+				|| doc["version"].GetInt() != 4
+				|| !doc.HasMember("wgslSchemaVersion") || !doc["wgslSchemaVersion"].IsUint()
+				|| doc["wgslSchemaVersion"].GetUint() != WgslBindingSchemaVersion
+				|| !doc.HasMember("vertex") || !doc.HasMember("fragment"))
+				return false;
+			if (!DeserializeStage(doc["vertex"], out.vertex)
+				|| !DeserializeStage(doc["fragment"], out.fragment))
+				return false;
+			if (!ReadWgslStage(doc["vertex"], 1, out.vertex)
+				|| !ReadWgslStage(doc["fragment"], 2, out.fragment))
+				return false;
+			std::string metadataError;
+			return ValidateWgslStageMetadata(out.vertex, metadataError)
+				&& ValidateWgslStageMetadata(out.fragment, metadataError);
+		}
+
+		bool DeserializeReflection(const std::vector<unsigned char> &bytes, ShaderModuleCompile &out,
+			bool compute, ShaderTarget target)
+		{
+			if (target == ShaderTarget::WebGPU)
+				return !compute && DeserializeWgslReflection(bytes, out);
 			rapidjson::Document doc;
 			doc.Parse(reinterpret_cast<const char *>(bytes.data()), bytes.size());
 			if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("version") || !doc["version"].IsInt())
@@ -324,6 +483,7 @@ namespace fury
 		case ShaderTarget::OpenGL: return "opengl";
 		case ShaderTarget::Vulkan: return "vulkan";
 		case ShaderTarget::Metal: return "metal";
+		case ShaderTarget::WebGPU: return "webgpu";
 		}
 		return "unknown";
 	}
@@ -333,6 +493,7 @@ namespace fury
 		if (name == "opengl") target = ShaderTarget::OpenGL;
 		else if (name == "vulkan") target = ShaderTarget::Vulkan;
 		else if (name == "metal") target = ShaderTarget::Metal;
+		else if (name == "webgpu") target = ShaderTarget::WebGPU;
 		else return false;
 		return true;
 	}
@@ -401,6 +562,9 @@ namespace fury
 		std::string settings = std::string("backend=") + ShaderTargetName(target)
 			+ "|compiler=" + kCompilerVersion
 			+ "|master=" + std::to_string(FURY_SHADER_DDC_MASTER_VERSION);
+		if (target == ShaderTarget::WebGPU)
+			settings += "|tint=" + std::string(WgslCompilerRevision())
+				+ "|wgslSchema=" + std::to_string(WgslBindingSchemaVersion);
 		auto sortedDefines = input.defines;
 		std::sort(sortedDefines.begin(), sortedDefines.end());
 		for (const auto &define : sortedDefines)
@@ -415,6 +579,8 @@ namespace fury
 			settings += "|stage=compute";
 			source = input.computeSource;
 		}
+		if (std::getenv("FURY_SHADER_DDC_DEBUG") != nullptr)
+			FURYD << "shader DDC " << settings << "|sourceSha=" << HashUtil::Sha1Hex(source);
 		return DdcStore::MakeKey("SHADER_", settings, HashUtil::Sha1Hex(source));
 	}
 
@@ -425,6 +591,8 @@ namespace fury
 		std::vector<ShaderArtifact> out;
 		if (!input.computeSource.empty())
 		{
+			if (target == ShaderTarget::WebGPU)
+				return {};
 			if (target == ShaderTarget::OpenGL)
 				out.push_back(TextArtifact(key, ".comp.glsl", input.computeSource));
 			else if (target == ShaderTarget::Vulkan)
@@ -444,6 +612,13 @@ namespace fury
 		{
 			out.push_back(TextArtifact(key, ".vert.glsl", input.vertexSource));
 			out.push_back(TextArtifact(key, ".frag.glsl", input.fragmentSource));
+		}
+		else if (target == ShaderTarget::WebGPU)
+		{
+			out.push_back(TextArtifact(key, ".vert.wgsl", compiled.vertex.wgsl));
+			out.push_back(TextArtifact(key, ".frag.wgsl", compiled.fragment.wgsl));
+			out.push_back({ key, ".refl", SerializeWgslReflection(compiled) });
+			return out;
 		}
 		else if (target == ShaderTarget::Vulkan)
 		{
@@ -599,6 +774,11 @@ namespace fury
 	{
 		DdcStore ddc(DdcStore::ResolveRoot());
 		const bool compute = !input.computeSource.empty();
+		if (target == ShaderTarget::WebGPU && compute)
+		{
+			error = input.name + ": compute shaders are not supported on WebGPU";
+			return false;
+		}
 		const std::string key = MakeShaderDdcKey(input, target);
 		std::vector<ShaderArtifact> artifacts;
 		std::string setError;
@@ -616,6 +796,11 @@ namespace fury
 				out.vertex.msl.assign(artifacts[0].bytes.begin(), artifacts[0].bytes.end());
 				out.fragment.msl.assign(artifacts[1].bytes.begin(), artifacts[1].bytes.end());
 			}
+			else if (target == ShaderTarget::WebGPU)
+			{
+				out.vertex.wgsl.assign(artifacts[0].bytes.begin(), artifacts[0].bytes.end());
+				out.fragment.wgsl.assign(artifacts[1].bytes.begin(), artifacts[1].bytes.end());
+			}
 			else
 			{
 				out.vertex.spirv = artifacts[0].bytes;
@@ -630,22 +815,34 @@ namespace fury
 					descriptorSetsValid = RewriteVulkanDescriptorSets(out.vertex.spirv, 0, "vertex", setError)
 						&& RewriteVulkanDescriptorSets(out.fragment.spirv, 1, "fragment", setError);
 			}
-			if (DeserializeReflection(artifacts[compute ? 1 : 2].bytes, out, compute) && descriptorSetsValid)
+			if (DeserializeReflection(artifacts[compute ? 1 : 2].bytes, out, compute, target) && descriptorSetsValid)
 			{
 				out.ok = true;
 				if (cacheHit) *cacheHit = true;
 				return true;
 			}
+			FURYD << input.name << ": cooked shader artifact validation failed (key " << key << ")";
 			out = ShaderModuleCompile{};
 		}
 
 		if (cacheHit) *cacheHit = false;
+		if (target == ShaderTarget::WebGPU && !IsWgslCompilerAvailable())
+		{
+			error = input.name + ": missing cooked WGSL/reflection for WebGPU (key " + key + "); run furye-cli cook/package --rhi=webgpu";
+			return false;
+		}
 		++g_ShaderCompilerInvocations;
 		ShaderCompileInput compileInput = input;
 		compileInput.emitMsl = target == ShaderTarget::Metal;
+		compileInput.emitWgsl = target == ShaderTarget::WebGPU;
 		if (!CompileGlslToMSL(compileInput, out))
 		{
 			error = out.error;
+			return false;
+		}
+		if (target == ShaderTarget::WebGPU && (out.vertex.wgsl.empty() || out.fragment.wgsl.empty()))
+		{
+			error = input.name + ": WGSL compiler produced no output (missing host Tint)";
 			return false;
 		}
 		if (target == ShaderTarget::Vulkan)
@@ -675,5 +872,11 @@ namespace fury
 		bool *cacheHit, std::string &error)
 	{
 		return CompileOrLoadCrossCompiledShader(input, ShaderTarget::Vulkan, out, cacheHit, error);
+	}
+
+	bool CompileOrLoadWebGPUShader(const ShaderCompileInput &input, ShaderModuleCompile &out,
+		bool *cacheHit, std::string &error)
+	{
+		return CompileOrLoadCrossCompiledShader(input, ShaderTarget::WebGPU, out, cacheHit, error);
 	}
 }

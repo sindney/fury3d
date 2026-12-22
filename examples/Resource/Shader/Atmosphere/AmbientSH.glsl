@@ -50,7 +50,7 @@ void main()
 		float rayHL = length(rayH);
 		float cosAzim = (sunHL > 1e-4 && rayHL > 1e-4)
 			? clamp(dot(sunH / sunHL, rayH / rayHL), -1.0, 1.0) : 1.0;
-		vec3 radiance = texture(u_skyview_lut, atm_skyview_uv(d.y, cosAzim)).rgb;
+		vec3 radiance = textureLod(u_skyview_lut, atm_skyview_uv(d.y, cosAzim), 0.0).rgb;
 
 		float basis[9];
 		SH9EvaluateBasis(d, basis);

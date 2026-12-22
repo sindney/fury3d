@@ -6,7 +6,7 @@ Startup selection of the active RHI backend: the resolution chain across CLI arg
 ## Requirements
 ### Requirement: The RHI backend SHALL be selectable at startup through a defined resolution chain
 
-The active backend SHALL be resolved at engine startup through the config layers, first source winning: `--rhi=<backend>` CLI arg, `FURY_RHI` environment variable, the boot scene's config value for `r.rhi`, a per-launch default override (the Lua `Engine.run` option `rhi = "<backend>"`), `Config/DefaultEngine.json`, `Resource/Config/BaseEngine.json`, platform default (`opengl`). Backend names SHALL be `opengl`, `vulkan`, `metal`. An unrecognized or unsupported value SHALL log a warning and resolve to the platform default. There SHALL be no runtime switching; changing the backend takes effect on next launch. There SHALL be no editor ini or global settings source.
+The active backend SHALL be resolved at engine startup through the config layers, first source winning: `--rhi=<backend>` CLI arg, `FURY_RHI` environment variable, the boot scene's config value for `r.rhi`, a per-launch default override (the Lua `Engine.run` option `rhi = "<backend>"`), `Config/DefaultEngine.json`, `Resource/Config/BaseEngine.json`, platform default (`opengl`). Native backend names SHALL be `opengl`, `vulkan`, `metal`, and `webgpu`, subject to the runtime/editor/platform support matrix. An unrecognized or unsupported value SHALL log a warning and resolve to the platform default. There SHALL be no runtime switching; changing the backend takes effect on next launch. There SHALL be no editor ini or global settings source.
 
 `r.rhi` SHALL be a registered startup-read-only string CVar with platform-matrix validation and generated documentation. The layers SHALL feed the same CVar before device creation; the boot scene's config is applied by the game script through `Console.SetStartup` before `Engine.run`, or by the editor launcher for a scene argument. Runtime code/console writes SHALL be rejected. The active backend after any fallback SHALL remain available through the existing active-backend query.
 
@@ -14,6 +14,11 @@ The active backend SHALL be resolved at engine startup through the config layers
 
 - **WHEN** the engine launches with `--rhi=vulkan` while the boot scene's config says `opengl`
 - **THEN** the Vulkan backend is selected and the log names the chosen backend and its source (CLI arg)
+
+#### Scenario: Native runtime selects WebGPU
+
+- **WHEN** `fury` launches with `--rhi=webgpu` on a supported host with the backend compiled in
+- **THEN** WebGPU is selected before device creation and the active-backend query reports `webgpu`
 
 #### Scenario: Boot scene config selects the backend
 
@@ -51,17 +56,22 @@ The active backend SHALL be resolved at engine startup through the config layers
 
 ### Requirement: Each platform SHALL expose a defined backend support matrix
 
-The supported/selectable backends SHALL be: Windows `opengl, vulkan`; macOS `opengl, vulkan, metal`; Linux `opengl, vulkan`. Editor and game UIs SHALL list only the current platform's backends. A backend compiled out via CMake (`FURY_RHI_VULKAN=OFF`, `FURY_RHI_METAL=OFF`) SHALL be treated as unsupported.
+The supported/selectable native runtime backends SHALL be: Windows `opengl, vulkan, webgpu`; macOS `opengl, vulkan, metal, webgpu`; Linux `opengl, vulkan`. Native editor backends SHALL remain Windows `opengl, vulkan` and macOS `opengl, vulkan, metal`; WebGPU is runtime-only in this change. Game UIs SHALL list only the current executable/platform's compiled-in backends, and the editor SHALL list only editor-supported backends. A backend compiled out via CMake (`FURY_RHI_VULKAN=OFF`, `FURY_RHI_METAL=OFF`, `FURY_RHI_WEBGPU=OFF`) SHALL be treated as unsupported.
 
-#### Scenario: macOS lists three backends
+#### Scenario: macOS editor lists three backends
 
-- **WHEN** the editor settings RHI dropdown opens on macOS with all backends compiled in
+- **WHEN** the editor settings RHI dropdown opens on macOS with all existing editor backends compiled in
 - **THEN** it offers exactly `opengl`, `vulkan`, and `metal`
 
-#### Scenario: Windows hides Metal
+#### Scenario: Windows runtime includes WebGPU
 
-- **WHEN** the RHI option is displayed on Windows
-- **THEN** it offers exactly `opengl` and `vulkan`
+- **WHEN** the runtime supported-backend query runs on Windows with WebGPU compiled in
+- **THEN** it offers exactly `opengl`, `vulkan`, and `webgpu`
+
+#### Scenario: Editor rejects runtime-only WebGPU
+
+- **WHEN** `furye` receives `--rhi=webgpu`
+- **THEN** it logs that WebGPU is unsupported for the editor and resolves to the platform default
 
 ### Requirement: A failed backend SHALL fall back to OpenGL with a logged error
 
@@ -79,7 +89,7 @@ After device and swapchain creation, the selected backend SHALL run a basic prob
 
 ### Requirement: The editor SHALL expose the RHI choice as a persisted settings option
 
-The editor's Project Settings SHALL offer an RHI dropdown (platform matrix only) backed by the open scene's config value for `r.rhi`, applied at next launch. When the scene's value differs from the running backend, the dropdown SHALL be disabled with a tooltip saying a restart is needed, and the editor SHALL offer a restart (see `scene-config`).
+The editor's Project Settings SHALL offer an RHI dropdown backed by the open scene's config value for `r.rhi`, containing only editor-supported compiled-in backends and excluding runtime-only WebGPU. The choice applies at next launch. When the scene's value differs from the running backend, the dropdown SHALL be disabled with a tooltip saying a restart is needed, and the editor SHALL offer a restart (see `scene-config`). A scene containing `r.rhi=webgpu` SHALL be shown as unsupported by the current editor rather than silently rewriting the setting.
 
 #### Scenario: Editor option persists with the scene
 
@@ -90,6 +100,11 @@ The editor's Project Settings SHALL offer an RHI dropdown (platform matrix only)
 
 - **WHEN** a scene whose config selects a backend other than the running one is opened
 - **THEN** the dropdown is disabled with a restart tooltip and a restart is offered
+
+#### Scenario: Runtime-only scene value is explicit
+
+- **WHEN** the editor opens a scene configured for `webgpu`
+- **THEN** the settings UI identifies it as runtime-only and does not offer to apply it to the editor
 
 ### Requirement: Packaged games SHALL expose the RHI choice among platform-supported backends
 

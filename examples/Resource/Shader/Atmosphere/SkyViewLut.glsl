@@ -61,7 +61,7 @@ void main()
 		vec3 g = p + d * tMax;
 		vec3 sunT = atm_sun_transmittance(u_transmittance_lut, u_bottom_radius,
 			dot(normalize(g), u_sun_dir));
-		vec3 ms = texture(u_multiscatter_lut, vec2(dot(normalize(g), u_sun_dir) * 0.5 + 0.5, 0.0)).rgb;
+		vec3 ms = textureLod(u_multiscatter_lut, vec2(dot(normalize(g), u_sun_dir) * 0.5 + 0.5, 0.0), 0.0).rgb;
 		L += T * u_ground_albedo * (sunT * max(0.0, dot(up, u_sun_dir)) + ms)
 			* u_sun_color * u_sun_intensity / ATM_PI;
 	}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-FURY=$1
-FURYCLI=$2
+FURY="${FURY_BIN:-$1}"
+FURYCLI="${FURY_CLI_BIN:-$2}"
 ARTIFACTS=$3
 RHI=${4:-metal}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,7 +10,7 @@ mkdir -p "$ARTIFACTS"
 ARTIFACTS=$(cd "$ARTIFACTS" && pwd)
 PAK="$ARTIFACTS/streaming_gallery.pak"
 
-if ! (cd "$ROOT/examples/Projects/feature" && "$FURYCLI" package streaming_gallery.bin \
+if ! (cd "$ROOT/examples/Projects/feature" && FURY_DDC="$ROOT/examples/DDC" "$FURYCLI" package streaming_gallery.bin \
     --texture-target legacy --ddc ../../DDC --output "$PAK") >"$ARTIFACTS/package.log" 2>&1; then
     cat "$ARTIFACTS/package.log" >&2
     exit 1

@@ -62,9 +62,9 @@ vec3 view_pos_from_depth(vec2 uv, float depth)
 
 void main()
 {
-	vec3 col = texture(scene, out_uv).rgb;
-	float depth = texture(gbuffer_depth, out_uv).r;
-	vec4 nrm = texture(gbuffer_normal, out_uv);
+	vec3 col = textureLod(scene, out_uv, 0.0).rgb;
+	float depth = textureLod(gbuffer_depth, out_uv, 0.0).r;
+	vec4 nrm = textureLod(gbuffer_normal, out_uv, 0.0);
 
 #ifdef LDR
 	float roughness = u_ldr_roughness;
@@ -100,54 +100,56 @@ void main()
 		vec2 prevUV = out_uv;
 		float prevDz = 0.0;
 
-		for (int i = 0; i < 96; ++i)
+		bool marching = true;
+		for (int i = 0; i < 96 && i < steps && marching; ++i)
 		{
-			if (i >= steps) break;
-
 			vec3 p = pos + rayDir * t;
-			if (p.z > -0.1) break;            // behind the camera
-			if (-p.z > camera_far) break;
-
 			vec4 clip = projection_matrix * vec4(p, 1.0);
 			vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-			if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
-				break;
-
-			float sceneZ = -texture(gbuffer_depth, uv).r * camera_far;
-			float dz = p.z - sceneZ;
-
-			if (dz < 0.0)
+			if (p.z > -0.1 || -p.z > camera_far
+				|| uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
 			{
-				// Crossed behind a surface. Accept the hit only when
-				// the depth gap at the crossing is within the gap
-				// limit — larger gaps mean the ray flew past a
-				// silhouette into open background (reject, no halo).
-				// The limit floors at one ray step so surfaces
-				// thinner than the step can't be skipped between
-				// samples regardless of u_max_distance; u_thickness
-				// then acts as the minimum registered thickness.
-				float gapLimit = max(u_thickness, stepLen);
-				float gap = (i == 0) ? -dz : max(prevDz, -dz);
-				if (gap <= gapLimit)
-				{
-					float f = (i == 0) ? 0.5 : prevDz / max(prevDz - dz, 1e-5);
-					hitUV = mix(prevUV, uv, clamp(f, 0.0, 1.0));
-					hitT = t - stepLen * (1.0 - f);
-					hit = true;
-				}
-				break;
+				marching = false;
 			}
-
-			prevDz = dz;
-			prevUV = uv;
-			t += stepLen;
+			else
+			{
+				float sceneZ = -textureLod(gbuffer_depth, uv, 0.0).r * camera_far;
+				float dz = p.z - sceneZ;
+				if (dz < 0.0)
+				{
+					// Crossed behind a surface. Accept the hit only when
+					// the depth gap at the crossing is within the gap
+					// limit - larger gaps mean the ray flew past a
+					// silhouette into open background (reject, no halo).
+					// The limit floors at one ray step so surfaces
+					// thinner than the step can't be skipped between
+					// samples regardless of u_max_distance; u_thickness
+					// then acts as the minimum registered thickness.
+					float gapLimit = max(u_thickness, stepLen);
+					float gap = (i == 0) ? -dz : max(prevDz, -dz);
+					if (gap <= gapLimit)
+					{
+						float f = (i == 0) ? 0.5 : prevDz / max(prevDz - dz, 1e-5);
+						hitUV = mix(prevUV, uv, clamp(f, 0.0, 1.0));
+						hitT = t - stepLen * (1.0 - f);
+						hit = true;
+					}
+					marching = false;
+				}
+				else
+				{
+					prevDz = dz;
+					prevUV = uv;
+					t += stepLen;
+				}
+			}
 		}
 
 		// Reject hits on sky (depth=1): the ray left the scene —
 		// blending in the black sky just darkens everything.
-		if (hit && !GBufferIsFarDepth(texture(gbuffer_depth, hitUV).r))
+		if (hit && !GBufferIsFarDepth(textureLod(gbuffer_depth, hitUV, 0.0).r))
 		{
-			reflected = texture(scene, hitUV).rgb;
+			reflected = textureLod(scene, hitUV, 0.0).rgb;
 
 			// Fades: roughness, screen-edge, ray distance. The
 			// roughness fade ends at 0.5 so mid-rough surfaces don't

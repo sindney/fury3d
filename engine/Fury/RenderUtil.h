@@ -187,6 +187,7 @@ namespace fury
 	// 1x1x1 sampler3D dummy (same target-mismatch rule).
 	std::shared_ptr<Texture> GetDummyTexture3D();
 	void ResetDummyTextures();
+	void ReleaseRenderUtilResources();
 
 	// Renders `mesh` into the currently-bound FBO (caller owns FBO + viewport
 	// + clear) with the simple-Lambert shader, using a fixed orbit camera

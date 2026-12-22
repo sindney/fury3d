@@ -93,7 +93,7 @@ void atm_transmittance_inv_uv(vec2 uv, out float r, out float mu)
 
 vec3 atm_sun_transmittance(sampler2D lut, float r, float mu)
 {
-	return texture(lut, atm_transmittance_uv(r, mu)).rgb;
+	return textureLod(lut, atm_transmittance_uv(r, mu), 0.0).rgb;
 }
 
 // --- sky-view LUT mapping -------------------------------------------------
@@ -164,8 +164,8 @@ vec3 atm_march(sampler2D transLut, sampler2D msLut, vec3 p, vec3 d, float tMax, 
 		vec3 stepT = exp(-ext * dt);
 		float sunMu = dot(normalize(q), u_sun_dir);
 		vec3 sunT = atm_sun_transmittance(transLut, r, sunMu);
-		vec3 ms = texture(msLut, vec2(sunMu * 0.5 + 0.5,
-			clamp(h / (u_top_radius - u_bottom_radius), 0.0, 1.0))).rgb;
+		vec3 ms = textureLod(msLut, vec2(sunMu * 0.5 + 0.5,
+			clamp(h / (u_top_radius - u_bottom_radius), 0.0, 1.0)), 0.0).rgb;
 		vec3 S = sunT * (u_rayleigh_scat * atm_density_rayleigh(h) * phaseR
 			+ vec3(u_mie_scat * atm_density_mie(h) * phaseM))
 			+ ms * scat;

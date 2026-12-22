@@ -30,6 +30,7 @@
 #include "Fury/FileUtil.h"
 #include "Fury/ShaderCache.h"
 #include "Fury/ShaderCompiler.h"
+#include "Fury/WgslCompiler.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/RHICommandList.h"
 #include "Fury/GltfImporter.h"
@@ -956,6 +957,8 @@ namespace fury
 					std::cerr << "  " << u << "\n";
 				return 1;
 			}
+			for (const auto &exclusion : result.shaderExclusions)
+				std::cout << "[cook] excluded " << exclusion << "\n";
 			if (report)
 				std::cout << "cook done: " << result.texturesCooked << " textures cooked, "
 					<< result.texturesDdcHits << " ddc-hits; " << result.shadersCooked
@@ -1695,6 +1698,17 @@ namespace fury
 		// Single-shader smoke of the GLSL -> SPIR-V -> MSL cross pipeline.
 		int DoShaderc(int argc, char **argv)
 		{
+			if (argc == 3 && std::strcmp(argv[2], "--negative-tests") == 0)
+			{
+				std::string error;
+				if (!RunWgslNegativeTests(error))
+				{
+					std::cerr << "furye-cli shaderc --negative-tests: FAIL\n" << error << "\n";
+					return 1;
+				}
+				std::cout << "furye-cli shaderc --negative-tests OK: 5 rejections\n";
+				return 0;
+			}
 			if (argc >= 3 && std::strcmp(argv[2], "--all") == 0)
 			{
 				std::string rhi;
@@ -1717,6 +1731,8 @@ namespace fury
 				}
 				std::cout << "furye-cli shaderc --all OK: " << result.shadersCooked
 					<< " shader/target compilations (" << result.shadersTotal << " expected)\n";
+				for (const auto &exclusion : result.shaderExclusions)
+					std::cout << "[shaderc] excluded " << exclusion << "\n";
 				return 0;
 			}
 			if (argc < 3)

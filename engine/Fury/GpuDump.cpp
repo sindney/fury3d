@@ -160,6 +160,12 @@ namespace fury
 			const int slices = std::max(1, pixels.Depth);
 			const size_t sliceBytes = static_cast<size_t>(pixels.Width) * pixels.Height * 4;
 			std::string base = SanitizeName(rhiTex->GetDesc().Name);
+			if (rhiTex->GetDesc().Format == TextureFormat::DEPTH16 || rhiTex->GetDesc().Format == TextureFormat::DEPTH24
+				|| rhiTex->GetDesc().Format == TextureFormat::DEPTH32F)
+			{
+				std::ofstream raw(outDir + "/textures/" + base + ".bin", std::ios::binary);
+				raw.write(reinterpret_cast<const char*>(pixels.Pixels.data()), pixels.Pixels.size());
+			}
 			if (base.empty() || base == "unnamed")
 				base = "rt_" + std::to_string(texCount);
 			// Temp-pool textures share auto-generated names; keep the dump

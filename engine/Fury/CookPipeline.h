@@ -30,7 +30,7 @@ namespace fury
 		// "" -> <scenePath-without-ext>.cook.json when that file exists.
 		std::string overridesPath = "";
 
-		// Comma-separated opengl,vulkan,metal list; "" -> host platform backends.
+		// Comma-separated opengl,vulkan,metal,webgpu list; "" -> host editor backends.
 		std::string rhi = "";
 
 		bool verbose = false;
@@ -44,6 +44,9 @@ namespace fury
 
 		// Referenced paths missing on disk; the caller exits non-zero.
 		std::vector<std::string> unresolved;
+
+		// Advanced shader permutations excluded rather than compiled for WebGPU.
+		std::vector<std::string> shaderExclusions;
 
 		std::string manifestPath;
 

@@ -130,9 +130,10 @@ if(FURY_WINDOW_BACKEND_SDL)
 	add_compile_definitions(SDL_MAIN_HANDLED)
 endif()
 
-# RHI backends. OpenGL is always built (the fallback); Vulkan/Metal are
-# optional. Metal only exists on Apple.
+# RHI backends. OpenGL is always built (the fallback); the others are optional.
 option(FURY_RHI_VULKAN "Build the Vulkan RHI backend." ON)
+option(FURY_RHI_WEBGPU "Build the native Dawn WebGPU RHI backend." OFF)
+option(FURY_WITH_TINT "Build host Tint libraries for WGSL shader cooking." OFF)
 if(APPLE)
 	option(FURY_RHI_METAL "Build the Metal RHI backend." ON)
 else()
@@ -232,6 +233,64 @@ if(FURY_WITH_SLANG)
 		VERSION "${FURY_SLANG_VERSION}"
 		URL "https://github.com/shader-slang/slang/releases/download/${FURY_SLANG_VERSION}/${FURY_SLANG_ARCHIVE_NAME}"
 		ARCHIVE "${FURY_SLANG_ARCHIVE_TYPE}")
+endif()
+
+if(FURY_RHI_WEBGPU OR FURY_WITH_TINT)
+	set(FURY_DAWN_REVISION "3c897ef8683353da7a16b53ccf2a5a46a2e3b920")
+	if(NOT EXISTS "${PROJECT_SOURCE_DIR}/ThirdParty/dawn/CMakeLists.txt")
+		message(FATAL_ERROR "Dawn submodule missing - run: git submodule update --init engine/ThirdParty/dawn")
+	endif()
+	find_package(Git REQUIRED)
+	execute_process(
+		COMMAND "${GIT_EXECUTABLE}" -C "${PROJECT_SOURCE_DIR}/ThirdParty/dawn" rev-parse HEAD
+		OUTPUT_VARIABLE FURY_DAWN_ACTUAL_REVISION
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		COMMAND_ERROR_IS_FATAL ANY)
+	if(NOT FURY_DAWN_ACTUAL_REVISION STREQUAL FURY_DAWN_REVISION)
+		message(FATAL_ERROR "Dawn revision ${FURY_DAWN_ACTUAL_REVISION} does not match required ${FURY_DAWN_REVISION}")
+	endif()
+
+	set(DAWN_FETCH_DEPENDENCIES ON CACHE BOOL "" FORCE)
+	set(DAWN_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+	set(DAWN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	set(DAWN_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+	set(DAWN_BUILD_PROTOBUF OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+	set(DAWN_USE_GLFW OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_NULL OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_SWIFTSHADER OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_D3D11 OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_DESKTOP_GL OFF CACHE BOOL "" FORCE)
+	set(DAWN_ENABLE_OPENGLES OFF CACHE BOOL "" FORCE)
+	if(FURY_RHI_WEBGPU)
+		set(DAWN_BUILD_MONOLITHIC_LIBRARY "SHARED" CACHE STRING "" FORCE)
+		set(DAWN_ENABLE_METAL ${APPLE} CACHE BOOL "" FORCE)
+		set(DAWN_ENABLE_D3D12 ${OS_WINDOWS} CACHE BOOL "" FORCE)
+	else()
+		set(DAWN_BUILD_MONOLITHIC_LIBRARY "OFF" CACHE STRING "" FORCE)
+		set(DAWN_ENABLE_METAL OFF CACHE BOOL "" FORCE)
+		set(DAWN_ENABLE_D3D12 OFF CACHE BOOL "" FORCE)
+	endif()
+	set(TINT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_CMD_TOOLS OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_IR_BINARY OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_GLSL_WRITER OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_GLSL_VALIDATOR OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_HLSL_WRITER ${OS_WINDOWS} CACHE BOOL "" FORCE)
+	set(TINT_BUILD_MSL_WRITER ${APPLE} CACHE BOOL "" FORCE)
+	set(TINT_BUILD_SPV_READER ON CACHE BOOL "" FORCE)
+	set(TINT_BUILD_SPV_WRITER OFF CACHE BOOL "" FORCE)
+	set(TINT_BUILD_WGSL_READER ON CACHE BOOL "" FORCE)
+	set(TINT_BUILD_WGSL_WRITER ON CACHE BOOL "" FORCE)
+	set(TINT_BUILD_NULL_WRITER OFF CACHE BOOL "" FORCE)
+
+	set(_FURY_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+	set(BUILD_SHARED_LIBS OFF)
+	add_subdirectory(ThirdParty/dawn)
+	set(BUILD_SHARED_LIBS ${_FURY_SAVED_BUILD_SHARED_LIBS})
+	add_compile_definitions(FURY_DAWN_REVISION="${FURY_DAWN_REVISION}")
 endif()
 
 set(FURY_MOLTENVK_VERSION "v1.4.2")
@@ -692,7 +751,15 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalResources.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalShaderModule.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/RHIMetalDevice.cpp
-	${PROJECT_SOURCE_DIR}/Fury/WaveSampler.cpp)
+	${PROJECT_SOURCE_DIR}/Fury/WaveSampler.cpp
+	${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp)
+if(FURY_WITH_TINT)
+	if(MSVC)
+		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20")
+	else()
+		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
+	endif()
+endif()
 
 if(FURY_WINDOW_BACKEND_SDL)
 	list(APPEND FURY_CORE_SRC
@@ -718,6 +785,22 @@ if(FURY_RHI_VULKAN)
 		list(APPEND _FURY_VULKAN_DEFINES VK_USE_PLATFORM_MACOS_MVK)
 	endif()
 	set_source_files_properties(${_FURY_VULKAN_SRC} PROPERTIES COMPILE_DEFINITIONS "${_FURY_VULKAN_DEFINES}")
+endif()
+
+if(FURY_RHI_WEBGPU)
+	list(APPEND FURY_CORE_SRC
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WgpuCompat.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUSpike.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUEnumMap.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUResources.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUReadback.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPURenderTargets.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUMips.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUShaderModule.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUGraphicsPipeline.h
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUCommandList.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/WebGPUDrawSmoke.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/WebGPU/RHIWebGPUDevice.cpp)
 endif()
 
 # The ImGui Metal backend reaches the engine's Metal objects through
@@ -789,7 +872,7 @@ set(FURY_COMMON_SRC ${FURY_CORE_SRC} ${IMGUI_SRC} ${LZ4_SRC} ${SHA1_SRC} ${TINYG
 # pick up the file would be no-ops. See platform-window-dpi spec.
 if(OS_MACOSX)
 	list(APPEND FURY_COMMON_SRC "${PROJECT_SOURCE_DIR}/Fury/Engine_dpi_mac.mm")
-	if(FURY_RHI_METAL OR FURY_RHI_VULKAN)
+	if(FURY_RHI_METAL OR FURY_RHI_VULKAN OR FURY_RHI_WEBGPU)
 		# ObjC++ bridge: attaches a CAMetalLayer to the SFML window's NSView.
 		list(APPEND FURY_COMMON_SRC "${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalWindowBridge.mm")
 	endif()
@@ -809,13 +892,16 @@ if(OS_WINDOWS)
 	set(FURY_PLATFORM_LIBS SFML::Window SFML::System opengl32 ws2_32 comctl32 lua meshoptimizer Jolt rmlui_core rmlui_debugger rmlui_lua)
 elseif(OS_MACOSX)
 	set(FURY_PLATFORM_LIBS SFML::Window SFML::System ${OPENGL_LIBRARIES} ${COREFOUNDATION_LIB} lua meshoptimizer Jolt rmlui_core rmlui_debugger rmlui_lua)
-	if(FURY_RHI_METAL OR FURY_RHI_VULKAN)
+	if(FURY_RHI_METAL OR FURY_RHI_VULKAN OR FURY_RHI_WEBGPU)
 		# Metal RHI backend: system frameworks + header-only metal-cpp include.
 		list(APPEND FURY_PLATFORM_LIBS "-framework Metal" "-framework Foundation" "-framework QuartzCore" "-framework AppKit")
 	endif()
 endif()
 if(FURY_WINDOW_BACKEND_SDL)
 	list(APPEND FURY_PLATFORM_LIBS SDL2::SDL2-static)
+endif()
+if(FURY_RHI_WEBGPU)
+	list(APPEND FURY_PLATFORM_LIBS dawn::webgpu_dawn)
 endif()
 
 # Shader cross-compile toolchain (Fury/ShaderCompiler.cpp): in-process Slang
@@ -905,9 +991,9 @@ endif()
 #   - Slang compiler + modules (see ThirdParty/slang/README.md): the vendored
 #     package layout is staged under <exe dir>/slang/ so libslang and its GLSL
 #     modules resolve at runtime.
-if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN) OR FURY_GFXRECON_STAGE)
+if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN) OR FURY_RHI_WEBGPU OR FURY_GFXRECON_STAGE)
 	add_custom_target(fury_stage_tools
-		COMMENT "Staging ktx, slang, MoltenVK, and gfxrecon next to the engine binaries")
+		COMMENT "Staging ktx, slang, MoltenVK, Dawn, and gfxrecon next to the engine binaries")
 	if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}")
 		add_custom_command(TARGET fury_stage_tools POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -934,6 +1020,14 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 			COMMAND ${CMAKE_COMMAND} -E copy_directory
 				"${FURY_MOLTENVK_DIR}"
 				"${FURY_RUNTIME_OUTPUT_DIR}"
+			VERBATIM)
+	endif()
+	if(FURY_RHI_WEBGPU)
+		add_dependencies(fury_stage_tools webgpu_dawn)
+		add_custom_command(TARGET fury_stage_tools POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"$<TARGET_FILE:webgpu_dawn>"
+				"${FURY_RUNTIME_OUTPUT_DIR}/$<TARGET_FILE_NAME:webgpu_dawn>"
 			VERBATIM)
 	endif()
 	if(FURY_GFXRECON_STAGE)
@@ -964,6 +1058,9 @@ function(fury_add_target NAME)
 		WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 		FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 		FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
+		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+		FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
 		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 	if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
@@ -986,6 +1083,10 @@ function(fury_add_target NAME)
 		endif()
 	endif()
 	if(OS_MACOSX AND FURY_RHI_VULKAN)
+		set_property(TARGET ${NAME} APPEND PROPERTY BUILD_RPATH "@executable_path")
+		set_property(TARGET ${NAME} APPEND PROPERTY INSTALL_RPATH "@executable_path")
+	endif()
+	if(OS_MACOSX AND FURY_RHI_WEBGPU)
 		set_property(TARGET ${NAME} APPEND PROPERTY BUILD_RPATH "@executable_path")
 		set_property(TARGET ${NAME} APPEND PROPERTY INSTALL_RPATH "@executable_path")
 	endif()
@@ -1098,7 +1199,9 @@ if(BUILD_SHARED_LIBS)
 			WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
-			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
+		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+			FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
+		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 		target_link_libraries(furye PUBLIC ${FURY_PLATFORM_LIBS} nfd::nfd)
 		if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
@@ -1114,7 +1217,9 @@ if(BUILD_SHARED_LIBS)
 			WITH_DBG_OVERLAY=$<BOOL:${FURY_WITH_DBG_OVERLAY}>
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
-			FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
+		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+			FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
+		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
 		target_link_libraries(fury PUBLIC ${FURY_PLATFORM_LIBS})
 		if(FURY_WITH_TRACY AND FURY_WITH_TRACY_GPU)
@@ -1139,6 +1244,9 @@ else()
 	fury_add_target(furye-cli ${FURY_COMMON_SRC} ${FURY_EDITOR_SRC})
 	target_compile_definitions(furye-cli PRIVATE WITH_EDITOR=1 FURY_HEADLESS_CLI=1)
 	target_link_libraries(furye-cli PRIVATE nfd::nfd)
+	if(FURY_WITH_TINT)
+		target_link_libraries(furye-cli PRIVATE libtint dawn_internal_config)
+	endif()
 	install(TARGETS furye-cli DESTINATION bin)
 
 	# Editor UI test host: furye + the pinned Dear ImGui Test Engine

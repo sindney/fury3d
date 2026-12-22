@@ -1,6 +1,7 @@
 #version 330
 
 #include "../GBufferCommon.glsl"
+#include "../ShadowCommon.glsl"
 
 #ifdef VERTEX_SHADER
 
@@ -71,7 +72,7 @@ uniform mat4 shadow_matrix;
 
 vec3 pos_from_depth(const in vec2 screenUV)
 {
-	float depth = texture(gbuffer_depth, screenUV).r;
+	float depth = textureLod(gbuffer_depth, screenUV, 0.0).r;
 	vec3 view_ray = vs_pos.xyz;
 	return view_ray * depth;
 }
@@ -148,7 +149,7 @@ void main()
 	// black so the additive accumulate leaves the ambient floor
 	// (PbrCombine) as the only contribution. Without this the sun
 	// would light the sky (normals there are clear-color garbage).
-	if (GBufferIsFarDepth(texture(gbuffer_depth, screenUV).r))
+	if (GBufferIsFarDepth(textureLod(gbuffer_depth, screenUV, 0.0).r))
 	{
 		fragment_output = vec4(0.0);
 		return;
@@ -157,11 +158,11 @@ void main()
 
 	vec3 vs_surface_pos = pos_from_depth(screenUV);
 
-	vec4 raw_normal = texture(gbuffer_normal, screenUV);
+	vec4 raw_normal = textureLod(gbuffer_normal, screenUV, 0.0);
 	vec3 vs_normal = GBufferDecodeNormal(raw_normal);
 
 #ifdef PBR
-	vec4 diffuse = texture(gbuffer_diffuse, screenUV);
+	vec4 diffuse = textureLod(gbuffer_diffuse, screenUV, 0.0);
 	fragment_output = apply_lighting_pbr(vs_normal, vs_surface_pos,
 		GBufferDecodeDiffuse(diffuse), GBufferDecodeMetallic(diffuse),
 		GBufferDecodeRoughness(raw_normal));
@@ -171,26 +172,23 @@ void main()
 
 #ifdef CSM
 	
-	vec4 pos = projection_matrix * vec4(vs_surface_pos, 1.0);
-
 	int index = u_csm_count - 1;
-	if (pos.z < shadow_far.x)
+	if (vs_surface_pos.z < shadow_far.x)
 		index = 0;
-	else if(pos.z < shadow_far.y)
+	else if(vs_surface_pos.z < shadow_far.y)
 		index = 1;
-	else if(pos.z < shadow_far.z)
+	else if(vs_surface_pos.z < shadow_far.z)
 		index = 2;
 
 	vec4 shadowCoord = shadow_matrix[index] * vec4(vs_surface_pos, 1.0);
 	shadowCoord = shadowCoord / shadowCoord.w;
-	vec3 crood = vec3(shadowCoord.x, shadowCoord.y, float(index));
 	// slope-scaled depth bias, moderate: an aggressive grazing multiplier
 	// (tuned when terrain cast shadows from its coarsest LOD) wipes out
 	// leaf-canopy self-shadowing at low sun -- canopies need cm-scale
 	// depth resolution, terrain acne is handled by casting from LOD 0.
 	float ndl_csm = max(0.0, dot(normalize(vs_normal), normalize(vs_dir)));
 	float b_csm = bias * (1.0 + 1.5 * (1.0 - ndl_csm));
-	fragment_output *= shadowCoord.z > 1.0 ? 1.0 : float(shadowCoord.z - b_csm < texture(shadow_buffer, crood).x);
+	fragment_output *= shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy) ? 1.0 : float(shadowCoord.z - b_csm < ShadowDepth2DArray(shadow_buffer, shadowCoord.xy, float(index)));
 
 #endif
 
@@ -200,7 +198,7 @@ void main()
 	shadowCoord = shadowCoord / shadowCoord.w;
 	float ndl_sh = max(0.0, dot(normalize(vs_normal), normalize(vs_dir)));
 	float b_sh = 0.002 * (1.0 + 4.0 * (1.0 - ndl_sh));
-	fragment_output *= shadowCoord.z > 1.0 ? 1.0 : float(shadowCoord.z - b_sh < texture(shadow_buffer, shadowCoord.xy).x);
+	fragment_output *= shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy) ? 1.0 : float(shadowCoord.z - b_sh < ShadowDepth2D(shadow_buffer, shadowCoord.xy));
 
 #endif
 }

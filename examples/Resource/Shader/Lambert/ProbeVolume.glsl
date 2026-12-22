@@ -104,13 +104,13 @@ bool ProbeLocate(vec3 worldPosition, out ProbeBrickSample sampleData)
 
 void ProbeRead(vec3 coord, out vec3 sh[9], out float validity, out float sky[9])
 {
-	vec4 t0 = texture(u_probe_sh0, coord);
-	vec4 t1 = texture(u_probe_sh1, coord);
-	vec4 t2 = texture(u_probe_sh2, coord);
-	vec4 t3 = texture(u_probe_sh3, coord);
-	vec4 t4 = texture(u_probe_sh4, coord);
-	vec4 t5 = texture(u_probe_sh5, coord);
-	vec4 t6 = texture(u_probe_sh6, coord);
+	vec4 t0 = textureLod(u_probe_sh0, coord, 0.0);
+	vec4 t1 = textureLod(u_probe_sh1, coord, 0.0);
+	vec4 t2 = textureLod(u_probe_sh2, coord, 0.0);
+	vec4 t3 = textureLod(u_probe_sh3, coord, 0.0);
+	vec4 t4 = textureLod(u_probe_sh4, coord, 0.0);
+	vec4 t5 = textureLod(u_probe_sh5, coord, 0.0);
+	vec4 t6 = textureLod(u_probe_sh6, coord, 0.0);
 	sh[0] = t0.rgb;
 	sh[1] = vec3(t0.a, t1.rg);
 	sh[2] = vec3(t1.ba, t2.r);
@@ -121,9 +121,9 @@ void ProbeRead(vec3 coord, out vec3 sh[9], out float validity, out float sky[9])
 	sh[7] = t5.gba;
 	sh[8] = t6.rgb;
 	validity = t6.a;
-	vec4 s0 = texture(u_probe_sky0, coord);
-	vec4 s1 = texture(u_probe_sky1, coord);
-	vec4 s2 = texture(u_probe_sky2, coord);
+	vec4 s0 = textureLod(u_probe_sky0, coord, 0.0);
+	vec4 s1 = textureLod(u_probe_sky1, coord, 0.0);
+	vec4 s2 = textureLod(u_probe_sky2, coord, 0.0);
 	sky[0] = s0.x;
 	sky[1] = s0.y;
 	sky[2] = s0.z;
@@ -221,14 +221,15 @@ bool ProbeQuality(const ProbeBrickSample sampleData, vec3 normal, out vec3 diffu
 		float validity;
 		ProbeReadVoxel(sampleData.tile * 4 + ivec3(base) + offset, sh, validity, sky);
 		weight *= validity >= 0.5 ? 1.0 : 0.0;
-		if (weight <= 0.0)
-			continue;
-		for (int i = 0; i < 9; ++i)
+		if (weight > 0.0)
 		{
-			shSum[i] += sh[i] * weight;
-			skySum[i] += sky[i] * weight;
+			for (int i = 0; i < 9; ++i)
+			{
+				shSum[i] += sh[i] * weight;
+				skySum[i] += sky[i] * weight;
+			}
+			validWeight += weight;
 		}
-		validWeight += weight;
 	}
 	if (validWeight <= 1e-5)
 		return false;
@@ -243,13 +244,13 @@ bool ProbeQuality(const ProbeBrickSample sampleData, vec3 normal, out vec3 diffu
 
 void main()
 {
-	float depth = texture(gbuffer_depth, out_uv).r;
+	float depth = textureLod(gbuffer_depth, out_uv, 0.0).r;
 	if (GBufferIsFarDepth(depth))
 		discard;
 	vec3 viewRay = vec3(vs_pos.xy * (camera_far / vs_pos.z), camera_far);
 	vec3 viewPosition = -viewRay * depth;
 	vec3 worldPosition = (u_camera_world * vec4(viewPosition, 1.0)).xyz;
-	vec3 viewNormal = GBufferDecodeNormal(texture(gbuffer_normal, out_uv));
+	vec3 viewNormal = GBufferDecodeNormal(textureLod(gbuffer_normal, out_uv, 0.0));
 	vec3 worldNormal = (u_camera_world * vec4(viewNormal, 0.0)).xyz;
 	float normalLength = length(worldNormal);
 	if (!(normalLength > 1e-10))
@@ -268,31 +269,34 @@ void main()
 		debugLevel = initialSample.level;
 	for (int attempt = 0; attempt < 4; ++attempt)
 	{
-		ProbeBrickSample sampleData;
-		vec3 samplePosition = worldPosition + worldNormal * (u_normal_bias * retryScale * float(attempt));
-		if (!ProbeLocate(samplePosition, sampleData))
-			continue;
-		retryScale = sampleData.stride;
-		vec3 sh[9];
-		float sky[9];
-		float validity;
-		ProbeRead(sampleData.coord, sh, validity, sky);
-		debugValidity = validity;
-		debugRetry = float(attempt);
-		if (validity >= 0.999)
+		if (!found)
 		{
-			fallbackDiffuse = ProbeCompose(sh, sky, worldNormal);
-			debugWeight = 1.0;
-			found = true;
-			break;
-		}
-		if (attempt == 3)
-		{
-			float validWeight = 0.0;
-			if (ProbeQuality(sampleData, worldNormal, fallbackDiffuse, validWeight))
+			ProbeBrickSample sampleData;
+			vec3 samplePosition = worldPosition + worldNormal * (u_normal_bias * retryScale * float(attempt));
+			if (ProbeLocate(samplePosition, sampleData))
 			{
-				found = true;
-				debugWeight = validWeight;
+				retryScale = sampleData.stride;
+				vec3 sh[9];
+				float sky[9];
+				float validity;
+				ProbeRead(sampleData.coord, sh, validity, sky);
+				debugValidity = validity;
+				debugRetry = float(attempt);
+				if (validity >= 0.999)
+				{
+					fallbackDiffuse = ProbeCompose(sh, sky, worldNormal);
+					debugWeight = 1.0;
+					found = true;
+				}
+				else if (attempt == 3)
+				{
+					float validWeight = 0.0;
+					if (ProbeQuality(sampleData, worldNormal, fallbackDiffuse, validWeight))
+					{
+						found = true;
+						debugWeight = validWeight;
+					}
+				}
 			}
 		}
 	}

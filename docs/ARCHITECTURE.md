@@ -8,12 +8,11 @@
 > - **RHI (direction updated 2026-10):** the ANGLE EGL plan recorded in the
 >   original notes (§13.1, §15) was held, then superseded. What shipped is an
 >   in-tree `RHI::Device / CommandList / Resources` layer
->   (`engine/Fury/RHI/`, §9.x) with two working backends - OpenGL 3.3+ and
->   Metal (macOS, via vendored metal-cpp) - and a Vulkan stub whose device
->   creation logs "not implemented yet" and falls back to OpenGL at launch.
->   Shaders stay GLSL; Metal/Vulkan artifacts come from a Slang + SPIRV-Cross
->   cross-compile chain cached in the shader DDC and packed into paks. The
->   ANGLE material below is kept as historical reference only.
+>   (`engine/Fury/RHI/`, §9.x) with OpenGL, Metal, and Vulkan backends, plus a
+>   native Dawn WebGPU backend for the basic deferred runtime
+>   (`docs/WEBGPU.md`). Shaders stay GLSL; backend artifacts come from a
+>   Slang + SPIRV-Cross chain, with Tint for WGSL, cached in the shader DDC
+>   and packed into paks. The ANGLE material below is historical reference only.
 > - Drop FBX SDK and adopt **glTF 2.0** as the canonical asset format,
 >   loading via the vendored **tinygltf** (the in-tree `GLTFDom` will be
 >   retired in favour of it).
@@ -49,7 +48,7 @@ The four hard couplings affected by the refactor:
 | Coupling                  | Where it lives                                          | Plan                                                       |
 |---------------------------|---------------------------------------------------------|------------------------------------------------------------|
 | **SFML** windowing/input  | `Engine`, `Gui`, `InputUtil`                            | **Keep.** Windowing/input only; the render surface belongs to the RHI device (GL context, or a `CAMetalLayer` bridge on Metal). |
-| **Raw GL 3.3**            | `GLLoader`, `Shader`, `Texture`, `Pass`, `ArrayBuffers`, `EnumUtil`, `RenderUtil`, `BufferManager` | **Landed as the RHI layer (§9.x).** Renderer call sites moved behind `RHI::Device / CommandList / Resources` with OpenGL + Metal backends; Vulkan backend is a stub. The ANGLE variant of this plan is historical (§13.1). |
+| **Raw GL 3.3**            | `GLLoader`, `Shader`, `Texture`, `Pass`, `ArrayBuffers`, `EnumUtil`, `RenderUtil`, `BufferManager` | **Landed as the RHI layer (§9.x).** Renderer call sites moved behind `RHI::Device / CommandList / Resources` with OpenGL, Metal, Vulkan, and native basic-runtime WebGPU backends. The ANGLE variant of this plan is historical (§13.1). |
 | **FBX SDK**               | `FbxParser` (gated by `_FURY_FBXPARSER_IMP_`)           | **Drop.** Replace with a tinygltf-based importer.          |
 | **rapidjson via `void*`** | `Serializable`                                          | Outstanding — flagged but not yet decided.                 |
 

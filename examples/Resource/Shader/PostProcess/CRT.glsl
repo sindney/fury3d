@@ -78,9 +78,9 @@ void main()
 	// offsets scaled by u_chroma (in pixels).
 	vec2 px = vec2(u_chroma) / u_rt_size;
 	vec3 col;
-	col.r = texture(crt_input, uv + vec2(px.x, 0.0)).r;
-	col.g = texture(crt_input, uv).g;
-	col.b = texture(crt_input, uv - vec2(px.x, 0.0)).b;
+	col.r = textureLod(crt_input, uv + vec2(px.x, 0.0), 0.0).r;
+	col.g = textureLod(crt_input, uv, 0.0).g;
+	col.b = textureLod(crt_input, uv - vec2(px.x, 0.0), 0.0).b;
 
 	// Scanlines: square-wave alternating dimming on each row.
 	float scan = sin(uv.y * u_rt_size.y / max(u_scanline_freq, 1.0) * 3.14159);

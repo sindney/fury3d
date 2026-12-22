@@ -844,9 +844,18 @@ namespace fury
 		return m_LastLightCount;
 	}
 
+	namespace
+	{
+		std::shared_ptr<Shader> s_SimpleLambertShader;
+		std::shared_ptr<Shader> s_ParticleShader;
+		std::shared_ptr<Shader> s_ParticleShadowShader;
+	}
+
 	std::shared_ptr<Shader> GetSimpleLambertShader()
 	{
-		static auto shader = Shader::Create("SimpleLambertShader", ShaderType::OTHER);
+		if (s_SimpleLambertShader == nullptr)
+			s_SimpleLambertShader = Shader::Create("SimpleLambertShader", ShaderType::OTHER);
+		auto& shader = s_SimpleLambertShader;
 		if (shader->GetDirty())
 		{
 			const char *vs =
@@ -979,19 +988,28 @@ namespace fury
 		s_Dummy3D.reset();
 	}
 
+	void ReleaseRenderUtilResources()
+	{
+		s_SimpleLambertShader.reset();
+		s_ParticleShader.reset();
+		s_ParticleShadowShader.reset();
+		ResetDummyTextures();
+	}
+
 	std::shared_ptr<Shader> GetParticleShader(bool shadow)
 	{
 		// Particle billboard shader, loaded from
 		// Resource/Shader/Lambert/Particle.glsl (artists iterate on GLSL
 		// without rebuilding). shadow=true adds the SHADOW define -- the
 		// shadow-receive block compiles only into that variant.
-		static auto plain = Shader::Create("ParticleShader", ShaderType::PARTICLE);
-		static auto shadowed = [] {
-			auto s = Shader::Create("ParticleShaderShadow", ShaderType::PARTICLE);
-			s->AddDefine("SHADOW");
-			return s;
-		}();
-		auto &shader = shadow ? shadowed : plain;
+		if (s_ParticleShader == nullptr)
+			s_ParticleShader = Shader::Create("ParticleShader", ShaderType::PARTICLE);
+		if (s_ParticleShadowShader == nullptr)
+		{
+			s_ParticleShadowShader = Shader::Create("ParticleShaderShadow", ShaderType::PARTICLE);
+			s_ParticleShadowShader->AddDefine("SHADOW");
+		}
+		auto &shader = shadow ? s_ParticleShadowShader : s_ParticleShader;
 		if (shader->GetDirty())
 			shader->LoadAndCompile(
 				FileUtil::GetAbsPath() + "Resource/Shader/Lambert/Particle.glsl", false);

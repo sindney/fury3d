@@ -101,15 +101,15 @@ namespace fury
 
 	void RenderThread::Stop()
 	{
-		if (!m_Thread.joinable())
-			return;
-
+		if (m_Thread.joinable())
 		{
-			std::lock_guard<std::mutex> lock(m_Mutex);
-			m_Quit = true;
+			{
+				std::lock_guard<std::mutex> lock(m_Mutex);
+				m_Quit = true;
+			}
+			m_Cv.notify_one();
+			m_Thread.join();
 		}
-		m_Cv.notify_one();
-		m_Thread.join();
 
 		m_Running.store(false, std::memory_order_release);
 		if (m_GLContext != nullptr)

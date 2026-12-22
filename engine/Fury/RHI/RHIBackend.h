@@ -5,12 +5,15 @@
 
 #include "Fury/RHI/RHIDevice.h"
 
-// CMake defines FURY_RHI_VULKAN / FURY_RHI_METAL; default off when absent.
+// CMake defines FURY_RHI_VULKAN / FURY_RHI_METAL / FURY_RHI_WEBGPU; default off when absent.
 #ifndef FURY_RHI_VULKAN
 	#define FURY_RHI_VULKAN 0
 #endif
 #ifndef FURY_RHI_METAL
 	#define FURY_RHI_METAL 0
+#endif
+#ifndef FURY_RHI_WEBGPU
+	#define FURY_RHI_WEBGPU 0
 #endif
 
 namespace fury

@@ -601,8 +601,9 @@ void RenderSettingsWindow(bool* open) {
 					names.insert(names.begin(), value);
 					current = 0;
 				}
+				const bool runtimeOnly = value == "webgpu" && !found;
 				const EditorUi::Row rhiRow = EditorUi::RowFor("RHI Backend");
-				ImGui::BeginDisabled(pending);
+				ImGui::BeginDisabled(pending || runtimeOnly);
 				if (ImGui::BeginCombo(rhiRow.label(), names.empty() ? "" : names[current].c_str())) {
 					for (size_t i = 0; i < names.size(); ++i) {
 						const bool selected = (static_cast<int>(i) == current);
@@ -615,7 +616,10 @@ void RenderSettingsWindow(bool* open) {
 				ImGui::EndDisabled();
 				const std::string hint = std::string("Render backend; applies at next launch (active: ")
 					+ (GRHIDevice != nullptr ? RHI::BackendToString(GRHIDevice->GetBackend()) : "none") + ").";
-				EditorUi::HintTooltip(pending ? kRestartHint : hint.c_str());
+				if (runtimeOnly)
+					EditorUi::HintTooltip("WebGPU is runtime-only and cannot be selected for the editor.");
+				else
+					EditorUi::HintTooltip(pending ? kRestartHint : hint.c_str());
 
 				ConfigCheckboxRow(*scene, "r.renderThread", "Render Thread",
 					"Rendering on a dedicated thread; applies at next launch.");

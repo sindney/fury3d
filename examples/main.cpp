@@ -61,6 +61,10 @@
 #endif
 #include <Fury/RenderThread.h>
 #include <Fury/RHI/RHIBackend.h>
+#if FURY_RHI_WEBGPU
+#include <Fury/RHI/WebGPU/WebGPUSpike.h>
+#include <Fury/RHI/WebGPU/RHIWebGPUDevice.h>
+#endif
 #include <Fury/Scene.h>
 
 #undef near
@@ -473,6 +477,62 @@ int main(int argc, char *argv[])
 			std::cerr << "furye-cli gui: Engine::Initialize failed\n";
 		}
 		return rc;
+	}
+#endif
+#if FURY_RHI_WEBGPU
+	if (argc >= 2 && std::strcmp(argv[1], "webgpu-spike") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-webgpu-spike", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-spike: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUSpike(*window);
+	}
+	if (argc >= 3 && std::strcmp(argv[1], "webgpu-binding-spike") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 64, 64 },
+				"Fury3d-webgpu-binding-spike", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-binding-spike: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUBindingSpike(*window, argv[2]);
+	}
+	if (argc >= 2 && std::strcmp(argv[1], "webgpu-device-smoke") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-webgpu-device-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-device-smoke: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUDeviceSmoke(*window);
+	}
+	if (argc >= 2 && std::strcmp(argv[1], "webgpu-shader-smoke") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-webgpu-shader-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-shader-smoke: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUShaderSmoke(*window);
+	}
+	if (argc >= 2 && std::strcmp(argv[1], "webgpu-resource-smoke") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-webgpu-resource-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-resource-smoke: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUResourceSmoke(*window);
+	}
+	if (argc >= 2 && std::strcmp(argv[1], "webgpu-draw-smoke") == 0) {
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 64, 64 },
+				"Fury3d-webgpu-draw-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury webgpu-draw-smoke: window creation failed\n";
+			return 1;
+		}
+		return fury::RunWebGPUDrawSmoke(*window);
 	}
 #endif
 	// `fury sh9-smoke [opengl|vulkan|metal]`: shared SH CPU/GPU golden vectors.

@@ -4,7 +4,7 @@
 void SH9EvaluateBasis(vec3 direction, out float coefficients[9])
 {
 	float lengthSquared = dot(direction, direction);
-	if (!(lengthSquared > 1e-20) || isnan(lengthSquared) || isinf(lengthSquared))
+	if (!(lengthSquared > 1e-20 && lengthSquared <= 3.402823466e+38))
 	{
 		for (int i = 0; i < 9; ++i)
 			coefficients[i] = 0.0;
@@ -29,7 +29,7 @@ float SH9CosineConvolution(int index)
 
 float SH9Sanitize(float value)
 {
-	return (isnan(value) || isinf(value)) ? 0.0 : value;
+	return (value >= -3.402823466e+38 && value <= 3.402823466e+38) ? value : 0.0;
 }
 
 vec3 SH9Sanitize(vec3 value)

@@ -25,6 +25,7 @@
 //   mismatches (unbound samplerCube defaults to unit 0's 2D texture).
 
 #include "../GBufferCommon.glsl"
+#include "../ShadowCommon.glsl"
 
 uniform mat4 world_matrix;
 uniform mat4 invert_view_matrix;
@@ -107,7 +108,7 @@ float ShadowFactor()
 		vec3 dir = v_world_pos - u_shadow_light_pos;
 		float current = length(dir);
 		if (current > u_shadow_light_radius) return 1.0;
-		float closest = texture(shadow_buffer, dir).x * u_shadow_light_radius;
+		float closest = textureLod(shadow_buffer, dir, 0.0).x * u_shadow_light_radius;
 		float bias = 0.002 * (u_shadow_light_radius / 10.0)
 		           + u_shadow_light_radius / 128.0;
 		return float(current - bias < closest);
@@ -118,8 +119,8 @@ float ShadowFactor()
 		// Bias lives in the caster polygon offset.
 		vec4 sc = shadow_matrix * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
-		if (sc.z > 1.0) return 1.0;
-		return float(sc.z < texture(shadow_map, sc.xy).x);
+		if (sc.z > 1.0 || !ShadowUvInside(sc.xy)) return 1.0;
+		return float(sc.z < ShadowDepth2D(shadow_map, sc.xy));
 	}
 	if (u_shadow_type == 4)
 	{
@@ -137,7 +138,7 @@ float ShadowFactor()
 		vec4 sc = shadow_matrix * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
 		if (sc.z > 1.0) return 0.0; // past the light's radius: unlit
-		float vis = float(sc.z < texture(shadow_map, sc.xy).x);
+		float vis = ShadowUvInside(sc.xy) ? float(sc.z < ShadowDepth2D(shadow_map, sc.xy)) : 1.0;
 		// Penumbra ramp (deferred SpotLight.glsl): 1 at inner, 0 at outer.
 		float cone = theta <= u_shadow_half_angles.x ? 1.0
 			: (u_shadow_half_angles.y - theta)
@@ -157,8 +158,8 @@ float ShadowFactor()
 		else if (vz > shadow_far.z) index = 2;
 		vec4 sc = shadow_matrix_csm[index] * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
-		if (sc.z > 1.0) return 1.0;
-		return float(sc.z < texture(shadow_buffer_csm, vec3(sc.xy, float(index))).x);
+		if (sc.z > 1.0 || !ShadowUvInside(sc.xy)) return 1.0;
+		return float(sc.z < ShadowDepth2DArray(shadow_buffer_csm, sc.xy, float(index)));
 	}
 	return 1.0;
 }
@@ -168,7 +169,7 @@ void main()
 {
 	// Linear depth — see the header comment.
 	gl_FragDepth = GBufferLinearDepth(-v_view_z, camera_far);
-	vec4 tex = texture(diffuse, v_uv);
+	vec4 tex = textureGrad(diffuse, v_uv, dFdx(v_uv), dFdy(v_uv));
 #ifdef SHADOW
 	// no source covering this emitter (type 0) -> unlit floor;
 	// otherwise mix(floor, lit) by the shadow factor.

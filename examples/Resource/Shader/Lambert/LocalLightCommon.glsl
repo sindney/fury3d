@@ -1,3 +1,5 @@
+#include "../ShadowCommon.glsl"
+
 float LocalLightAttenuation(float distance, float radius, float falloff)
 {
 	return pow(max(0.0, 1.0 - distance / radius), falloff + 1.0);
@@ -39,7 +41,7 @@ float LocalPointShadow(samplerCube shadowBuffer, mat4 shadowMatrix, vec3 surface
 {
 	vec4 pos = shadowMatrix * vec4(surfacePos, 1.0);
 	vec3 dir = pos.xyz - lightPos;
-	float closest = texture(shadowBuffer, dir).x * lightRadius;
+	float closest = textureLod(shadowBuffer, dir, 0.0).x * lightRadius;
 	float current = length(dir);
 	vec3 worldN = normalize((shadowMatrix * vec4(surfaceNormal, 0.0)).xyz);
 	float ndl = max(dot(worldN, -normalize(dir)), 0.0);
@@ -52,5 +54,6 @@ float LocalSpotShadow(sampler2D shadowBuffer, mat4 shadowMatrix, vec3 surfacePos
 {
 	vec4 shadowCoord = shadowMatrix * vec4(surfacePos, 1.0);
 	shadowCoord = shadowCoord / shadowCoord.w;
-	return float(shadowCoord.z < texture(shadowBuffer, shadowCoord.xy).x);
+	if (shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy)) return 1.0;
+	return float(shadowCoord.z < ShadowDepth2D(shadowBuffer, shadowCoord.xy));
 }
