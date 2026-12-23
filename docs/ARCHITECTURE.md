@@ -1265,8 +1265,9 @@ What's landed so far:
   `std::optional<sf::Event>`, `sf::Int32` → `std::int32_t`,
   `LostFocus`/`GainedFocus` → `FocusLost`/`FocusGained`, etc.). Bumped
   to **C++17** + CMake 3.22 (SFML 3 requirements). Commit `cc79a90`.
-- **rapidjson v1.1.0 vendored** as `engine/ThirdParty/rapidjson`
-  submodule (header-only). System-installed paths
+- **rapidjson v1.1.0 plus the upstream assignment fix** vendored as
+  `engine/ThirdParty/rapidjson` submodule at commit `862c39be` (header-only).
+  System-installed paths
   (`RAPIDJSON_INCLUDE`/`SFML_INCLUDE`/`SFML_LIB`) no longer accepted.
   Commit `cc79a90`.
 - **Pre-existing bug fixes that became necessary**: 5 rvalue-address

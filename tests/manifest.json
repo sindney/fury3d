@@ -113,6 +113,22 @@
    ]
   },
   {
+   "id": "physics_single_threaded",
+   "lane": "headless",
+   "script": "{tests}/lua/physics_smoke.lua",
+   "scene": "Projects/outdoor/outdoor_water.bin",
+   "args": ["single"],
+   "timeout": 180,
+   "tags": [
+    "physics",
+    "jolt",
+    "single-threaded"
+   ],
+   "requires": [
+    "{examples}/Projects/outdoor/outdoor_water.bin"
+   ]
+  },
+  {
    "id": "terrain_physics",
    "lane": "headless",
    "script": "{tests}/lua/terrain_physics.lua",

@@ -19,6 +19,11 @@ namespace fury
 	{
 	}
 
+	AssetLoader::~AssetLoader()
+	{
+		Shutdown();
+	}
+
 	AssetLoader& AssetLoader::Get()
 	{
 		static AssetLoader instance;
@@ -27,18 +32,20 @@ namespace fury
 
 	void AssetLoader::Initialize(int workers)
 	{
-		(void)workers;
-		Initialize(m_Limits);
+		Initialize(m_Limits, workers == 0 ? Mode::Inline : Mode::Worker);
 	}
 
-	void AssetLoader::Initialize(const Limits& limits)
+	void AssetLoader::Initialize(const Limits& limits, Mode mode)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		if (m_Worker.joinable())
+		if (m_Initialized)
 			return;
 		m_Limits = limits;
+		m_Mode = mode;
 		m_Stop = false;
-		m_Worker = std::thread([this]() { WorkerMain(); });
+		m_Initialized = true;
+		if (m_Mode == Mode::Worker)
+			m_Worker = std::thread([this]() { WorkerMain(); });
 	}
 
 	void AssetLoader::Shutdown()
@@ -46,6 +53,7 @@ namespace fury
 		{
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			m_Stop = true;
+			m_Initialized = false;
 			m_Queue.clear();
 		}
 		m_QueueCv.notify_all();
@@ -58,6 +66,7 @@ namespace fury
 			m_Active.reset();
 			m_Completed.clear();
 			m_PendingBytes = 0;
+			m_InlineSession.reset();
 		}
 		std::lock_guard<std::mutex> lock(m_CacheMutex);
 		m_Cache.clear();
@@ -67,7 +76,13 @@ namespace fury
 	bool AssetLoader::IsUp() const
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		return m_Worker.joinable();
+		return m_Initialized && !m_Stop;
+	}
+
+	AssetLoader::Mode AssetLoader::GetMode() const
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		return m_Mode;
 	}
 
 	void AssetLoader::Submit(const std::string& resolvedPath, int priority, DoneCallback cb)
@@ -108,7 +123,7 @@ namespace fury
 		}
 
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		if (!m_Worker.joinable() || m_Stop)
+		if (!m_Initialized || m_Stop)
 			return false;
 
 		auto duplicate = [&](const ReadRequest& other)
@@ -278,7 +293,41 @@ namespace fury
 		m_Cache.emplace(request.path, CacheEntry{ std::move(bytes), request.sequence });
 	}
 
-	void AssetLoader::Pump()
+	void AssetLoader::Pump(size_t maxInlineJobs, uint64_t maxInlineBytes)
+	{
+		if (GetMode() == Mode::Inline && IsUp())
+		{
+			if (m_InlineSession == nullptr)
+				m_InlineSession = m_SessionFactory();
+			size_t jobs = 0;
+			uint64_t bytes = 0;
+			while (jobs < maxInlineJobs)
+			{
+				{
+					std::lock_guard<std::mutex> lock(m_Mutex);
+					if (m_Queue.empty() || m_Stop)
+						break;
+					auto best = std::max_element(m_Queue.begin(), m_Queue.end(), [](const ReadRequest& a, const ReadRequest& b)
+					{
+						if (a.priority != b.priority)
+							return a.priority < b.priority;
+						return a.sequence > b.sequence;
+					});
+					const uint64_t estimate = best->estimatedBytes;
+					if (jobs > 0 && estimate > maxInlineBytes - std::min(maxInlineBytes, bytes))
+						break;
+					bytes += estimate;
+					m_Active.emplace(std::move(*best));
+					m_Queue.erase(best);
+				}
+				ExecuteJob(*m_InlineSession);
+				++jobs;
+			}
+		}
+		PumpCallbacks();
+	}
+
+	void AssetLoader::PumpCallbacks()
 	{
 		for (;;)
 		{
@@ -313,13 +362,15 @@ namespace fury
 		FURY_ZONE;
 		for (;;)
 		{
-			Pump();
+			Pump(std::numeric_limits<size_t>::max(), std::numeric_limits<uint64_t>::max());
 			std::unique_lock<std::mutex> lock(m_Mutex);
 			if (m_Queue.empty() && !m_Active)
 				break;
+			if (m_Mode == Mode::Inline)
+				continue;
 			m_StateCv.wait(lock, [&] { return m_Queue.empty() && !m_Active; });
 		}
-		Pump();
+		PumpCallbacks();
 	}
 
 	size_t AssetLoader::PendingCount()
@@ -349,6 +400,105 @@ namespace fury
 		return stats;
 	}
 
+	void AssetLoader::ExecuteJob(AssetBackendSession& session)
+	{
+		std::vector<unsigned char> bytes;
+		std::string error;
+		uint64_t stagingBytes = 0;
+		std::shared_ptr<const TexturePayload> texturePayload;
+		std::shared_ptr<const MeshStreamLodData> meshPayload;
+		{
+			FURY_ZONE_NAMED("AsyncLoading.Read");
+			const ReadRequest& request = *m_Active;
+			bool ok = false;
+			if (request.size == WholeAsset)
+			{
+				ok = request.packed
+					? session.ReadPackedBytes(request.path, bytes, error)
+					: session.ReadAssetBytes(request.path, bytes, error);
+			}
+			else
+			{
+				ok = request.packed
+					? session.ReadPackedRange(request.path, request.offset, (size_t)request.size, bytes, error)
+					: session.ReadAssetRange(request.path, request.offset, (size_t)request.size, bytes, error);
+			}
+			stagingBytes = bytes.size();
+			if (ok && request.payloadKind == AssetPayloadKind::DecodedTexture)
+			{
+				TexturePayload payload = DecodeTexturePayload(bytes, request.srgb, request.generateMips);
+				if (!payload.Valid())
+				{
+					ok = false;
+					error = payload.error;
+				}
+				else
+				{
+					for (const auto& level : payload.levels)
+						stagingBytes += level.bytes.size();
+					texturePayload = std::make_shared<const TexturePayload>(std::move(payload));
+				}
+			}
+			if (ok && request.payloadKind == AssetPayloadKind::MeshLod)
+			{
+				MeshStreamDescriptor descriptor;
+				descriptor.lods.resize(1);
+				MeshStreamLodDescriptor& level = descriptor.lods[0];
+				level.storedSize = bytes.size();
+				level.rawSize = request.uncompressedSize;
+				level.codec = request.codec;
+				level.vertexLayout = request.vertexLayout;
+				level.vertexCount = request.vertexCount;
+				level.indexCount = request.indexCount;
+				level.sha1 = request.integrity;
+				MeshStreamReadResult payload = ReadMeshStreamLod(descriptor, 0, bytes.data(), bytes.size());
+				if (!payload.Valid())
+				{
+					ok = false;
+					error = payload.error;
+				}
+				else
+				{
+					meshPayload = std::make_shared<const MeshStreamLodData>(std::move(payload.data));
+					stagingBytes = request.uncompressedSize;
+				}
+			}
+			if (!ok)
+			{
+				bytes.clear();
+				texturePayload.reset();
+				meshPayload.reset();
+				stagingBytes = 0;
+				if (error.empty())
+					error = "asset read failed";
+			}
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			ReadResult result;
+			result.request = std::move(*m_Active);
+			result.bytes = std::move(bytes);
+			result.texturePayload = std::move(texturePayload);
+			result.meshPayload = std::move(meshPayload);
+			result.stagingBytes = stagingBytes;
+			result.error = std::move(error);
+			if (result.request.cancelRequested)
+			{
+				result.cancelled = true;
+				result.error = "cancelled";
+				result.bytes.clear();
+				result.texturePayload.reset();
+				result.meshPayload.reset();
+				result.stagingBytes = 0;
+			}
+			m_PendingBytes -= result.request.estimatedBytes;
+			m_PendingBytes += result.stagingBytes;
+			m_Completed.push_back(std::move(result));
+			m_Active.reset();
+		}
+	}
+
 	void AssetLoader::WorkerMain()
 	{
 		FURY_SET_THREAD_NAME("AsyncLoading");
@@ -370,101 +520,7 @@ namespace fury
 				m_Queue.erase(best);
 			}
 
-			std::vector<unsigned char> bytes;
-			std::string error;
-			uint64_t stagingBytes = 0;
-			std::shared_ptr<const TexturePayload> texturePayload;
-			std::shared_ptr<const MeshStreamLodData> meshPayload;
-			{
-				FURY_ZONE_NAMED("AsyncLoading.Read");
-				const ReadRequest& request = *m_Active;
-				bool ok = false;
-				if (request.size == WholeAsset)
-				{
-					ok = request.packed
-						? session->ReadPackedBytes(request.path, bytes, error)
-						: session->ReadAssetBytes(request.path, bytes, error);
-				}
-				else
-				{
-					ok = request.packed
-						? session->ReadPackedRange(request.path, request.offset, (size_t)request.size, bytes, error)
-						: session->ReadAssetRange(request.path, request.offset, (size_t)request.size, bytes, error);
-				}
-				stagingBytes = bytes.size();
-				if (ok && request.payloadKind == AssetPayloadKind::DecodedTexture)
-				{
-					TexturePayload payload = DecodeTexturePayload(bytes, request.srgb, request.generateMips);
-					if (!payload.Valid())
-					{
-						ok = false;
-						error = payload.error;
-					}
-					else
-					{
-						for (const auto& level : payload.levels)
-							stagingBytes += level.bytes.size();
-						texturePayload = std::make_shared<const TexturePayload>(std::move(payload));
-					}
-				}
-				if (ok && request.payloadKind == AssetPayloadKind::MeshLod)
-				{
-					MeshStreamDescriptor descriptor;
-					descriptor.lods.resize(1);
-					MeshStreamLodDescriptor& level = descriptor.lods[0];
-					level.storedSize = bytes.size();
-					level.rawSize = request.uncompressedSize;
-					level.codec = request.codec;
-					level.vertexLayout = request.vertexLayout;
-					level.vertexCount = request.vertexCount;
-					level.indexCount = request.indexCount;
-					level.sha1 = request.integrity;
-					MeshStreamReadResult payload = ReadMeshStreamLod(descriptor, 0, bytes.data(), bytes.size());
-					if (!payload.Valid())
-					{
-						ok = false;
-						error = payload.error;
-					}
-					else
-					{
-						meshPayload = std::make_shared<const MeshStreamLodData>(std::move(payload.data));
-						stagingBytes = request.uncompressedSize;
-					}
-				}
-				if (!ok)
-				{
-					bytes.clear();
-					texturePayload.reset();
-					meshPayload.reset();
-					stagingBytes = 0;
-					if (error.empty())
-						error = "asset read failed";
-				}
-			}
-
-			{
-				std::lock_guard<std::mutex> lock(m_Mutex);
-				ReadResult result;
-				result.request = std::move(*m_Active);
-				result.bytes = std::move(bytes);
-				result.texturePayload = std::move(texturePayload);
-				result.meshPayload = std::move(meshPayload);
-				result.stagingBytes = stagingBytes;
-				result.error = std::move(error);
-				if (result.request.cancelRequested)
-				{
-					result.cancelled = true;
-					result.error = "cancelled";
-					result.bytes.clear();
-					result.texturePayload.reset();
-					result.meshPayload.reset();
-					result.stagingBytes = 0;
-				}
-				m_PendingBytes -= result.request.estimatedBytes;
-				m_PendingBytes += result.stagingBytes;
-				m_Completed.push_back(std::move(result));
-				m_Active.reset();
-			}
+			ExecuteJob(*session);
 			m_StateCv.notify_all();
 		}
 	}

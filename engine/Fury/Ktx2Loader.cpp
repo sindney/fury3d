@@ -12,9 +12,8 @@ namespace fury
 		const uint32_t kHeaderSize = 80; // identifier + 9 u32 + index u32/u64 fields
 		const uint32_t kLevelIndexStride = 24; // 3 x u64 per entry
 
-		// BC1_RGB_UNORM, BC1_RGB_SRGB, BC3_UNORM, BC3_SRGB,
-		// BC5_UNORM, BC6H_UFLOAT, BC7_UNORM, BC7_SRGB.
-		const uint32_t kSupportedVkFormats[] = { 131, 132, 137, 138, 141, 143, 145, 146 };
+		// RGBA8_UNORM, RGBA8_SRGB, RGBA16_SFLOAT, and the supported BC formats.
+		const uint32_t kSupportedVkFormats[] = { 37, 43, 97, 131, 132, 137, 138, 141, 143, 145, 146 };
 
 		uint32_t ReadU32(const unsigned char* p)
 		{

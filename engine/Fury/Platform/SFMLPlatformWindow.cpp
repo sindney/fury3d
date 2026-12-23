@@ -15,6 +15,7 @@
 #include <SFML/System/String.hpp>
 
 #include "Fury/Platform/PlatformImGui.h"
+#include "Fury/Platform/BrandIcon.h"
 #include "ImGui/backends/imgui_impl_sfml3.h"
 
 #if PLATFORM_MACOS
@@ -293,6 +294,10 @@ namespace fury
 			m_Impl->GLWindow->setVerticalSyncEnabled(false);
 			(void)m_Impl->GLWindow->setActive(true);
 		}
+		const BrandIconPixels icon = GetBrandIconPixels();
+		if (icon.Data != nullptr)
+			window->setIcon(sf::Vector2u(icon.Width, icon.Height), icon.Data);
+		ApplyMacOSDockBrandIcon();
 		return true;
 	}
 

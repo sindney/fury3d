@@ -59,8 +59,10 @@ if math.abs(g.y + 981.0) > 0.01 then
     fail("default gravity should be (0,-981,0), got y=" .. g.y)
 end
 
-Physics.SetEnabled(true)
+local single_threaded = arg and arg[1] == "single"
+Physics.SetEnabled(true, single_threaded)
 if not Physics.GetEnabled() then fail("physics did not enable") end
+if Physics.IsSingleThreaded() ~= single_threaded then fail("physics job-system mode mismatch") end
 
 Physics.Step(1) -- lazy creation pass + first tick
 if not floor_body:HasBody() then fail("floor body not created") end

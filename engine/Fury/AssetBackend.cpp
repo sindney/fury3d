@@ -232,7 +232,13 @@ namespace fury
 		if (!pak)
 		{
 			if (restart)
+			{
+#if PLATFORM_EMSCRIPTEN
+				loader.Initialize(0);
+#else
 				loader.Initialize();
+#endif
+			}
 			return false;
 		}
 		{
@@ -240,7 +246,13 @@ namespace fury
 			m_Mounts.push_back(pak);
 		}
 		if (restart)
+		{
+#if PLATFORM_EMSCRIPTEN
+			loader.Initialize(0);
+#else
 			loader.Initialize();
+#endif
+		}
 		return true;
 	}
 

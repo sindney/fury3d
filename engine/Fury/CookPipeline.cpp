@@ -417,12 +417,14 @@ namespace fury
 			note.clear();
 			if (usage == Usage::Hdr)
 			{
+				if (target == "web") return "rgba16f";
 				reason = target == "legacy" ? "hdr-legacy" : "hdr-modern";
 				note = target == "legacy"
 					? "hdr source kept uncompressed on legacy target"
 					: "ktx 4.4.2 has no uastc-hdr/bc6hu support, hdr source kept uncompressed";
 				return "";
 			}
+			if (target == "web") return "rgba8";
 			if (usage == Usage::Normal)
 				return "bc5";
 			if (target == "modern")
@@ -477,6 +479,25 @@ namespace fury
 			std::string ingestible;
 			if (!ConvertForKtx(src, tmp, ingestible, errOut))
 				return false;
+
+			if (target == "rgba8" || target == "rgba16f")
+			{
+				const std::string vkFormat = target == "rgba16f"
+					? "R16G16B16A16_SFLOAT"
+					: (srgb ? "R8G8B8A8_SRGB" : "R8G8B8A8_UNORM");
+				std::string cmd = ShellQuote(ktx) + " create --format " + vkFormat;
+				if (!srgb || target == "rgba16f") cmd += " --assign-tf linear";
+				cmd += " --generate-mipmap " + ShellQuote(ingestible) + " " + ShellQuote(result);
+				if (verbose) std::cout << "[cook]   " << cmd << "\n";
+				++g_CookKtxInvocations;
+				if (RunShell(cmd, (tmp / "log1.txt").string()) != 0)
+				{
+					errOut = "ktx web create failed: " + cmd + "\n" + LogTail((tmp / "log1.txt").string());
+					return false;
+				}
+				resultPath = result;
+				return true;
+			}
 
 			std::string cmd = ShellQuote(ktx) + " create --format " + (srgb ? "R8G8B8A8_SRGB" : "R8G8B8A8_UNORM");
 			if (!srgb)
@@ -563,8 +584,11 @@ namespace fury
 
 		std::string ResolveCookAsset(const std::string &path)
 		{
-			const std::string resolved = Scene::ResolveAsset(path);
 			std::error_code ec;
+			if ((path.compare(0, 9, "Resource/") == 0 || path.compare(0, 7, "Engine/") == 0)
+				&& std::filesystem::exists(path, ec))
+				return path;
+			const std::string resolved = Scene::ResolveAsset(path);
 			if (std::filesystem::exists(resolved, ec))
 				return resolved;
 			if (path.compare(0, 9, "Resource/") == 0)
@@ -1052,9 +1076,9 @@ namespace fury
 		std::string target = opts.target;
 		if (target.empty())
 			target = PLATFORM_MACOS ? "legacy" : "modern";
-		if (target != "legacy" && target != "modern")
+		if (target != "legacy" && target != "modern" && target != "web")
 		{
-			result.error = "unknown cook target '" + opts.target + "' (expected legacy or modern)";
+			result.error = "unknown cook target '" + opts.target + "' (expected legacy, modern, or web)";
 			return result;
 		}
 

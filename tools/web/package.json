@@ -1,0 +1,12 @@
+{
+  "name": "fury3d-web-runtime-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}

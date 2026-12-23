@@ -73,6 +73,10 @@ and node transforms interpolate with the engine's fixed-tick alpha.
 matched), `scene:GetTexture(name)` + `Texture:SetFilePathAndSRGB`.
 Full list: `docs/LUA_API.md`.
 
+`Physics.SetEnabled(true, true)` creates the world with single-threaded Jolt jobs;
+`Physics.IsSingleThreaded()` reports the active job-system mode. Browser builds use
+this mode for all physics stepping.
+
 ## Test assets
 
 `Projects/outdoor/outdoor_physics.bin` — derived from `outdoor_water.bin`

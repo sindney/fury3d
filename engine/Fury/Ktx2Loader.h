@@ -11,7 +11,7 @@ namespace fury
 {
 	constexpr uint32_t Ktx2HeaderSize = 80;
 
-	// Parsed view of an unsupercompressed KTX2 file holding a BCn payload.
+	// Parsed view of an unsupercompressed KTX2 file holding BCn or uncompressed data.
 	// Levels point into the caller's buffer; nothing is copied.
 	class FURY_API Ktx2Image
 	{

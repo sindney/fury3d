@@ -29,6 +29,25 @@ namespace
 		desc.label = { name.data(), name.size() };
 		WGPUShaderModule module = wgpuDeviceCreateShaderModule(context.Device, &desc);
 		if (module == nullptr) return nullptr;
+#if PLATFORM_EMSCRIPTEN
+		WGPUCompilationInfoCallbackInfo callback = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
+		callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		callback.callback = [](WGPUCompilationInfoRequestStatus, const WGPUCompilationInfo* info,
+			void* userdata1, void*)
+		{
+			std::unique_ptr<std::string> label(static_cast<std::string*>(userdata1));
+			if (info == nullptr) return;
+			for (size_t i = 0; i < info->messageCount; ++i)
+			{
+				const auto& message = info->messages[i];
+				if (message.type == WGPUCompilationMessageType_Error)
+					FURYE << *label << ": " << fury::webgpu::ToString(message.message);
+			}
+		};
+		callback.userdata1 = new std::string(name);
+		wgpuShaderModuleGetCompilationInfo(module, callback);
+		return module;
+#else
 		struct CompilationResult
 		{
 			WGPUCompilationInfoRequestStatus Status = WGPUCompilationInfoRequestStatus_CallbackCancelled;
@@ -58,15 +77,33 @@ namespace
 			return nullptr;
 		}
 		return module;
+#endif
 	}
 }
 
 namespace fury
 {
+	RHIWebGPUDevice::RHIWebGPUDevice() = default;
+
 	bool RHIWebGPUDevice::Initialize(const RHIWindowInfo& window, std::string& error)
 	{
-		if (!webgpu::CreateContext(window, m_Context, error))
-			return false;
+		return webgpu::CreateContext(window, m_Context, error) && FinishInitialize();
+	}
+
+#if PLATFORM_EMSCRIPTEN
+	void RHIWebGPUDevice::InitializeAsync(const RHIWindowInfo& window,
+		std::function<void(bool, const std::string&)> callback)
+	{
+		webgpu::CreateContextAsync(window, m_Context,
+			[this, callback = std::move(callback)](bool ok, const std::string& error) mutable
+			{
+				callback(ok && FinishInitialize(), error);
+			});
+	}
+#endif
+
+	bool RHIWebGPUDevice::FinishInitialize()
+	{
 		m_Caps.NdcDepthZeroToOne = true;
 		m_Caps.ClipSpaceYDown = false;
 		m_Caps.BackbufferSRGB = false;
@@ -178,6 +215,16 @@ namespace fury
 		return fury::ReadbackBuffer(m_Context, request, result);
 	}
 
+	std::uint64_t RHIWebGPUDevice::RequestReadback(const RHIReadbackRequest& request)
+	{
+		return fury::RequestReadback(m_Context, request);
+	}
+
+	bool RHIWebGPUDevice::TakeReadbackResult(std::uint64_t id, RHIReadbackResult& result)
+	{
+		return fury::TakeReadbackResult(m_Context, id, result);
+	}
+
 	RHIShaderModuleRef RHIWebGPUDevice::CreateShaderModule(const std::string& name,
 		const RHIShaderBlob& vertex, const RHIShaderBlob& fragment, const RHIShaderBlob& geometry)
 	{
@@ -193,6 +240,7 @@ namespace fury
 		}
 		ShaderCompileInput input;
 		input.name = name;
+		input.sourcePath = vertex.SourcePath;
 		input.vertexSource.assign(vertex.Data.begin(), vertex.Data.end());
 		input.fragmentSource.assign(fragment.Data.begin(), fragment.Data.end());
 		input.defines = vertex.Defines;
@@ -313,6 +361,7 @@ struct VertexOutput { @builtin(position) position: vec4f, };
 		cmd->EndRenderTargets();
 		EndFrame();
 		RHIPixelData readback;
+#if !PLATFORM_EMSCRIPTEN
 		valid = valid && ReadbackBackbuffer(readback) && readback.Pixels.size() >= 4;
 		if (valid)
 		{
@@ -320,6 +369,7 @@ struct VertexOutput { @builtin(position) position: vec4f, };
 			valid = readback.Pixels[center] == 0 && readback.Pixels[center + 1] == 255
 				&& readback.Pixels[center + 2] == 0 && readback.Pixels[center + 3] == 255;
 		}
+#endif
 		Present();
 		webgpu::WaitForQueue(m_Context);
 		const bool errors = webgpu::HasErrors(m_Context);

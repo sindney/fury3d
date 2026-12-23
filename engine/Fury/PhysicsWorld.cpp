@@ -11,6 +11,7 @@ JPH_SUPPRESS_WARNINGS
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/IssueReporting.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -121,7 +122,8 @@ namespace
 	constexpr unsigned int cMaxContactConstraints = 8192;
 }
 
-PhysicsWorld::PhysicsWorld()
+PhysicsWorld::PhysicsWorld(bool singleThreaded)
+	: m_SingleThreaded(singleThreaded)
 {
 	// Jolt's global registration (allocator, factory, types, default
 	// material) is process-scope and must happen exactly once; Jolt's own
@@ -144,9 +146,12 @@ PhysicsWorld::PhysicsWorld()
 
 	m_TempAllocator = new JPH::TempAllocatorImpl(16 * 1024 * 1024);
 
-	unsigned int threads = std::thread::hardware_concurrency();
-	m_JobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
-		threads > 1 ? static_cast<int>(threads - 1) : 1);
+	unsigned int threads = m_SingleThreaded ? 1 : std::thread::hardware_concurrency();
+	if (m_SingleThreaded)
+		m_JobSystem = new JPH::JobSystemSingleThreaded(JPH::cMaxPhysicsJobs);
+	else
+		m_JobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
+			threads > 1 ? static_cast<int>(threads - 1) : 1);
 
 	static BPLayerInterfaceImpl s_BpLayerInterface;
 	static ObjectVsBPLayerFilterImpl s_ObjectVsBpFilter;

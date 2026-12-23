@@ -237,6 +237,8 @@ namespace fury
 
 		std::vector<std::pair<std::string, std::string>> Defines;
 
+		std::string SourcePath;
+
 		bool IsSource = true;
 	};
 

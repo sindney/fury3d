@@ -80,31 +80,38 @@ namespace fury
 		size_t Enqueue(std::function<void(int&)> task, std::function<void()> callback, std::function<void(int)> progressChanged = nullptr);
 
 		template<class ReturnType>
-		size_t Enqueue(std::function<std::shared_ptr<ReturnType>(int&)> task, std::function<void(std::shared_ptr<ReturnType>)> callback, 
+		size_t Enqueue(std::function<std::shared_ptr<ReturnType>(int&)> task, std::function<void(std::shared_ptr<ReturnType>)> callback,
 			std::function<void(int)> progressChanged = nullptr)
 		{
-			std::unique_lock<std::mutex> lock(m_QueueMutex);
-
-			// don't allow enqueueing after stopping the pool
-			if (m_Stop)
-				throw std::runtime_error("Enqueue on stopped ThreadPool");
-
-			size_t key = m_TaskKey++;
-			auto state = std::make_shared<TaskState>(key, nullptr);
-			state->callback = [callback, state]
+			size_t key = 0;
+			std::shared_ptr<TaskState> state;
 			{
-				callback(std::static_pointer_cast<ReturnType>(state->data));
-			};
-			state->progressChanged = progressChanged;
+				std::unique_lock<std::mutex> lock(m_QueueMutex);
+				if (m_Stop)
+					throw std::runtime_error("Enqueue on stopped ThreadPool");
 
-			m_Tasks.emplace([task, state]()
-			{
-				state->data = task(state->progress);
-				state->finished = true;
-			});
+				key = m_TaskKey++;
+				state = std::make_shared<TaskState>(key, nullptr);
+				state->callback = [callback, state]
+				{
+					callback(std::static_pointer_cast<ReturnType>(state->data));
+				};
+				state->progressChanged = progressChanged;
+				m_TaskStates.emplace(key, state);
+				if (!m_Workers.empty())
+				{
+					m_Tasks.emplace([task, state]()
+					{
+						state->data = task(state->progress);
+						state->finished = true;
+					});
+					m_Condiction.notify_one();
+					return key;
+				}
+			}
 
-			m_TaskStates.emplace(key, state);
-			m_Condiction.notify_one();
+			state->data = task(state->progress);
+			state->finished = true;
 			return key;
 		}
 

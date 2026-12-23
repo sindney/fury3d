@@ -147,6 +147,15 @@ fury <script.lua> [args...] --screenshot <path> [--screenshot-frame <N>]
   log frame-associated selection, visibility, draw/triangle, batch, argument,
   and Metal execution-range diagnostics on demand.
 
+Native startup covers the window with the Fury3D logo on pure black right
+after RHI device creation (overwriting the backend startup probe's
+backbuffer) and holds it through scene `on_init` loading until the first
+real pipeline frame presents, or after 120 pipeline-less frames. Setting
+`FURY_STARTUP_SPLASH_HOLD_FRAMES=<N>` draws the splash over the rendered
+backbuffer for the first `N` presented frames (honored without the 120-frame
+pipeline-less cap) so `--screenshot` can verify the splash itself (disabled
+in the UI test host).
+
 **Geometry cluster test hooks.** `FURY_CLUSTER_LOD=1` enables the renderer,
 `FURY_CLUSTER_LOD_ERROR=<pixels>` overrides screen error (`0` selects the
 all-leaf test cut), and `FURY_CLUSTER_LOD_BUDGET=<clusters>` sets the capacity

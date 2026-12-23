@@ -49,6 +49,8 @@ namespace fury
 			const auto default_ddc = std::filesystem::absolute(
 				std::filesystem::path(executable).parent_path() / "DDC").lexically_normal();
 			const auto actual_ddc = std::filesystem::absolute(ddc.Root()).lexically_normal();
+			const auto working = std::filesystem::path("Resource") / "ClusterLOD";
+			if (std::filesystem::is_directory(working)) return working.string();
 			if (actual_ddc == default_ddc)
 				return (std::filesystem::path(executable).parent_path() / "Resource" / "ClusterLOD").string();
 			return (std::filesystem::path(ddc.Root()) / "source").string();

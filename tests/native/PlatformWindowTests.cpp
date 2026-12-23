@@ -1,7 +1,9 @@
 #include "Fury/Platform/NullPlatformWindow.h"
+#include "Fury/BrandingData.h"
 #include "Fury/InputUtil.h"
 #include "Fury/JoyInputUtil.h"
 
+#include <cstring>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -37,6 +39,28 @@ namespace
 	}
 
 #define CHECK(expression) Check((expression), #expression)
+
+	void TestBrandingAssets()
+	{
+		const auto pngWidth = [](const unsigned char* data) -> unsigned int {
+			return (static_cast<unsigned int>(data[16]) << 24) | (static_cast<unsigned int>(data[17]) << 16)
+				| (static_cast<unsigned int>(data[18]) << 8) | static_cast<unsigned int>(data[19]);
+		};
+		const unsigned char expectedMagic[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+		const size_t logoSize = sizeof(fury::branding::kBrandLogoPng);
+		CHECK(sizeof(fury::branding::kBrandIconPng) > 33);
+		CHECK(logoSize > 33);
+		const bool iconMagic = sizeof(fury::branding::kBrandIconPng) > 33
+			&& std::memcmp(fury::branding::kBrandIconPng, expectedMagic, 8) == 0;
+		const bool logoMagic = logoSize > 33
+			&& std::memcmp(fury::branding::kBrandLogoPng, expectedMagic, 8) == 0;
+		CHECK(iconMagic);
+		CHECK(logoMagic);
+		if (iconMagic)
+			CHECK(pngWidth(fury::branding::kBrandIconPng) == 256);
+		if (logoMagic)
+			CHECK(pngWidth(fury::branding::kBrandLogoPng) == 512);
+	}
 
 	void TestCanonicalKeys()
 	{
@@ -221,6 +245,7 @@ int main()
 	TestCanonicalInput();
 	TestDisconnectedJoysticks();
 	TestNullWindow();
+	TestBrandingAssets();
 	if (failures != 0)
 		std::cerr << failures << " platform window tests failed" << std::endl;
 	return failures == 0 ? 0 : 1;

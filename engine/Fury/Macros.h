@@ -8,7 +8,9 @@
 // / `__APPLE__` / `__linux__` checks; the platform list is the single source
 // of truth and is easy to extend for new targets (iOS, Android, Emscripten).
 // ----------------------------------------------------------------------------
-#if defined(_WIN32)
+#if defined(__EMSCRIPTEN__)
+	#define PLATFORM_EMSCRIPTEN 1
+#elif defined(_WIN32)
 	#define PLATFORM_WINDOWS 1
 	#define PLATFORM_DESKTOP 1
 #elif defined(__APPLE__)
@@ -34,6 +36,9 @@
 // lets `#if PLATFORM_WINDOWS` work without a separate `#if defined(...)`.
 #ifndef PLATFORM_WINDOWS
 	#define PLATFORM_WINDOWS 0
+#endif
+#ifndef PLATFORM_EMSCRIPTEN
+	#define PLATFORM_EMSCRIPTEN 0
 #endif
 #ifndef PLATFORM_MACOS
 	#define PLATFORM_MACOS 0

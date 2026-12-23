@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
@@ -18,6 +19,11 @@
 #include "Fury/HashUtil.h"
 #include "Fury/Log.h"
 #include "Fury/WgslCompiler.h"
+
+#if PLATFORM_EMSCRIPTEN
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#endif
 
 namespace fury
 {
@@ -557,8 +563,67 @@ namespace fury
 		return input;
 	}
 
+#if PLATFORM_EMSCRIPTEN
+		std::string PackagedShaderKey(const ShaderCompileInput& input)
+		{
+			static std::unordered_map<std::string, std::string> keys;
+			static bool loaded = false;
+			if (!loaded)
+			{
+				loaded = true;
+				std::string text;
+				if (FileUtil::LoadString("game.cookmanifest.json", text))
+				{
+					rapidjson::Document document;
+					document.Parse(text.c_str());
+					if (!document.HasParseError() && document.IsObject() && document.HasMember("shaders"))
+					{
+						for (const auto& entry : document["shaders"].GetArray())
+						{
+							if (!entry.IsObject() || !entry.HasMember("shader") || !entry.HasMember("permutation")
+								|| !entry.HasMember("backend") || !entry.HasMember("key")
+								|| std::string(entry["backend"].GetString()) != "webgpu")
+								continue;
+							std::string key = entry["key"].GetString();
+							const size_t slash = key.find_last_of('/');
+							const size_t dot = key.find('.', slash == std::string::npos ? 0 : slash + 1);
+							if (dot == std::string::npos) continue;
+							const std::string hash = key.substr(slash == std::string::npos ? 0 : slash + 1,
+								dot - (slash == std::string::npos ? 0 : slash + 1));
+							const std::string index = std::string(entry["shader"].GetString()) + "|"
+								+ entry["permutation"].GetString();
+							keys[index] = hash;
+						}
+					}
+				}
+			}
+			std::string path = FileUtil::NormalizePath(input.sourcePath);
+			const std::string canonical = FileUtil::ToCanonicalAssetKey(path);
+			if (!canonical.empty()) path = canonical;
+			const size_t resource = path.rfind("/Resource/");
+			if (resource != std::string::npos) path = path.substr(resource + 1);
+			std::string index = path + "|";
+			for (size_t i = 0; i < input.defines.size(); ++i)
+				index += (i == 0 ? "" : ",") + input.defines[i].first;
+			if (!input.computeSource.empty()) index += (input.defines.empty() ? "" : ",") + std::string("stage=compute");
+			auto it = keys.find(index);
+			if (it != keys.end()) return it->second;
+			EM_ASM({ window.Fury.fatal('Shader', UTF8ToString($0)); }, index.c_str());
+			emscripten_cancel_main_loop();
+			FURYE << "No packaged WebGPU shader for " << index;
+			return {};
+		}
+#endif
+
 	std::string MakeShaderDdcKey(const ShaderCompileInput &input, ShaderTarget target)
 	{
+#if PLATFORM_EMSCRIPTEN
+		if (!input.sourcePath.empty())
+		{
+			const std::string packaged = PackagedShaderKey(input);
+			if (!packaged.empty()) return packaged;
+		}
+#endif
 		std::string settings = std::string("backend=") + ShaderTargetName(target)
 			+ "|compiler=" + kCompilerVersion
 			+ "|master=" + std::to_string(FURY_SHADER_DDC_MASTER_VERSION);

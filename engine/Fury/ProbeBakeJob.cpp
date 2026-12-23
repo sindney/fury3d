@@ -3,7 +3,9 @@
 #include <cmath>
 #include <filesystem>
 
+#if !PLATFORM_EMSCRIPTEN
 #include "Fury/ProbeTracer.h"
+#endif
 #include "Fury/EntityManager.h"
 #include "Fury/Scene.h"
 
@@ -64,6 +66,7 @@ namespace fury
 		return QualityHash(settings);
 	}
 
+#if !PLATFORM_EMSCRIPTEN
 	ProbeBakeJob::Ptr ProbeBakeJob::Create()
 	{
 		return std::make_shared<ProbeBakeJob>();
@@ -223,4 +226,5 @@ namespace fury
 		m_State.store(state, std::memory_order_relaxed);
 		return false;
 	}
+#endif
 }

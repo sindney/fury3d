@@ -14,8 +14,10 @@
 #include "Fury/Texture.h"
 #include "Fury/RHI/RHIDevice.h"
 #include "Fury/RHI/RHICommandList.h"
+#if !PLATFORM_EMSCRIPTEN
 #include "Fury/RHI/OpenGL/GLInputAssembler.h"
 #include "Fury/RHI/OpenGL/GLResources.h"
+#endif
 
 namespace
 {
@@ -173,14 +175,19 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 		if (backend == fury::RHIBackend::WEBGPU)
 		{
 			std::string source, error;
+#if !PLATFORM_EMSCRIPTEN
 			if (!fury::LoadShaderSource("Resource/Shader/GameUI.glsl", source, error))
 			{
 				FURYW << "GameUI shader source failed: " << error;
 				return false;
 			}
+#endif
 			const auto input = fury::BuildShaderCompileInput("Resource/Shader/GameUI.glsl", source, {}, false, WITH_DBG_OVERLAY != 0);
-			s.module = fury::GRHIDevice->CreateShaderModule(input.name,
-				SourceBlob(input.vertexSource.c_str()), SourceBlob(input.fragmentSource.c_str()), fury::RHIShaderBlob());
+			auto vertex = SourceBlob(input.vertexSource.c_str());
+			auto fragment = SourceBlob(input.fragmentSource.c_str());
+			vertex.SourcePath = input.name;
+			fragment.SourcePath = input.name;
+			s.module = fury::GRHIDevice->CreateShaderModule(input.name, vertex, fragment, fury::RHIShaderBlob());
 		}
 		else
 		{
@@ -285,6 +292,7 @@ namespace fury
 		cmd->SetUniformFloat("uViewport", static_cast<float>(frame->dimensions.x),
 			static_cast<float>(frame->dimensions.y));
 
+#if !PLATFORM_EMSCRIPTEN
 		// The world pass unbinds VAO 0 after every mesh draw, so the UI VAO
 		// must be re-bound every replay (GLBindInterleavedGeometry only gens
 		// it once).
@@ -302,6 +310,7 @@ namespace fury
 				static_cast<GLBuffer *>(s.ebo.get())->GetID(),
 				attribs, 3, sizeof(Rml::Vertex));
 		}
+#endif
 
 		// Stream binds for backends that don't keep geometry in VAO state
 		// (GL no-ops; Metal binds the buffers per draw).

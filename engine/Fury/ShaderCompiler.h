@@ -141,6 +141,8 @@ namespace fury
 		// Diagnostics identifier (shader name/path).
 		std::string name;
 
+		std::string sourcePath;
+
 		// GLSL translation units as the engine assembles them (include
 		// resolution happens inside Slang via searchPaths; the stage define
 		// (VERTEX_SHADER / FRAGMENT_SHADER) is injected by the compiler).

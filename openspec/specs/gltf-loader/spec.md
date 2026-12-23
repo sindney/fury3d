@@ -91,9 +91,9 @@ The engine SHALL include `SFML` at `engine/ThirdParty/SFML/`, registered as a gi
 
 ### Requirement: rapidjson SHALL be vendored as a pinned git submodule
 
-The engine SHALL include `rapidjson` at `engine/ThirdParty/rapidjson/`, registered as a git submodule pointing at the upstream `Tencent/rapidjson` repository, pinned to release tag `v1.1.0`. rapidjson is header-only; the engine SHALL add `engine/ThirdParty/rapidjson/include` to its include path. The engine SHALL no longer accept a `RAPIDJSON_INCLUDE` cache variable pointing at a system path.
+The engine SHALL include `rapidjson` at `engine/ThirdParty/rapidjson/`, registered as a git submodule pointing at the upstream `Tencent/rapidjson` repository, pinned to commit `862c39be371278a45a88d4d1d75164be57bb7e2d`, which contains the post-v1.1.0 `GenericStringRef` assignment fix. rapidjson is header-only; the engine SHALL add `engine/ThirdParty/rapidjson/include` to its include path. The engine SHALL no longer accept a `RAPIDJSON_INCLUDE` cache variable pointing at a system path.
 
-#### Scenario: Fresh clone resolves the rapidjson submodule at the pinned tag
+#### Scenario: Fresh clone resolves the rapidjson submodule at the pinned revision
 - **WHEN** a developer clones the fury3d repository and runs `git submodule update --init --recursive`
 - **THEN** `engine/ThirdParty/rapidjson/include/rapidjson/document.h` exists on disk
 

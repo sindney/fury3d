@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # Enable OBJC for nfd's nfd_cocoa.m on macOS (gated behind add_subdirectory
 # under WITH_EDITOR; the language is harmless on platforms that don't use it
 # since CMake no-ops the toolchain when no .m sources are present).
-if(APPLE)
+if(APPLE AND NOT EMSCRIPTEN)
 	project(FURY3D LANGUAGES C CXX OBJC OBJCXX)
 else()
 	project(FURY3D LANGUAGES C CXX)
@@ -13,8 +13,15 @@ if(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
 	set(OS_WINDOWS 1)
 elseif(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
 	set(OS_MACOSX 1)
+elseif(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+	set(OS_EMSCRIPTEN 1)
 else()
 	message(SEND_ERROR "Only support windows && osx currentlly.")
+endif()
+
+if(OS_EMSCRIPTEN)
+	include(${PROJECT_SOURCE_DIR}/Web.cmake)
+	return()
 endif()
 
 include(CTest)
@@ -515,6 +522,20 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	${FURY_ICONOIR_DIR}/editor-icons.txt ${FURY_ICONOIR_SVG})
 include_directories(${PROJECT_BINARY_DIR})
 
+set(FURY_BRANDING_DIR "${PROJECT_SOURCE_DIR}/../tools/branding")
+execute_process(
+	COMMAND ${CMAKE_COMMAND}
+		"-DICON_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon.png"
+		"-DLOGO_PNG=${FURY_BRANDING_DIR}/fury3d-logo-splash.png"
+		"-DOUT=${PROJECT_BINARY_DIR}/Fury/BrandingData.h"
+		-P ${PROJECT_SOURCE_DIR}/Tools/embed_branding.cmake
+	RESULT_VARIABLE FURY_BRANDING_RESULT)
+if(NOT FURY_BRANDING_RESULT EQUAL 0)
+	message(FATAL_ERROR "Failed to embed the brand images")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	${FURY_BRANDING_DIR}/fury3d-mark-icon.png ${FURY_BRANDING_DIR}/fury3d-logo-splash.png)
+
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
 
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty)
@@ -682,6 +703,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/ParticleSystem.cpp
 	${PROJECT_SOURCE_DIR}/Fury/PhysicsWorld.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Platform/NullPlatformWindow.cpp
+	${PROJECT_SOURCE_DIR}/Fury/Platform/BrandIcon.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformImGui.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformTypes.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Platform/PlatformWindow.cpp
@@ -1103,6 +1125,11 @@ function(fury_add_target NAME)
 			LINK_FLAGS " ${_FURY_MANIFEST_FLAG}")
 		set_target_properties(${NAME} PROPERTIES
 			VS_GLOBAL_GenerateManifest "false")
+		target_sources(${NAME} PRIVATE "${PROJECT_SOURCE_DIR}/../tools/branding/fury3d.ico")
+		file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/../tools/branding/fury3d.ico" _FURY_ICON_ICO)
+		set(_FURY_ICON_RC "${PROJECT_BINARY_DIR}/Fury/fury3d_brand.rc")
+		file(WRITE "${_FURY_ICON_RC}" "1 ICON \"${_FURY_ICON_ICO}\"\n")
+		target_sources(${NAME} PRIVATE "${_FURY_ICON_RC}")
 	endif()
 	if(EXISTS "${FBX2GLTF_SRC_BINARY}")
 		add_custom_command(TARGET ${NAME} POST_BUILD
@@ -1338,6 +1365,16 @@ if(BUILD_TESTING)
 		target_compile_definitions(config_layers_tests PRIVATE FURY_API_EXPORT)
 	endif()
 	add_test(NAME config_layers COMMAND config_layers_tests)
+
+	add_executable(thread_util_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ThreadUtilTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp)
+	target_include_directories(thread_util_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	target_link_libraries(thread_util_tests PRIVATE Threads::Threads)
+	if(MSVC)
+		target_compile_definitions(thread_util_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME thread_util COMMAND thread_util_tests)
 
 	add_executable(log_fanout_tests
 		${PROJECT_SOURCE_DIR}/../tests/native/LogFanoutTests.cpp

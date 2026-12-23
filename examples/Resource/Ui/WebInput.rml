@@ -1,0 +1,13 @@
+<rml>
+<head>
+  <title>web input self-test</title>
+  <link rel="stylesheet" type="text/css" href="/Resource/Ui/ui.rcss" />
+  <style>
+    body { display: block; }
+    #btn { position: absolute; left: 20px; top: 20px; width: 100px; height: 40px; pointer-events: auto; }
+  </style>
+</head>
+<body id="Engine/Ui/WebInput.rml">
+  <button id="btn" onclick="OnTestClick()">go</button>
+</body>
+</rml>

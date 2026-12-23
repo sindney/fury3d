@@ -228,7 +228,9 @@ namespace fury
 		if (m_ActiveBakeJob != nullptr)
 		{
 			m_ActiveBakeJob->Cancel();
+#if !PLATFORM_EMSCRIPTEN
 			m_ActiveBakeJob->Wait();
+#endif
 		}
 		m_ActiveBakeJob.reset();
 		m_PreviewJob.reset();

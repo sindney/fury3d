@@ -1,4 +1,5 @@
 #include "Fury/TexturePayload.h"
+#include "Fury/Ktx2Loader.h"
 
 #include <cstdint>
 #include <cstring>
@@ -57,7 +58,9 @@ namespace
 	{
 		const unsigned char identifier[12] = { 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
 		const uint64_t blockBytes = vkFormat == 131 || vkFormat == 132 ? 8 : 16;
-		std::vector<unsigned char> bytes(128 + blockBytes * 2, 0);
+		const uint64_t level0Bytes = vkFormat == 37 || vkFormat == 43 ? 32 : (vkFormat == 97 ? 64 : blockBytes);
+		const uint64_t level1Bytes = vkFormat == 37 || vkFormat == 43 ? 8 : (vkFormat == 97 ? 16 : blockBytes);
+		std::vector<unsigned char> bytes(128 + level0Bytes + level1Bytes, 0);
 		std::memcpy(bytes.data(), identifier, 12);
 		WriteU32(bytes, 12, vkFormat);
 		WriteU32(bytes, 16, 1);
@@ -65,14 +68,14 @@ namespace
 		WriteU32(bytes, 24, 2);
 		WriteU32(bytes, 36, 1);
 		WriteU32(bytes, 40, 2);
-		WriteU64(bytes, 80, 128 + blockBytes);
-		WriteU64(bytes, 88, blockBytes);
-		WriteU64(bytes, 96, blockBytes);
+		WriteU64(bytes, 80, 128 + level1Bytes);
+		WriteU64(bytes, 88, level0Bytes);
+		WriteU64(bytes, 96, level0Bytes);
 		WriteU64(bytes, 104, 128);
-		WriteU64(bytes, 112, blockBytes);
-		WriteU64(bytes, 120, blockBytes);
-		for (size_t i = 128; i < 128 + blockBytes; ++i) bytes[i] = 0xB0;
-		for (size_t i = 128 + blockBytes; i < bytes.size(); ++i) bytes[i] = 0xA0;
+		WriteU64(bytes, 112, level1Bytes);
+		WriteU64(bytes, 120, level1Bytes);
+		for (size_t i = 128; i < 128 + level1Bytes; ++i) bytes[i] = 0xB0;
+		for (size_t i = 128 + level1Bytes; i < bytes.size(); ++i) bytes[i] = 0xA0;
 		return bytes;
 	}
 
@@ -146,6 +149,41 @@ namespace
 		}
 	}
 
+	void TestWebFormats()
+	{
+		struct FormatCase
+		{
+			uint32_t vkFormat;
+			TextureFormat format;
+			uint64_t level0Bytes;
+			uint64_t level1Bytes;
+		};
+		const FormatCase cases[] = {
+			{ 37, TextureFormat::RGBA8, 32, 8 },
+			{ 43, TextureFormat::SRGB8_ALPHA8, 32, 8 },
+			{ 97, TextureFormat::RGBA16F, 64, 16 }
+		};
+		for (const FormatCase& test : cases)
+		{
+			std::vector<unsigned char> bytes = MakeKtx2(test.vkFormat);
+			Ktx2Image image = Ktx2Loader::Parse(bytes.data(), bytes.size());
+			CHECK(image.m_Valid);
+			CHECK(image.m_Levels.size() == 2);
+			CHECK(image.m_Levels[0].width == 4 && image.m_Levels[0].height == 2);
+			CHECK(image.m_Levels[1].width == 2 && image.m_Levels[1].height == 1);
+			Ktx2StreamInfo info = InspectKtx2Stream(bytes.data(), 128, bytes.size(), 2);
+			CHECK(info.Valid());
+			CHECK(info.format == test.format);
+			CHECK(info.levels[0].sourceSize == test.level0Bytes);
+			CHECK(info.levels[1].sourceSize == test.level1Bytes);
+			TexturePayload payload = DecodeTexturePayload(bytes, false, true);
+			CHECK(payload.Valid());
+			CHECK(payload.format == test.format);
+			CHECK(payload.levels[0].bytes.size() == test.level0Bytes);
+			CHECK(payload.levels[1].bytes.size() == test.level1Bytes);
+		}
+	}
+
 	void TestOrdinaryImageMips()
 	{
 		std::vector<unsigned char> tga = MakeTga();
@@ -175,6 +213,7 @@ int main()
 {
 	TestKtx2Ranges();
 	TestCompressedFormats();
+	TestWebFormats();
 	TestOrdinaryImageMips();
 	if (failures != 0)
 	{

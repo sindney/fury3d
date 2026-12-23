@@ -61,6 +61,9 @@ namespace fury
 	bool ReadbackBackbuffer(webgpu::WgpuContext& context, RHIPixelData& out);
 	bool ReadbackBuffer(webgpu::WgpuContext& context, const RHIBufferReadbackRequest& request,
 		RHIBufferReadbackResult& result);
+	std::uint64_t RequestReadback(webgpu::WgpuContext& context, const RHIReadbackRequest& request);
+	bool TakeReadbackResult(webgpu::WgpuContext& context, std::uint64_t id, RHIReadbackResult& result);
+	void CancelReadbacks(webgpu::WgpuContext& context);
 	bool GenerateMipmaps(webgpu::WgpuContext& context, WebGPUTexture& texture);
 }
 

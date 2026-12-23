@@ -117,4 +117,15 @@ namespace fury
 		s_TrackpadMagnify = 0.0f;
 		s_TrackpadZoomScroll = 0.0f;
 	}
+
+	// Sets the application Dock icon from embedded PNG bytes (titlebar icons are not shown on macOS).
+	void furySetMacOSDockIcon(const unsigned char* data, unsigned long size)
+	{
+		@autoreleasepool {
+			if (data == nullptr || size == 0) return;
+			NSData *bytes = [NSData dataWithBytes:data length:size];
+			NSImage *image = [[NSImage alloc] initWithData:bytes];
+			if (image != nil) [NSApp setApplicationIconImage:image];
+		}
+	}
 }

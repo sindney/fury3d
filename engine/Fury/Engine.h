@@ -101,6 +101,14 @@ namespace fury
 
 		static void Run(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts);
 
+		static bool BeginRun(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts);
+
+		static bool StepFrame();
+
+		static bool IsRunActive();
+
+		static void EndRun();
+
 		static std::pair<int, int> GetGLVersion();
 
 		// System DPI as a multiplier (1.0 = 96 DPI, 2.0 = 192 DPI).

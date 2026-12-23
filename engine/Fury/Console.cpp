@@ -85,7 +85,9 @@ namespace fury
 
 		std::vector<ConsoleResult> Drain()
 		{
-			GpuCapture::Poll();
+	#if !PLATFORM_EMSCRIPTEN
+		GpuCapture::Poll();
+#endif
 			std::vector<std::string> pending;
 			{
 				std::lock_guard<std::mutex> lock(s_Mutex);

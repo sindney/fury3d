@@ -34,11 +34,11 @@ namespace fury
 	//
 	// Simulation gating: fury enables, furye disables (main.cpp). While
 	// disabled, no bodies exist and TickFixed/TickUpdate are no-ops.
-	class FURY_API PhysicsWorld : public Singleton<PhysicsWorld>
+	class FURY_API PhysicsWorld : public Singleton<PhysicsWorld, bool>
 	{
 	public:
 
-		PhysicsWorld();
+		explicit PhysicsWorld(bool singleThreaded = false);
 
 		virtual ~PhysicsWorld();
 
@@ -55,6 +55,8 @@ namespace fury
 		static void ShutdownJoltGlobals();
 
 		bool IsSimulationEnabled() const { return m_SimulationEnabled; }
+
+		bool IsSingleThreaded() const { return m_SingleThreaded; }
 
 		// Enabling builds Jolt bodies for every registered BodySetup;
 		// disabling destroys them. Stepping only happens while enabled.
@@ -112,6 +114,8 @@ namespace fury
 		void DiscoverComponentsInScene();
 
 		bool m_SimulationEnabled = false;
+
+		bool m_SingleThreaded = false;
 
 		bool m_CreationDirty = false;
 

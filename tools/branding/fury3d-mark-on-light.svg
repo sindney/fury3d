@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Fury3D cat mark for light backgrounds</title>
+  <desc id="desc">An orange angular wireframe cat face with pointed ears, angry eyes, and sparse geometric facets.</desc>
+  <rect width="512" height="512" fill="#FFFFFF"/>
+  <g fill="none" stroke="#FF5A1F" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M104 82L174 224L220 152M408 82L338 224L292 152M220 152L256 238L292 152M256 142L256 340M154 304L146 420L256 364L366 420L358 304M256 364L256 450M256 386L236 398M256 386L276 398" stroke-width="5.5"/>
+    <path d="M140 258L232 282L210 320L154 304ZM372 258L280 282L302 320L358 304Z" stroke-width="7"/>
+    <path d="M236 340L276 340L256 364Z" stroke-width="6"/>
+    <path d="M104 82L220 152L256 142L292 152L408 82L414 254L434 340L366 420L290 450L222 450L146 420L78 340L98 254Z" stroke-width="8"/>
+  </g>
+</svg>

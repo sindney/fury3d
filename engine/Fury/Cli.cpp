@@ -261,7 +261,8 @@ namespace fury
 			"  furye-cli cook <scene.json|.bin> [options]\n"
 			"\n"
 			"OPTIONS\n"
-			"  --texture-target legacy|modern   BC format set (default: legacy on\n"
+			"  --texture-target legacy|modern|web\n"
+			"                                   texture profile (default: legacy on\n"
 			"                                   macOS, modern elsewhere)\n"
 			"  --ddc <path>                     DDC root (default: FURY_DDC env or\n"
 			"                                   <exe dir>/DDC)\n"
@@ -270,7 +271,7 @@ namespace fury
 			"  --manifest <path>                manifest output (default:\n"
 			"                                   <scene>.cookmanifest.json)\n"
 			"  --rhi <list>                     shader targets: comma-separated\n"
-			"                                   opengl,vulkan,metal (default: host)\n"
+			"                                   opengl,vulkan,metal,webgpu (default: host)\n"
 			"  --verbose, -v                    verbose progress\n"
 			"\n"
 			"Textures compress to BCn KTX2 via the vendored ktx CLI and cache in\n"
@@ -297,7 +298,7 @@ namespace fury
 			"  --no-cook                        reuse the existing cook manifest\n"
 			"                                   (default: run cook first; the DDC\n"
 			"                                   makes recooks incremental)\n"
-			"  --texture-target legacy|modern   cook target passthrough\n"
+			"  --texture-target legacy|modern|web   cook target passthrough\n"
 			"  --ddc <path>                     DDC root passthrough\n"
 			"  --ktx <path>                     ktx CLI passthrough\n"
 			"  --rhi <list>                     shader target passthrough\n"
@@ -917,9 +918,9 @@ namespace fury
 		// result reporting. Returns the CLI exit code.
 		int RunCook(const std::string &scene_path, CookOptions &opts, bool report)
 		{
-			if (!opts.target.empty() && opts.target != "legacy" && opts.target != "modern")
+			if (!opts.target.empty() && opts.target != "legacy" && opts.target != "modern" && opts.target != "web")
 			{
-				std::cerr << "furye-cli cook: --texture-target must be legacy|modern (got '"
+				std::cerr << "furye-cli cook: --texture-target must be legacy|modern|web (got '"
 					<< opts.target << "')\n";
 				return 1;
 			}
@@ -1056,6 +1057,8 @@ namespace fury
 			}
 
 			const std::string ddc_root = DdcStore::ResolveRoot(cook_opts.ddcRoot);
+			const bool web_profile = manifest.HasMember("target") && manifest["target"].IsString()
+				&& std::string(manifest["target"].GetString()) == "web";
 			const bool compress = compression == "lz4";
 			auto writer = PakWriter::Create(output);
 			if (!writer)
@@ -1106,6 +1109,8 @@ namespace fury
 					if (!e.HasMember(field) || !e[field].IsString())
 						continue;
 					const std::string rel = e[field].GetString();
+					if (web_profile && std::string(section) == "passthrough" && key.compare(0, 16, "Resource/Shader/") == 0)
+						continue;
 					const std::string path = from_ddc ? ddc_root + "/" + rel : rel;
 					std::error_code ec;
 					if (!std::filesystem::exists(path, ec))
@@ -1133,8 +1138,36 @@ namespace fury
 				return 1;
 			if (!add_manifest_entries("passthrough", false))
 				return 1;
+			if (!writer->AddEntryFromFile("game.cookmanifest.json", manifest_path, compress))
+			{
+				std::cerr << "furye-cli package: cannot add cook manifest\n";
+				return 1;
+			}
 
-			for (const char* path : { "Player.lua", "BootConfig.lua", "Resource/Config/BaseEngine.json" })
+			if (web_profile)
+			{
+				auto add_tree = [&](const std::filesystem::path& root) -> bool {
+					std::error_code ec;
+					if (!std::filesystem::is_directory(root, ec)) return true;
+					for (std::filesystem::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec))
+					{
+						if (ec || !it->is_regular_file(ec)) continue;
+						const std::string path = it->path().string();
+						const std::string key = FileUtil::ToCanonicalAssetKey(FileUtil::GetAbsPath(path, true));
+						if (key.empty() || !writer->AddEntryFromFile(key, path, compress))
+						{
+							std::cerr << "furye-cli package: cannot add UI asset " << path << "\n";
+							return false;
+						}
+					}
+					return true;
+				};
+				if (!add_tree("Resource/Ui")
+					|| !add_tree(std::filesystem::path(scene_path).parent_path() / "ui"))
+					return 1;
+			}
+
+			for (const char* path : { "Player.lua", "BootConfig.lua", "FeatureGame.lua", "IslandGame.lua", "WebSelfTest.lua", "WebInput.lua", "Resource/Config/BaseEngine.json" })
 			{
 				std::error_code ec;
 				if (std::filesystem::exists(path, ec) && !writer->AddEntryFromFile(path, path, compress))

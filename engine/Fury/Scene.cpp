@@ -275,10 +275,12 @@ void Scene::Serialize(Archive& ar) {
 	m_EntityManager->ForEach<Mesh>([&](const Mesh::Ptr& mesh) -> bool {
 		const ClusterLodDescriptor *descriptor = mesh->GetClusterLodDescriptor();
 		if (!descriptor) {
+#if !PLATFORM_EMSCRIPTEN
 			if (IsClusterLodEligibleMesh(*mesh) && !m_AllowMissingClusterLodForMigration) {
 				ar.SetError("missing mandatory cluster descriptor for mesh '" + mesh->GetName() + "'");
 				return false;
 			}
+#endif
 			return true;
 		}
 		const uint64_t sourceHash = mesh->IsStreamed() ? mesh->GetStreamSourceContentHash() : MeshContentHash(mesh.get());

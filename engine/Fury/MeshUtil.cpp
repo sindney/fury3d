@@ -6,6 +6,7 @@
 // http://blog.andreaskahler.com/2009/06/creating-icosphere-mesh-in-code.html
 
 #include <algorithm>
+#include <cmath>
 
 #include "Fury/MathUtil.h"
 #include "Fury/Log.h"

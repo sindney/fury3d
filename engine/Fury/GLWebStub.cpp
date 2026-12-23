@@ -1,0 +1,4 @@
+namespace fury
+{
+	void GLUnbindGeometry() {}
+}

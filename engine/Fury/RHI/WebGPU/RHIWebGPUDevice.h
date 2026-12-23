@@ -12,7 +12,11 @@ namespace fury
 	class RHIWebGPUDevice final : public RHIDevice
 	{
 	public:
+		RHIWebGPUDevice();
 		bool Initialize(const RHIWindowInfo& window, std::string& error);
+#if PLATFORM_EMSCRIPTEN
+		void InitializeAsync(const RHIWindowInfo& window, std::function<void(bool, const std::string&)> callback);
+#endif
 		~RHIWebGPUDevice() override;
 
 		RHIBackend GetBackend() const override { return RHIBackend::WEBGPU; }
@@ -27,6 +31,8 @@ namespace fury
 		void UpdateBuffer(const RHIBufferRef& buffer, const void* data, size_t size, size_t offset) override;
 		RHIIndirectBatchRef CreateIndirectBatch(const RHIIndirectBatchDesc& desc) override;
 		bool ReadbackBuffer(const RHIBufferReadbackRequest& request, RHIBufferReadbackResult& result) override;
+		std::uint64_t RequestReadback(const RHIReadbackRequest& request) override;
+		bool TakeReadbackResult(std::uint64_t id, RHIReadbackResult& result) override;
 		RHIShaderModuleRef CreateShaderModule(const std::string& name, const RHIShaderBlob& vertex,
 			const RHIShaderBlob& fragment, const RHIShaderBlob& geometry) override;
 		RHIShaderModuleRef CreateComputeModule(const std::string& name, const RHIShaderBlob& compute) override;
@@ -46,6 +52,8 @@ namespace fury
 		bool ProbeActiveDevice(int width, int height);
 
 	private:
+		bool FinishInitialize();
+
 		webgpu::WgpuContext m_Context;
 		std::unique_ptr<WebGPUCommandList> m_CommandList;
 		RHICapabilities m_Caps;

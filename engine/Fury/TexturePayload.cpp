@@ -64,6 +64,7 @@ namespace fury
 		case TextureFormat::RGBA8:
 		case TextureFormat::SRGB8_ALPHA8:
 		case TextureFormat::SRGB_ALPHA: return (uint64_t)width * height * 4;
+		case TextureFormat::RGBA16F: return (uint64_t)width * height * 8;
 		default: return 0;
 		}
 	}

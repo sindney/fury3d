@@ -26,7 +26,7 @@ namespace fury
 	bool IsWindowBackendCompiled(WindowBackend backend)
 	{
 		if (backend == WindowBackend::SFML)
-			return true;
+			return PLATFORM_EMSCRIPTEN == 0;
 #if FURY_WINDOW_BACKEND_SDL
 		return backend == WindowBackend::SDL;
 #else
@@ -39,6 +39,9 @@ namespace fury
 		const std::optional<std::string>& environmentValue)
 	{
 		WindowBackendSelection selection;
+#if PLATFORM_EMSCRIPTEN
+		selection.Backend = WindowBackend::SDL;
+#endif
 		const std::optional<std::string>& requested = cliValue.has_value() ? cliValue : environmentValue;
 		if (!requested.has_value())
 			return selection;
@@ -46,7 +49,12 @@ namespace fury
 		selection.Requested = *requested;
 		if (*requested == "sfml")
 		{
+#if PLATFORM_EMSCRIPTEN
+			selection.Backend = WindowBackend::SDL;
+			selection.Warning = "Window backend 'sfml' is unavailable in the browser; using 'sdl'";
+#else
 			selection.Backend = WindowBackend::SFML;
+#endif
 			return selection;
 		}
 		if (*requested == "sdl")
@@ -60,7 +68,12 @@ namespace fury
 			return selection;
 		}
 
-		selection.Warning = "Unknown window backend '" + *requested + "'; falling back to 'sfml'";
+		selection.Warning = "Unknown window backend '" + *requested +
+#if PLATFORM_EMSCRIPTEN
+			"'; falling back to 'sdl'";
+#else
+			"'; falling back to 'sfml'";
+#endif
 		return selection;
 	}
 
@@ -74,6 +87,10 @@ namespace fury
 			return nullptr;
 #endif
 		}
+#if !PLATFORM_EMSCRIPTEN
 		return CreateSFMLPlatformWindow();
+#else
+		return nullptr;
+#endif
 	}
 }

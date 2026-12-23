@@ -391,7 +391,7 @@ for _ in range(count):
 boot = idx[pos:pos + blen].decode("utf-8"); pos += blen
 assert pos == idx_size, "trailing bytes in index"
 manifest = json.load(open(manifest_path))
-expect = {"scene.json", "scene.config.json", "sky_cloud.png", "sky_moon.png", "terrain_rock.png"}
+expect = {"scene.json", "scene.config.json", "game.cookmanifest.json", "sky_cloud.png", "sky_moon.png", "terrain_rock.png"}
 expect.update(e["key"] for e in manifest["shaders"])
 expect.update(e["key"] for e in manifest["passthrough"])
 expect.update(e["key"] for e in manifest["cluster_meshes"])
@@ -499,7 +499,8 @@ def extract(data, e):
 
 manifest = json.load(open(manifest_path))
 sources = {"scene.json": open(os.path.join(proj, "scene.json"), "rb").read(),
-           "scene.config.json": open(os.path.join(proj, "scene.config.json"), "rb").read()}
+           "scene.config.json": open(os.path.join(proj, "scene.config.json"), "rb").read(),
+           "game.cookmanifest.json": open(manifest_path, "rb").read()}
 for e in manifest["textures"]:
     sources[e["key"]] = open(os.path.join(ddc, *e["ddc"].split("/")), "rb").read()
 for e in manifest["cluster_meshes"]:

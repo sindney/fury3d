@@ -13,7 +13,10 @@
 #include <vector>
 
 #include "Fury/Platform/SDLEventTranslation.h"
+#if !PLATFORM_EMSCRIPTEN
+#include "Fury/Platform/BrandIcon.h"
 #include "ImGui/backends/imgui_impl_sdl2.h"
+#endif
 
 namespace fury
 {
@@ -137,7 +140,9 @@ namespace fury
 			flags |= SDL_WINDOW_OPENGL;
 		else
 		{
-#if PLATFORM_MACOS
+#if PLATFORM_EMSCRIPTEN
+			// The WebGPU backend owns the canvas surface.
+#elif PLATFORM_MACOS
 			flags |= SDL_WINDOW_METAL;
 #else
 			flags |= SDL_WINDOW_VULKAN;
@@ -202,6 +207,21 @@ namespace fury
 			(void)SDL_GL_SetSwapInterval(0);
 		}
 		SDL_StartTextInput();
+#if !PLATFORM_EMSCRIPTEN
+		const BrandIconPixels icon = GetBrandIconPixels();
+		if (icon.Data != nullptr)
+		{
+			SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(const_cast<unsigned char*>(icon.Data),
+				static_cast<int>(icon.Width), static_cast<int>(icon.Height), 32,
+				static_cast<int>(icon.Width * 4), 0x000000ffu, 0x0000ff00u, 0x00ff0000u, 0xff000000u);
+			if (surface != nullptr)
+			{
+				SDL_SetWindowIcon(m_Impl->Window, surface);
+				SDL_FreeSurface(surface);
+			}
+		}
+		ApplyMacOSDockBrandIcon();
+#endif
 		return true;
 	}
 
@@ -302,7 +322,13 @@ namespace fury
 		if (m_Impl->Context != nullptr)
 			SDL_GL_GetDrawableSize(m_Impl->Window, &width, &height);
 		else
+		{
+#if PLATFORM_EMSCRIPTEN
+			SDL_GL_GetDrawableSize(m_Impl->Window, &width, &height);
+#else
 			SDL_Vulkan_GetDrawableSize(m_Impl->Window, &width, &height);
+#endif
+		}
 		return { static_cast<unsigned int>(width), static_cast<unsigned int>(height) };
 	}
 
@@ -463,6 +489,7 @@ namespace fury
 		return std::make_unique<SDLPlatformWindow>();
 	}
 
+#if !PLATFORM_EMSCRIPTEN
 	bool InitializeSDLImGuiPlatform(PlatformWindow* window)
 	{
 		auto* sdl = dynamic_cast<SDLPlatformWindow*>(window);
@@ -500,4 +527,10 @@ namespace fury
 		if (CanonicalToSDLEvent(event, SDL_GetWindowID(sdl->m_Impl->Window), native))
 			(void)ImGui_ImplSDL2_ProcessEvent(&native);
 	}
+#else
+	bool InitializeSDLImGuiPlatform(PlatformWindow*) { return false; }
+	void ShutdownSDLImGuiPlatform(PlatformWindow*) {}
+	void NewSDLImGuiPlatformFrame(PlatformWindow*, float) {}
+	void ProcessSDLImGuiPlatformEvent(PlatformWindow*, const PlatformEvent&) {}
+#endif
 }

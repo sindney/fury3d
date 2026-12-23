@@ -13,7 +13,7 @@
 --   * no editor camera, no Editor.* calls (they no-op outside furye anyway)
 --   * Escape closes the window (ends the play session)
 
-local BootConfig = assert(load(assert(FileUtil.LoadString("BootConfig.lua")), "@BootConfig.lua"))()
+local BootConfig = require("BootConfig")
 
 local octree = nil
 local cluster_lod_debug = os.getenv("FURY_CLUSTER_LOD_DEBUG") or ""
@@ -37,6 +37,7 @@ local function on_init()
 
     if not Scene.LoadActive(scene_path) then
         io.stderr:write("Player.lua: failed to load scene " .. scene_path .. "\n")
+        if _G.Web then Web.Fatal("Scene", "failed to load " .. scene_path) end
         Window.Close()
         return
     end

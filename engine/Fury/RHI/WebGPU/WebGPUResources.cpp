@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Fury/Log.h"
+#include "Fury/EnumUtil.h"
 #include "Fury/RHI/WebGPU/WebGPUEnumMap.h"
 
 namespace fury
@@ -361,6 +362,26 @@ namespace fury
 		else
 			std::memcpy(payload.data(), data, imageBytes * slices);
 
+		size_t uploadSliceBytes = imageBytes;
+		unsigned int bytesPerRow = static_cast<unsigned int>(blocksX * bytes);
+#if PLATFORM_EMSCRIPTEN
+		if (!EnumUtil::TextureFormatIsCompressed(desc.Format))
+		{
+			const unsigned int alignedBytesPerRow = (bytesPerRow + 255u) & ~255u;
+			if (alignedBytesPerRow != bytesPerRow)
+			{
+				std::vector<unsigned char> aligned(static_cast<size_t>(alignedBytesPerRow) * blocksY * slices, 0);
+				for (unsigned int slice = 0; slice < slices; ++slice)
+					for (unsigned int row = 0; row < blocksY; ++row)
+						std::memcpy(aligned.data() + (static_cast<size_t>(slice) * blocksY + row) * alignedBytesPerRow,
+							payload.data() + (static_cast<size_t>(slice) * blocksY + row) * bytesPerRow, bytesPerRow);
+				payload = std::move(aligned);
+				bytesPerRow = alignedBytesPerRow;
+				uploadSliceBytes = static_cast<size_t>(alignedBytesPerRow) * blocksY;
+			}
+		}
+#endif
+
 		for (unsigned int slice = 0; slice < slices; ++slice)
 		{
 			WGPUTexelCopyTextureInfo target = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -368,11 +389,11 @@ namespace fury
 			target.mipLevel = static_cast<uint32_t>(mipLevel);
 			target.origin.z = layer >= 0 ? static_cast<uint32_t>(layer) : slice;
 			WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-			layout.bytesPerRow = static_cast<uint32_t>(blocksX * bytes);
+			layout.bytesPerRow = bytesPerRow;
 			layout.rowsPerImage = static_cast<uint32_t>(blocksY);
 			const WGPUExtent3D extent = { static_cast<uint32_t>(blocksX * edge), static_cast<uint32_t>(blocksY * edge), 1 };
-			wgpuQueueWriteTexture(context.Queue, &target, payload.data() + imageBytes * slice,
-				imageBytes, &layout, &extent);
+			wgpuQueueWriteTexture(context.Queue, &target, payload.data() + uploadSliceBytes * slice,
+				uploadSliceBytes, &layout, &extent);
 		}
 	}
 
