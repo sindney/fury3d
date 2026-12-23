@@ -8,7 +8,7 @@
 --   body-setup:     round-trip preserves body setup, auto-fit box
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/physics_smoke.lua
+--   ./fury exec Projects/city/city.bin tests/lua/physics_smoke.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene)
 

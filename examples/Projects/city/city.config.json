@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "variables": {
+        "r.csm": "1",
+        "r.csm.far": "20000",
+        "r.csm.mapsize": "2048",
+        "r.csm.splitblend": "0.699999988",
+        "r.hdr": "1"
+    }
+}

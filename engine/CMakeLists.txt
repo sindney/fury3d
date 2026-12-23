@@ -736,6 +736,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsProviders.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SkyAtmosphere.cpp
+	${PROJECT_SOURCE_DIR}/Fury/StaticMeshMerger.cpp
 	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
 	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIUploadService.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Heightmap.cpp

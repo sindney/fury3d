@@ -18,7 +18,7 @@ local function bake(samples)
 end
 
 local function on_init()
-    scene = Importer.LoadScene("Projects/feature/feature.bin")
+    scene = Importer.LoadScene("Projects/city/city.bin")
     if not scene then fail("feature scene load") end
     Scene.SetActive(scene)
     local root = scene:GetRootNode()

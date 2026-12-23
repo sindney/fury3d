@@ -292,7 +292,7 @@ pins a free-fly camera; `FURY_TOD=hours` pins time-of-day;
 Re-runnable builders (never write their source):
 
 ```
-./fury exec Projects/outdoor/outdoor_water.bin Projects/ocean/setup_ocean_base.lua     # -> ocean_base.bin
+./fury exec Projects/city/city.bin Projects/ocean/setup_ocean_base.lua     # -> ocean_base.bin
 ./fury exec Projects/ocean/ocean_base.bin Projects/ocean/setup_ocean_infinite.lua      # + 8 floatable props
 ./fury exec Projects/ocean/ocean_base.bin Projects/ocean/setup_ocean_lake.lua          # finite lake in a basin
 ./fury exec Projects/ocean/ocean_base.bin Projects/ocean/setup_ocean_island.lua        # island + shore foam + beached crate

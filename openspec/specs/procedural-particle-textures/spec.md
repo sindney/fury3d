@@ -3,7 +3,7 @@
 ## Purpose
 
 Two 256×256 RGBA PNG textures for the fire + smoke particle emitters,
-committed as **static assets** under `examples/Projects/outdoor/` (the
+committed as **static assets** under `examples/Projects/city/` (the
 working dir of the scene that uses them — texture paths resolve against it).
 
 > **Scope change (user directive 2026-07-31):** the original capability
@@ -22,7 +22,7 @@ working dir of the scene that uses them — texture paths resolve against it).
 
 ### Requirement: The fire texture SHALL be a 256×256 warm-gradient RGBA PNG
 
-`examples/Projects/outdoor/fire.png` SHALL be a 256×256 8-bit RGBA PNG: a
+`examples/Projects/city/fire.png` SHALL be a 256x256 8-bit RGBA PNG: a
 radial warm gradient (white center → yellow → orange → red → alpha 0),
 non-tiling, loaded through the existing `Texture::CreateFromImage` path
 (sRGB at runtime).
@@ -37,7 +37,7 @@ non-tiling, loaded through the existing `Texture::CreateFromImage` path
 
 ### Requirement: The smoke texture SHALL be a 256×256 premultiplied-alpha RGBA PNG
 
-`examples/Projects/outdoor/smoke.png` SHALL be a 256×256 8-bit RGBA PNG,
+`examples/Projects/city/smoke.png` SHALL be a 256x256 8-bit RGBA PNG,
 premultiplied alpha: cool gray (~0.55) RGB, density built from
 domain-warped FBM (billowy cauliflower structure with wispy holes — a
 smooth radial blob reads as fake) faded to 0 at the quad edge by a radial

@@ -24,7 +24,7 @@ cmake --build build-web-host --target furye-cli
 Then package the scene for WebGPU with portable textures (run this section from `examples/`):
 
 ```sh
-../build-web-host/bin/furye-cli package Projects/feature/feature.bin \
+../build-web-host/bin/furye-cli package Projects/city/city.bin \
   --rhi webgpu --texture-target web \
   --ddc /absolute/path/to/web-ddc \
   --manifest /absolute/path/to/game.cookmanifest.json \
@@ -33,7 +33,7 @@ Then package the scene for WebGPU with portable textures (run this section from 
 
 The `web` target emits mip-complete, unsupercompressed KTX2: RGBA8/sRGB for color and normal textures and RGBA16F for HDR. The baseline does not require `texture-compression-bc`. Existing `legacy` and `modern` BC packages are host profiles, not portable browser defaults.
 
-The pak contains the boot scene, nested Lua, meshes, UI resources, cooked WGSL, and reflection data. `game.cookmanifest.json` maps shader paths and permutations to cooked WGSL hashes, so GLSL sources and host compilers are not packaged or needed at runtime. The feature showcase boots `FeatureGame.lua` with its RmlUi overlay; other paks use `Player.lua`. Serve only the generated deployment; source assets and host DDC are not runtime inputs.
+The pak contains the boot scene, nested Lua, meshes, UI resources, cooked WGSL, and reflection data. `game.cookmanifest.json` maps shader paths and permutations to cooked WGSL hashes, so GLSL sources and host compilers are not packaged or needed at runtime. The city showcase boots `FeatureGame.lua` with its RmlUi overlay; other paks use `Player.lua`. Serve only the generated deployment; source assets and host DDC are not runtime inputs.
 
 ## Build the static deployment
 
@@ -51,7 +51,7 @@ Outputs are written to `build-web/web/`:
 - `fury.wasm`
 - `fury.data` when a pak is preloaded
 
-The pak is mapped to `/game/game.pak` in MEMFS. The runtime selects `/game` as its virtual working directory, mounts the existing `PakBackend`, and boots `Player.lua` with the pak's boot scene. MEMFS writes, including logs and settings, are ephemeral and are not persistent saves.
+The pak is mapped to `/game/game.pak` in MEMFS. The runtime selects `/game` as its virtual working directory, mounts the existing `PakBackend`, and boots `FeatureGame.lua` for the city showcase or `Player.lua` for other scenes with the pak's boot scene. MEMFS writes, including logs and settings, are ephemeral and are not persistent saves.
 
 `FURY_WEB_TEXTURE_BC=ON` declares a BC package instead and makes startup validate `texture-compression-bc`. Leave it off for the uncompressed profile. `FURY_WEB_SAFE_HEAP=ON` enables safe-heap and assertion diagnostics. The runtime links with a 2 MB Wasm stack because single-threaded Jolt jobs execute inline and exceed Emscripten's 64 KB default. Explicitly enabling Tracy, Kraut, gfxrecon, Slang, Tint, Vulkan, or shared libraries fails configure because those are host-only or unsupported in this target.
 

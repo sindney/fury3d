@@ -16,18 +16,18 @@ Both SFML and SDL native windows are supported. Non-OpenGL windows never create 
 ## Cook and package
 
 ```sh
-furye-cli cook Projects/feature/feature.bin \
+furye-cli cook Projects/city/city.bin \
   --rhi webgpu --ddc /tmp/fury-webgpu-ddc \
-  --manifest /tmp/feature.webgpu.cookmanifest.json
+  --manifest /tmp/city.webgpu.cookmanifest.json
 
-furye-cli package Projects/feature/feature.bin \
+furye-cli package Projects/city/city.bin \
   --rhi webgpu --ddc /tmp/fury-webgpu-ddc \
-  --output /tmp/feature.pak
+  --output /tmp/city.pak
 ```
 
 With an isolated DDC, set `FURY_CLOD_ROOT` to the source `Resource/ClusterLOD` directory. Cluster payload loading uses that root (or the DDC's `source/` directory), not the executable-relative default used by an ordinary local cook.
 
-WebGPU cooks include the basic pipeline and runtime-created shaders, including both normal and `LDR` postprocess variants and the file-backed GameUI variant. The supported macOS gate is 124 feature-scene targets plus the common basic permutations. Compute/SSBO lighting, GPU cluster rendering, indirect draws/counts, and visibility-buffer permutations are listed as exclusions, never reported as compiled artifacts. Enabling those scene settings at runtime selects ordinary deferred whole-mesh/divisor fallbacks and keeps geometry visible.
+WebGPU cooks include the basic pipeline and runtime-created shaders, including both normal and `LDR` postprocess variants and the file-backed GameUI variant. City cooks enumerate scene targets plus the common basic permutations. Compute/SSBO lighting, GPU cluster rendering, indirect draws/counts, and visibility-buffer permutations are listed as exclusions, never reported as compiled artifacts. Enabling those scene settings at runtime selects ordinary deferred whole-mesh/divisor fallbacks and keeps geometry visible.
 
 A packaged WebGPU launch requires cooked `.vert.wgsl`, `.frag.wgsl`, and `.refl` artifacts. Missing artifacts fail with a cook/package hint; there is no runtime GLSL or SPIR-V fallback.
 

@@ -96,7 +96,7 @@ snowline -> snow, else grass, with feathered transitions); four tileable
 ground albedo textures (grass/rock/mud/snow, noise-synthesized, roughness
 variation in alpha); the cloud coverage+detail noise RGBA texture (tileable);
 and the moon albedo texture. All outputs SHALL land under a caller-chosen
-directory (default `examples/Projects/outdoor/Terrain/`).
+directory (default `examples/Projects/city/Terrain/`).
 
 #### Scenario: Re-run reproduces identical assets
 

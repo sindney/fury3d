@@ -11,9 +11,9 @@ local function find_node(node, want)
     return nil
 end
 
-local scene_path = "Projects/feature/feature.bin"
+local scene_path = "../tests/lua/_fixtures/tank_cluster/tank_cluster.bin"
 local octree = OcTree.Create()
-Scene.SetActive(Scene.Create("clustered_soak", "Projects/feature/", octree))
+Scene.SetActive(Scene.Create("clustered_soak", "../tests/lua/_fixtures/tank_cluster/", octree))
 if not Scene.LoadActive(scene_path) then fail("initial scene load") end
 local scene = Scene.GetActive()
 local rs = scene:GetRenderSettings()

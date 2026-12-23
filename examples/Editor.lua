@@ -635,8 +635,8 @@ local function on_init()
 
     -- arg[2] (automation): comma-separated "type:name" asset editors to
     -- open after the startup scene settles — e.g.
-    --   ./furye Editor.lua Projects/outdoor/outdoor_water.bin \
-    --       particle:FireEmber,mesh:Feu --screenshot /tmp/x.png
+    --   ./furye Editor.lua Projects/city/city.bin \
+    --       particle:SmokePlume --screenshot /tmp/x.png
     -- Lets verification scripts screenshot the per-asset editors
     -- headlessly without driving the content browser by hand.
     if editors and editors ~= "" then

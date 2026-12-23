@@ -70,7 +70,7 @@ mapped to their volumetric equivalents and new fields defaulted.
 
 #### Scenario: Legacy scenes load untouched
 
-- **WHEN** a scene saved before this change (e.g. `outdoor_physics.bin`) is loaded
+- **WHEN** a scene saved before this change is loaded
 - **THEN** loading succeeds with no sky component present and rendering is pixel-identical to before
 
 #### Scenario: Legacy cloud fields map forward

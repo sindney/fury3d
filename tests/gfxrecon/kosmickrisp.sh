@@ -33,7 +33,7 @@ VK_ICD_FILENAMES=$KK VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_gfxreconstruct \
 
 # --- Tank frame on KosmicKrisp: driver segfault in swapchain setup (exit 139) ---
 VK_ICD_FILENAMES=$KK FURY_CLUSTER_LOD=1 FURY_CAM="15,8,17,41.43,-15.82,5000" \
-  ./fury Player.lua Projects/feature/feature.bin --rhi=vulkan \
+  ./fury Player.lua Projects/city/city.bin --rhi=vulkan \
   --screenshot /tmp/tank-kk.png --screenshot-frame 30
 # lldb: EXC_BAD_ACCESS address 0x0 in libvulkan_kosmickrisp.dylib wsi_configure_image+672,
 # called under vkCreateSwapchainKHR (api_dump last call). MoltenVK same command: exit 0.

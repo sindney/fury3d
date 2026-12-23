@@ -2,7 +2,7 @@
 -- add-fft-ocean, task 7.5; mirrors physics_smoke.lua conventions).
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/buoyancy_smoke.lua
+--   ./fury exec Projects/city/city.bin tests/lua/buoyancy_smoke.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene; the mini ocean fixture resolves cwd-relative)
 --

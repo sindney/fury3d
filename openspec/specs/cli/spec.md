@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The argv-driven entry point on the `fury` binary. Covers the dispatch contract (subcommand vs Lua-script path), the subcommand inventory (`convert`, `info`, `help`, `version`), the multi-step pipelines (`convert fbx` → FBX2glTF → glTF importer → SaveFile), exit-code conventions, and the help-text contract that `docs/CLI.md` mirrors.
+The argv-driven entry point on the `fury` binary. Covers the dispatch contract (subcommand vs Lua-script path), the subcommand inventory (`convert`, `merge`, `info`, `help`, `version`), the multi-step pipelines (`convert fbx` -> FBX2glTF -> glTF importer -> SaveFile), reusable static mesh merging, exit-code conventions, and the help-text contract that `docs/CLI.md` mirrors.
 
 ## Requirements
 
@@ -43,11 +43,12 @@ The `fury` executable's `main()` SHALL inspect `argv[1]` before any window or en
 - **AND** `fury::Engine::Initialize` is not called
 - **AND** the `exec` handler creates its own short-lived `sol::state` internally (the Lua launcher path is not run)
 
-### Requirement: The CLI SHALL expose `convert`, `info`, `exec`, `help`, and `version` subcommands
+### Requirement: The CLI SHALL expose `convert`, `merge`, `info`, `exec`, `help`, and `version` subcommands
 
 `fury::Cli::Run` SHALL recognize these subcommands:
 
 - `convert <kind> <input> <output>` — convert between asset formats. Kinds: `gltf` (glTF → scene), `fbx` (FBX → glTF → scene, chained via the vendored FBX2glTF subprocess and the glTF importer), `scene` (engine scene → engine scene, `.json`/`.bin` → `.json`/`.bin`, format-preserving re-save or cross-format conversion). Unknown kinds SHALL exit with code 1 and a clear error message.
+- `merge <manifest.json> <output.json|.bin>` - import modular static parts and bake them through `StaticMeshMerger` into one mesh per named group. The manifest supplies a uniform scale and per-part file, group, position, yaw/pitch/roll in degrees, and scalar or XYZ scale. Materials are shared only when their source name, textures, uniforms, and render flags match. Textures may be copied beside the output, cluster LOD payloads are generated for merged meshes, and skinned inputs are rejected with exit code 1. The merge engine is shared with future editor/GUI callers; the manifest front end is CLI-only.
 - `info <path>` — print a single-asset summary (node count, mesh count split into static vs skinned, submesh count, total triangle / vertex count, material count, animation clip count, joint count, scene-wide AABB). Accepts inputs with extensions `.json`, `.bin`, `.gltf`, `.glb`, `.fbx`. Format inferred from extension; FBX inputs are converted to a temp glTF first.
 - `exec <scene> <script.lua> [args...]` — load a scene (`.json`, `.bin`, `.gltf`, `.glb`, `.fbx` — same extension dispatch as `info`), create a `sol::state`, register engine Lua bindings, set `Scene::Active` to the loaded scene, run the user's Lua script, then exit. No SFML window is opened, no `Engine::Initialize` is called, no GL context is created. See the dedicated `fury exec` requirement for full behavior.
 - `help` / `--help` / `-h` — print top-level help (list of subcommands, one-line description each). With an additional argument naming a subcommand (`help convert`, `convert --help`), print that subcommand's full help text.
@@ -57,7 +58,19 @@ Each subcommand SHALL accept a trailing `--help` or `-h` flag that prints its ow
 
 #### Scenario: Top-level help lists subcommands
 - **WHEN** a user runs `./fury --help`
-- **THEN** stdout contains the subcommand names `convert`, `info`, `exec`, `version`, each on its own line with a brief description
+- **THEN** stdout contains the subcommand names `convert`, `merge`, `info`, `exec`, `version`, each on its own line with a brief description
+
+#### Scenario: Merge modular static parts
+- **WHEN** a user runs `./fury merge city.merge.json city.bin` with repeated and transformed static parts in named groups
+- **THEN** each non-empty group becomes a node with one static mesh and one submesh per distinct material
+- **AND** part transforms are baked into vertex positions and normal/tangent orientation
+- **AND** repeated parts still contribute independent geometry
+- **AND** materials with different uniforms or render flags are not collapsed
+- **AND** skinned parts are rejected with exit code 1
+
+#### Scenario: Merge help
+- **WHEN** a user runs `./fury merge --help` or `./fury help merge`
+- **THEN** stdout contains the manifest syntax and the position, rotation, scale, grouping, texture-copy, and skinned-rejection rules
 
 #### Scenario: Subcommand-specific help for convert
 - **WHEN** a user runs `./fury convert --help`

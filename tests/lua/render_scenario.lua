@@ -34,42 +34,45 @@ end
 
 local SCENARIOS = {
     feature_hdr_off = {
-        scene = "Projects/feature/feature.bin",
-        working_dir = "Projects/feature/",
+        scene = "Projects/city/city.bin",
+        working_dir = "Projects/city/",
         hdr = false,
         overlay = true,
+        overlay_doc = "ui/feature_overlay.rml",
         camera = "MainCamera",
-        fixed_time = 12.5,
+        fixed_time = 8.0,
         anim_time = 0.8,
         particle_dt = 1.0 / 60.0,
-        particle_warmup = { FireEmber = 1.0, SmokePlume = 2.0 },
-        semantic = "feature",
+        particle_warmup = { SmokePlume = 12.0 },
+        semantic = "city",
     },
     feature_hdr_on = {
-        scene = "Projects/feature/feature.bin",
-        working_dir = "Projects/feature/",
+        scene = "Projects/city/city.bin",
+        working_dir = "Projects/city/",
         hdr = true,
         overlay = true,
+        overlay_doc = "ui/feature_overlay.rml",
         camera = "MainCamera",
-        fixed_time = 12.5,
+        fixed_time = 8.0,
         anim_time = 0.8,
         particle_dt = 1.0 / 60.0,
-        particle_warmup = { FireEmber = 1.0, SmokePlume = 2.0 },
-        semantic = "feature",
+        particle_warmup = { SmokePlume = 12.0 },
+        semantic = "city",
     },
     feature_lambert = {
-        scene = "Projects/feature/feature.bin",
-        working_dir = "Projects/feature/",
+        scene = "Projects/city/city.bin",
+        working_dir = "Projects/city/",
         hdr = false,
         pipeline_path = "Resource/Pipeline/DeferredLightingLambert.json",
         semantic_pipeline = "lambert",
         overlay = true,
+        overlay_doc = "ui/feature_overlay.rml",
         camera = "MainCamera",
-        fixed_time = 12.5,
+        fixed_time = 8.0,
         anim_time = 0.8,
         particle_dt = 1.0 / 60.0,
-        particle_warmup = { FireEmber = 1.0, SmokePlume = 2.0 },
-        semantic = "feature",
+        particle_warmup = { SmokePlume = 12.0 },
+        semantic = "city",
     },
     clustered_materials_hdr = {
         build = "clustered_materials",
@@ -223,26 +226,30 @@ end
 
 -- ---------------------------------------------------------------- semantics
 
-local function semantic_feature(root)
-    local tanks = require_node(root, "TankGroup")
-    local tank_meshes = 0
-    for i = 0, tanks:GetChildCount() - 1 do
-        if tanks:GetChildAt(i):GetMeshRender() then tank_meshes = tank_meshes + 1 end
-    end
-    if tank_meshes ~= 6 then fail("expected six tank meshes, got " .. tank_meshes) end
-
-    local lights = {
-        Sun = LightType.DIRECTIONAL,
-        KeySpot = LightType.SPOT,
-        FireLight = LightType.POINT,
-    }
-    for lname, ltype in pairs(lights) do
-        local light = require_node(root, lname):GetLight()
-        if not light or light:GetType() ~= ltype then
-            fail("light mismatch: " .. lname)
+local function semantic_city(root)
+    for _, gname in ipairs({
+        "Roads", "Pavement", "BuildingsCommercial", "BuildingsIndustrial", "StreetProps",
+    }) do
+        local group = require_node(root, gname)
+        local meshes = 0
+        local function count_meshes(node)
+            if node:GetMeshRender() then meshes = meshes + 1 end
+            for i = 0, node:GetChildCount() - 1 do
+                count_meshes(node:GetChildAt(i))
+            end
         end
+        count_meshes(group)
+        if meshes < 1 then fail("static group has no meshes: " .. gname) end
     end
 
+    local sun = require_node(root, "DefaultSun"):GetLight()
+    if not sun or sun:GetType() ~= LightType.DIRECTIONAL or not sun:GetCastShadows() then
+        fail("DefaultSun must be a shadowed directional light")
+    end
+    local street = require_node(root, "StreetLight05"):GetLight()
+    if not street or street:GetType() ~= LightType.POINT or not street:GetCastShadows() then
+        fail("StreetLight05 must be a shadowed point light")
+    end
     local renderer_count = 0
     Scene.ForEachNode(scene, function(node)
         local renderer = node:GetParticleRenderer()
@@ -253,18 +260,21 @@ local function semantic_feature(root)
             renderer_count = renderer_count + 1
         end
     end)
-    if renderer_count ~= 2 then
-        fail("expected two particle renderers, got " .. renderer_count)
+    if renderer_count ~= 1 then
+        fail("expected one factory smoke particle renderer, got " .. renderer_count)
     end
 
-    for _, anode in ipairs({ "fox", "JamesNode" }) do
+    for _, anode in ipairs({ "MiniMaleA", "MiniFemaleB", "CubeHuman", "CubeDog", "CubeCat" }) do
         local animator = require_node(root, anode):GetAnimator()
         if not animator or animator:GetStateCount() < 1 then
             fail("Animator missing: " .. anode)
         end
         animators[animator] = true
     end
-    require_node(root, "Campfire")
+    require_node(root, "FactorySmoke")
+    local grass = require_node(root, "GrassField"):GetInstancedMeshRender()
+    if not grass or grass:GetInstanceCount() < 1000 then fail("city grass field missing") end
+    if not require_node(root, "PalmTreeGrove"):GetInstancedMeshRender() then fail("palm grove missing") end
     require_node(root, "MainCamera"):GetCamera()
 end
 
@@ -666,7 +676,7 @@ local function on_init()
     end
 
     -- animation sample state + particle warmup
-    if cfg.semantic == "feature" then semantic_feature(root) end
+    if cfg.semantic == "city" then semantic_city(root) end
     if cfg.semantic == "island" then semantic_island(root) end
     if cfg.semantic == "clustered_materials" then semantic_clustered_materials(root) end
 
@@ -675,7 +685,7 @@ local function on_init()
             local system = scene:GetParticleSystem(pname)
             if not system then fail("particle system missing: " .. pname) end
             system:SetExternallyDriven(true)
-            system:SetRandomSeed(pname == "FireEmber" and 11 or 17)
+            system:SetRandomSeed(17)
             -- Re-simulated from scratch every frame below; the engine's rand()
             -- is never seeded, so a fixed Update(dt) sequence is reproducible.
             local steps = math.floor(warm / cfg.particle_dt + 0.5)
@@ -689,11 +699,12 @@ local function on_init()
 
     -- UI overlay with fixed test values
     if cfg.overlay then
+        local overlay_doc = cfg.overlay_doc or "ui/feature_overlay.rml"
         rmlui:LoadFontFace("Engine/Ui/Fonts/LatoLatin-Regular.ttf")
         rmlui:LoadFontFace("Engine/Ui/Fonts/LatoLatin-Bold.ttf")
         rmlui.contexts["main"]:Update()
-        GameUI.LoadDocument("ui/feature_overlay.rml")
-        local doc = rmlui.contexts["main"].documents["ui/feature_overlay.rml"]
+        GameUI.LoadDocument(overlay_doc)
+        local doc = rmlui.contexts["main"].documents[overlay_doc]
         if not doc then fail("overlay document did not load") end
         local badge = doc:GetElementById("hdr-badge")
         if badge then
@@ -703,12 +714,12 @@ local function on_init()
         end
         local fps = doc:GetElementById("fps")
         if fps then fps.inner_rml = "60" end
-        GameUI.Show("ui/feature_overlay.rml")
+        GameUI.Show(overlay_doc)
         rmlui.contexts["main"]:Update()
         rmlui.contexts["main"]:Update()
     end
 
-    print("SCENARIO_SEMANTIC_OK " .. name)
+    io.stdout:write("SCENARIO_SEMANTIC_OK " .. name .. "\n")
 end
 
 -- ---------------------------------------------------------------- update
@@ -784,8 +795,30 @@ local function on_update(dt)
         for system in pairs(particles) do
             alive = alive + system:GetAliveCount()
         end
-        print(string.format(
-            "SCENARIO_META name=%s backend=%s size=%dx%d hdr=%s cam=%s time=%.3f anim=%.3f temporal=%d particles=%d pipeline=%s clustered=%d clustered_effective=%d",
+        if cfg.semantic == "city" then
+            Scene.ForEachNode(scene, function(node)
+                local renderer = node:GetParticleRenderer()
+                if renderer then
+                    local mesh = renderer:GetDynamicMesh()
+                    local colors = mesh:GetColors()
+                    local positions = mesh:GetPositions()
+                    if #colors == 0 or #positions * 4 ~= #colors * 3 then
+                        fail(string.format("particle vertex color count mismatch: positions=%d colors=%d", #positions, #colors))
+                    end
+                    local min_alpha, max_alpha = 1.0, 0.0
+                    for i = 4, #colors, 4 do
+                        min_alpha = math.min(min_alpha, colors[i])
+                        max_alpha = math.max(max_alpha, colors[i])
+                    end
+                    if min_alpha > 0.05 or max_alpha < 0.3 then
+                        fail(string.format("particle lifetime alpha not baked: %.3f..%.3f", min_alpha, max_alpha))
+                    end
+                end
+            end)
+            print("PARTICLE_ALPHA_OK lifetime colors baked per vertex")
+        end
+        io.stdout:write(string.format(
+            "SCENARIO_META name=%s backend=%s size=%dx%d hdr=%s cam=%s time=%.3f anim=%.3f temporal=%d particles=%d pipeline=%s clustered=%d clustered_effective=%d\n",
             name, backend, w, h, tostring(Console.Get("r.hdr") == "1"),
             cfg.camera, cfg.fixed_time, cfg.anim_time or 0.0, temporal and 1 or 0,
             alive, resolved_pipeline, clustered_requested and 1 or 0,

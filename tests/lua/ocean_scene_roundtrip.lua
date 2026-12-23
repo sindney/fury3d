@@ -3,7 +3,7 @@
 -- doubles as the editor 8.3 round-trip verification - the inspector writes
 -- the same fields through the same setters).
 --
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/ocean_scene_roundtrip.lua
+--   ./fury exec Projects/city/city.bin tests/lua/ocean_scene_roundtrip.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene; run from examples/ so the mini fixture resolves)
 --

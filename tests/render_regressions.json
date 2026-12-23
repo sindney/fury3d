@@ -79,7 +79,7 @@
       "kind": "self_skip",
       "capture_frame": 25,
       "captures": [
-        {"name": "self_skip", "screenshot": false, "env": {"FURY_SCENE": "Projects/outdoor/outdoor_terrain.bin", "FURY_VEG_PREZ": "1", "FURY_EXIT_FRAME": "25"}}
+        {"name": "self_skip", "screenshot": false, "env": {"FURY_SCENE": "Projects/city/city.bin", "FURY_VEG_PREZ": "1", "FURY_EXIT_FRAME": "25"}}
       ]
     },
     "backend_parity_grove": {

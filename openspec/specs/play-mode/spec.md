@@ -23,9 +23,9 @@ SHALL delete stale temp scenes from its previous sessions on startup.
 
 #### Scenario: Play writes a temp copy and leaves the original alone
 
-- **WHEN** the user has unsaved edits in `outdoor_physics.bin` and clicks Play
-- **THEN** `.play_outdoor_physics.tmp.bin` appears next to the scene containing those edits
-- **AND** `outdoor_physics.bin` on disk is byte-identical before and after
+- **WHEN** the user has unsaved edits in `city.bin` and clicks Play
+- **THEN** `.play_city.tmp.bin` appears next to the scene containing those edits
+- **AND** `city.bin` on disk is byte-identical before and after
 
 #### Scenario: Play disabled with no scene
 
@@ -68,7 +68,7 @@ scene load, so previously leaked nodes are cleaned on next save.
 
 #### Scenario: Legacy scenes are cleaned on save
 
-- **WHEN** `outdoor_water.bin` (containing 4 leaked `EditorCamera` nodes) is loaded in the editor and saved
+- **WHEN** a scene containing unflagged `EditorCamera` nodes is loaded in the editor and saved
 - **THEN** the saved file contains no `EditorCamera` nodes
 
 ### Requirement: Player.lua SHALL bootstrap the runtime play session
@@ -82,7 +82,7 @@ editor-only APIs.
 
 #### Scenario: Scene with a character controller plays in third person
 
-- **WHEN** `fury Player.lua outdoor_physics.bin` runs on a scene whose fox node has an enabled CharacterController bound to a camera
+- **WHEN** `fury Player.lua city.bin` runs on a scene with an enabled CharacterController bound to a camera
 - **THEN** the bound camera renders the frame and the controller receives input
 
 #### Scenario: Scene with no controller falls back to free-fly

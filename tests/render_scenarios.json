@@ -22,7 +22,7 @@
       ],
       "capture_frame": 40,
       "requires": [
-        "{examples}/Projects/feature/feature.bin"
+        "{examples}/Projects/city/city.bin"
       ],
       "tolerances": {
         "mean_abs_diff": 1.0,
@@ -33,16 +33,7 @@
         "frames": 4,
         "interval": 4,
         "min_move_mean": 0.5,
-        "max_static_mean": 0.5,
-        "move_regions": {
-          "fox": "270,350,630,570",
-          "james": "930,370,1080,490",
-          "campfire": "740,420,850,540"
-        },
-        "static_regions": {
-          "tanks": "380,230,540,330",
-          "title": "40,30,430,140"
-        }
+        "max_static_mean": 0.5
       },
       "backend_tolerances": {
         "opengl": {
@@ -61,7 +52,7 @@
       ],
       "capture_frame": 40,
       "requires": [
-        "{examples}/Projects/feature/feature.bin"
+        "{examples}/Projects/city/city.bin"
       ],
       "tolerances": {
         "mean_abs_diff": 1.0,
@@ -72,16 +63,7 @@
         "frames": 4,
         "interval": 4,
         "min_move_mean": 0.5,
-        "max_static_mean": 0.5,
-        "move_regions": {
-          "fox": "270,350,630,570",
-          "james": "930,370,1080,490",
-          "campfire": "740,420,850,540"
-        },
-        "static_regions": {
-          "tanks": "380,230,540,330",
-          "title": "40,30,430,140"
-        }
+        "max_static_mean": 0.5
       },
       "backend_tolerances": {
         "opengl": {
@@ -99,7 +81,7 @@
       ],
       "capture_frame": 40,
       "requires": [
-        "{examples}/Projects/feature/feature.bin",
+        "{examples}/Projects/city/city.bin",
         "{examples}/Resource/Pipeline/DeferredLightingLambert.json"
       ],
       "tolerances": {

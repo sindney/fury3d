@@ -169,8 +169,8 @@ namespace fury
 	// preview, and `fury render-mesh` CLI.
 	std::shared_ptr<Shader> GetSimpleLambertShader();
 
-	// Cached particle billboard shader. v1 samples the bound diffuse
-	// texture (Material::DIFFUSE_TEXTURE) and multiplies by u_Tint.
+	// Cached particle billboard shader. Samples the bound diffuse texture
+	// (Material::DIFFUSE_TEXTURE) and multiplies by per-particle vertex color.
 	// shadow=true returns the SHADOW-define variant (shadow-receive
 	// block compiled in); ParticleRenderer picks per system.
 	std::shared_ptr<Shader> GetParticleShader(bool shadow = false);

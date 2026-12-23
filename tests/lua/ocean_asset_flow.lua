@@ -4,7 +4,7 @@
 -- but NOT OceanWaves: the asset was stranded in the discarded source scene,
 -- so the content browser tile and the inspector wave picker came up empty.
 --
---   ./fury exec Projects/outdoor/outdoor_water.bin ../tests/lua/ocean_asset_flow.lua
+--   ./fury exec Projects/city/city.bin ../tests/lua/ocean_asset_flow.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own empty scene so the only source of waves is the transfer)
 

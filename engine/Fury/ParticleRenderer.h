@@ -60,9 +60,8 @@ namespace fury
 	// MeshRender <-> Material pairing -- one component per scene node,
 	// resolves the asset by name at Load time.
 	//
-	// Per-particle color is tracked on the CPU side (the editor inspector
-	// reads it for the live-count header). v1 shader applies a single
-	// per-emitter tint uniform over the diffuse texture.
+	// Per-particle color is baked into the dynamic mesh's RGBA vertex channel.
+	// The shader multiplies that color by the diffuse texture.
 	class FURY_API ParticleRenderer : public Component
 	{
 	public:

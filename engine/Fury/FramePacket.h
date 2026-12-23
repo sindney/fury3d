@@ -249,13 +249,13 @@ namespace fury
 
 		ParticleBlend blendMode = ParticleBlend::ALPHA;
 
-		// The parity mesh buffer baked at gather (positions/uvs/indices).
+		// The parity mesh buffer baked at gather (positions/uvs/colors/indices).
 		std::shared_ptr<Mesh> mesh;
 
 		// Resolved at gather (system RendererModule material lookup).
 		std::shared_ptr<Texture> diffuse;
 
-		// Average of the first live particle colors (u_Tint).
+		// Optional emitter-wide tint; particle lifetime color lives in mesh vertices.
 		Color tint = Color::White;
 
 		bool receiveShadows = false;

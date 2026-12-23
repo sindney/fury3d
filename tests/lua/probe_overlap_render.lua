@@ -12,7 +12,7 @@ if mode ~= "low" and mode ~= "high" and mode ~= "priority" and mode ~= "tie" the
     fail("mode must be low, high, priority, or tie")
 end
 os.execute("mkdir -p '" .. directory .. "'")
-local scene = Importer.LoadScene("Projects/feature/feature.bin")
+local scene = Importer.LoadScene("Projects/city/city.bin")
 if not scene then fail("cannot load feature scene") end
 Scene.SetActive(scene)
 local target

@@ -33,7 +33,7 @@ VAL_WIN='D:\Software\gfxrecon-gui-windows-x64\gfxrecon-gui\tools\validation'
 
 # Pinned tank near-camera and cluster enablement (see tests/cluster_lod_render.py).
 export FURY_CAM="15,8,17,41.43,-15.82,5000"
-SCENE="Projects/feature/feature.bin"
+SCENE="Projects/city/city.bin"
 FRAME=30
 
 # ---------------------------------------------------------------------------

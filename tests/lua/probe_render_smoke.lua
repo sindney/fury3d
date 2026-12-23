@@ -15,7 +15,7 @@ if not directory then fail("expected artifact directory") end
 os.execute("mkdir -p '" .. directory .. "'")
 local scene = Scene.GetActive()
 if not scene then
-    scene = Importer.LoadScene("Projects/feature/feature.bin")
+    scene = Importer.LoadScene("Projects/city/city.bin")
     if not scene then fail("cannot load feature scene") end
     Scene.SetActive(scene)
 end

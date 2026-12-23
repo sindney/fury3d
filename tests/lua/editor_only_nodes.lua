@@ -1,10 +1,10 @@
 -- tests/lua/editor_only_nodes.lua - verifies the editorOnly node flag:
 -- flagged subtrees are excluded from serialization, and the Editor.lua
--- purge pattern cleans previously leaked EditorCamera nodes from legacy
--- scenes (outdoor_water.bin carries 4). Spec: scene-round-trip delta.
+-- purge pattern cleans unflagged EditorCamera nodes leaked by pre-
+-- editorOnly saves. Spec: scene-round-trip delta.
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/editor_only_nodes.lua
+--   ./fury exec Projects/city/city.bin tests/lua/editor_only_nodes.lua
 
 local function fail(msg)
     io.stderr:write("editor_only FAIL: " .. msg .. "\n")
@@ -23,10 +23,16 @@ local function count_named(parent, name)
     return n
 end
 
--- outdoor_water.bin has 4 leaked EditorCamera nodes (pre-editorOnly saves).
+-- Legacy scenes leaked unflagged EditorCamera nodes (pre-editorOnly
+-- saves). Seed the same state at runtime instead of relying on a file
+-- that carries the leak.
+local LEAKED = 4
+for i = 1, LEAKED do
+    root:AddChild(SceneNode.Create("EditorCamera"))
+end
 local before = count_named(root, "EditorCamera")
-print("editor_only: stale EditorCamera nodes in file: " .. before)
-if before < 1 then fail("expected at least 1 leaked EditorCamera in outdoor_water.bin") end
+print("editor_only: stale EditorCamera nodes seeded: " .. before)
+if before < 1 then fail("expected at least 1 seeded EditorCamera") end
 
 -- Mirror Editor.lua's replace_active_scene: purge stale, add flagged fresh.
 local stale = {}

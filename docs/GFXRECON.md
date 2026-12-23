@@ -19,13 +19,13 @@ From the repository root:
 
 ```sh
 # Runtime, macOS or Windows OpenGL
-python3 tools/gfxrecon_session.py --api opengl -- examples/fury Player.lua Projects/feature/feature.bin --rhi=opengl
+python3 tools/gfxrecon_session.py --api opengl -- examples/fury Player.lua Projects/city/city.bin --rhi=opengl
 
 # Editor, OpenGL
-python3 tools/gfxrecon_session.py --api opengl -- examples/furye Editor.lua Projects/feature/feature.bin --rhi=opengl
+python3 tools/gfxrecon_session.py --api opengl -- examples/furye Editor.lua Projects/city/city.bin --rhi=opengl
 
 # Editor, native Windows Vulkan
-python3 tools/gfxrecon_session.py --api vulkan -- examples/furye Editor.lua Projects/feature/feature.bin --rhi=vulkan
+python3 tools/gfxrecon_session.py --api vulkan -- examples/furye Editor.lua Projects/city/city.bin --rhi=vulkan
 ```
 
 Use `--frames N` to select the bounded capture length (default 3) and `--session-root DIR` to choose the parent for fresh session directories. Arguments after the executable's `--` separator are forwarded literally; no shell command line is reconstructed. The wrapper validates `doctor desktop`, creates isolated tool settings, sets `FURY_GPU_CAPTURE_SESSION`, and tees controller JSONL to `<session>/events.jsonl`. It does not pass `--close-app`.

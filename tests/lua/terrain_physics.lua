@@ -14,7 +14,7 @@
 --                        "Heightfield without terrain fails cleanly"
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/terrain_physics.lua
+--   ./fury exec Projects/city/city.bin tests/lua/terrain_physics.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene; CWD must be examples/ so the fixture path resolves)
 

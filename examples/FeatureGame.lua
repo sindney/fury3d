@@ -1,6 +1,6 @@
--- FeatureGame.lua - feature showcase demo shell.
+-- FeatureGame.lua - city showcase demo shell.
 --   ./fury FeatureGame.lua [hdr=0|hdr=1]   (or FEATUREGAME_HDR=0|1)
--- Loads Projects/feature/feature.bin with its saved render settings
+-- Loads Projects/city/city.bin with its saved render settings
 -- (PBR pipeline + CSM + ACES/FXAA); hdr= overrides the saved HDR flag.
 -- No IslandGame menus, options, or player state machine here.
 
@@ -11,7 +11,7 @@ local scene = nil
 local pl = nil
 
 local DOC_OVERLAY = "ui/feature_overlay.rml"
-local BOOT_SCENE = rawget(_G, "FURY_BOOT_SCENE") or "Projects/feature/feature.bin"
+local BOOT_SCENE = rawget(_G, "FURY_BOOT_SCENE") or "Projects/city/city.bin"
 
 -- ---------------------------------------------------------------- hdr seam
 
@@ -44,6 +44,11 @@ local function on_init()
 		return
 	end
 	scene = Scene.GetActive()
+	local smoke = scene:GetParticleSystem("SmokePlume")
+	if smoke then
+		smoke:SetRandomSeed(17)
+		for _ = 1, 720 do smoke:Update(1.0 / 60.0) end
+	end
 
 	Pipeline.SetActive(DeferredPipeline.Create("pipeline"))
 	pl = Pipeline.GetActive()

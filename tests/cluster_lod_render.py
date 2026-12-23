@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """cluster_lod_render.py - GPU cluster LOD render verification driver.
 
-Drives examples/fury Player.lua Projects/feature/feature.bin and verifies
-the cluster LOD renderer three ways (per-frame stats come from the
-"Cluster diagnostics" / "Cluster selected level" / "Cluster batch" logs
-emitted by --gpu-dump; images from --screenshot):
+Drives examples/fury Player.lua against the tank fixture
+(tests/lua/_fixtures/tank_cluster/tank_cluster.bin, built by
+tests/lua/_fixtures/tank_cluster/setup_tank_cluster.lua from
+the tank kit: six tank nodes sharing the Tank.005 mesh
+plus Ground/Sun/KeySpot/MainCamera) and verifies the cluster LOD renderer
+three ways (per-frame stats come from the "Cluster diagnostics" /
+"Cluster selected level" / "Cluster batch" logs emitted by --gpu-dump;
+images from --screenshot):
 
   1. leaf_parity      FURY_CLUSTER_LOD=1 FURY_CLUSTER_LOD_ERROR=0 at the
                       near pose must select every leaf cluster: exact
@@ -17,26 +21,34 @@ emitted by --gpu-dump; images from --screenshot):
                       select/draw strictly less than the near pose, and
                       both must stay within the error-0 leaf totals.
   3. budget_fallback  FURY_CLUSTER_LOD_BUDGET=30 must accept exactly the
-                      Feu+ground clusters (30 selected) with zero
-                      overflow; every tank instance falls back to the
-                      legacy path, so the full-scene legacy and cluster
-                      screenshots must match within tolerance.
+                      ground clusters (27 selected) with zero overflow;
+                      every tank instance needs 251 leaf clusters and
+                      falls back to the legacy path, so the full-scene
+                      legacy and cluster screenshots must match within
+                      tolerance.
   4. transformed_selection  Exact CPU/GPU selected sets at multiple
                       thresholds, with non-uniform scale and an off-screen
                       tank instance.
 
 Expected leaf counts below were verified on Metal against
-Projects/feature/feature.bin (selected=1536, level-0 triangles=134816,
+the original six-tank scene (selected=1536, level-0 triangles=134816,
 batches Material_Grass27/Material_Wheel24/Material_Body1476/
-Material_Glass6/Material_Wood3). Vulkan without `drawIndirectCount` instead
-records one expected unsupported_backend skip after checking the legacy image;
+Material_Glass6/Material_Wood3) and re-derived for the fixture by dropping
+the Feu instance (3 Wood clusters, 156 triangles): selected=1533,
+level-0 triangles=134660, batches Material_Grass27/Material_Wheel24/
+Material_Body1476/Material_Glass6. The CPU-side build
+(ClusterLodTest.BuildShared in tests/lua/_fixtures/tank_cluster/
+verify_tank_cluster.lua) confirms the per-mesh topology unchanged: six
+Tank.005 instances at 251 leaf clusters / 22163 triangles each plus the
+Ground at 27 / 1682. Vulkan without `drawIndirectCount` instead records
+one expected unsupported_backend skip after checking the legacy image;
 it does not run or claim the MDI cases.
 
 Images are compared with tests/tools/imgprobe.py metrics. The reference
 legacy-vs-cluster pair in /tmp diffs at mean=0.0106 frac>8=0.000531;
-separate runs still differ by particles/temporal state, so the default
-tolerances (mean<=0.75, frac<=0.02) are far above the measured floor
-without demanding byte identity.
+separate runs still differ by temporal state, so the default tolerances
+(mean<=0.75, frac<=0.02) are far above the measured floor without
+demanding byte identity.
 
 Usage:
   python3 tests/cluster_lod_render.py --backend metal|vulkan
@@ -59,22 +71,27 @@ TESTS = Path(__file__).resolve().parent
 IMGPROBE = TESTS / "tools" / "imgprobe.py"
 
 SCRIPT = "Player.lua"
-SCENE = "Projects/feature/feature.bin"
+SCENE = "../tests/lua/_fixtures/tank_cluster/tank_cluster.bin"
 CAPTURE_FRAME = 30
 
 # Pinned verification poses: px,py,pz,yawDeg,pitchDeg,farCm. The far pose
-# is the near pose pushed 3x out along the same view direction.
+# is the near pose pushed 3x out along the same view direction. Kept from
+# the feature scene: the fixture preserves every kept node transform.
 CAM_NEAR = "15,8,17,41.43,-15.82,5000"
 CAM_FAR = "45,24,51,41.43,-15.82,5000"
 
-# Verified Metal error-0 leaf totals for the near pose.
-LEAF_SELECTED = 1536
-LEAF_TRIANGLES = 134816
+# Leaf totals for the fixture: six Tank.005 instances (251 leaf clusters /
+# 22163 triangles each) plus Ground (27 / 1682); the feature scene added
+# the Feu instance (3 Material_Wood clusters / 156 triangles) on top.
+LEAF_SELECTED = 1533
+LEAF_TRIANGLES = 134660
 LEAF_BATCHES = {"Material_Grass": 27, "Material_Wheel": 24,
-                "Material_Body": 1476, "Material_Glass": 6, "Material_Wood": 3}
+                "Material_Body": 1476, "Material_Glass": 6}
 
-# FURY_CLUSTER_LOD_BUDGET=30: only the Feu+ground instances fit the budget.
-BUDGET_SELECTED = 30
+# FURY_CLUSTER_LOD_BUDGET=30: only the Ground instance (27 leaf clusters)
+# fits the budget; each tank needs 251, so all six fall back to legacy.
+BUDGET_CLUSTERS = 30
+BUDGET_SELECTED = 27
 
 DEFAULT_MAX_MEAN = 0.75
 DEFAULT_MAX_FRAC = 0.02
@@ -299,9 +316,9 @@ def case_adaptive_far(args, case_dir):
 
 
 def case_budget_fallback(args, case_dir):
-    """Budget 30: only Feu+ground accepted, tanks fall back, scene matches."""
+    """Budget 30: only the 27-cluster Ground instance is accepted."""
     cluster_env = {"FURY_CAM": CAM_NEAR, "FURY_CLUSTER_LOD": "1",
-                   "FURY_CLUSTER_LOD_BUDGET": str(BUDGET_SELECTED)}
+                   "FURY_CLUSTER_LOD_BUDGET": str(BUDGET_CLUSTERS)}
     metrics, legacy_png, cluster_png = image_pair(
         args, case_dir, "legacy", {"FURY_CAM": CAM_NEAR, "FURY_CLUSTER_LOD": "0"},
         "cluster_budget", cluster_env)
@@ -313,7 +330,7 @@ def case_budget_fallback(args, case_dir):
         case_dir / "cluster_budget.dump.log")
     assert_zero_overflow(stats)
     if stats["selected"] != BUDGET_SELECTED:
-        raise RuntimeError("budget selected=%d, want %d (Feu+ground only)" % (
+        raise RuntimeError("budget selected=%d, want %d (Ground only)" % (
             stats["selected"], BUDGET_SELECTED))
     return {"image": metrics, "stats": stats}, \
         "image mean=%.4f frac=%.6f; budget selected=%d overflows=0" % (

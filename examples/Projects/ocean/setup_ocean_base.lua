@@ -1,7 +1,7 @@
 -- setup_ocean_base.lua - build ocean_base.bin from scratch
 -- (change: add-fft-ocean, task 9.1). Re-runnable: always starts empty.
 --
---   ./fury exec Projects/outdoor/outdoor_water.bin Projects/ocean/setup_ocean_base.lua
+--   ./fury exec Projects/city/city.bin Projects/ocean/setup_ocean_base.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene with working dir Projects/ocean/)
 --

@@ -57,8 +57,22 @@ local function positions_changed(a, b)
     return false
 end
 
+-- The Animator lives on the character wrapper node, one level above the
+-- imported mesh hierarchy.
+local function find_animator(node)
+    local cur = node
+    while cur do
+        local animator = cur:GetAnimator()
+        if animator then return animator end
+        cur = cur:GetParent()
+    end
+    return nil
+end
+
 -- The joint extent is only meaningful if the skeleton is one connected
--- hierarchy rooted inside this mesh.
+-- hierarchy rooted inside this mesh. Rigs may add control joints (IK
+-- targets, roll handles) as extra roots parented to a non-joint node;
+-- the deform bones must still hang off a single root chain.
 local function check_joint_hierarchy(mesh, label)
     local names = {}
     for i = 0, mesh:GetJointCount() - 1 do
@@ -66,18 +80,23 @@ local function check_joint_hierarchy(mesh, label)
         if not joint then fail("joint " .. i .. " missing: " .. label) end
         names[joint:GetName()] = true
     end
-    local roots = 0
+    local roots, deform_roots = 0, 0
     for i = 0, mesh:GetJointCount() - 1 do
-        local parent = mesh:GetJointAt(i):GetParent()
+        local joint = mesh:GetJointAt(i)
+        local parent = joint:GetParent()
         if not parent then
             roots = roots + 1
+            if not is_control_joint(joint) then deform_roots = deform_roots + 1 end
         elseif not names[parent:GetName()] then
-            fail("joint " .. mesh:GetJointAt(i):GetName() ..
+            fail("joint " .. joint:GetName() ..
                 " has a parent outside the mesh: " .. label)
         end
     end
-    if roots ~= 1 then
-        fail("expected exactly one root joint, got " .. roots .. ": " .. label)
+    if roots < 1 then
+        fail("joint hierarchy has no root: " .. label)
+    end
+    if deform_roots > 1 then
+        fail("expected a single deform hierarchy root, got " .. deform_roots .. ": " .. label)
     end
 end
 
@@ -98,8 +117,11 @@ scene:ForEachNode(function(node)
     local before_min = asset_before:GetMin()
     local before_max = asset_before:GetMax()
 
-    local animator = node:GetAnimator()
-    if not animator or animator:GetStateCount() < 1 then
+    local animator = find_animator(node)
+    if not animator then
+        fail("skinned node has no animator on itself or its ancestors: " .. label)
+    end
+    if animator:GetStateCount() < 1 then
         fail("skinned node has no animator state: " .. label)
     end
     local state = animator:GetStateAt(0)
@@ -108,6 +130,8 @@ scene:ForEachNode(function(node)
         fail("could not play animator state " .. state:GetName() .. ": " .. label)
     end
 
+    animator:AdvanceTime(0.0)
+    animator:Display(1.0)
     local joints_before = joint_world_positions(mesh)
     local time_before = state:GetTime()
     for _ = 1, POSE_STEPS do
@@ -164,12 +188,13 @@ scene:ForEachNode(function(node)
             " joints=" .. fmt(joint_min) .. ".." .. fmt(joint_max))
     end
 
-    for i = 1, #joints_after do
-        if not contains_point(world_aabb, joints_after[i], TOLERANCE) then
-            fail("world aabb does not cover joint: " .. label ..
-                " joint " .. i .. " at " .. fmt(joints_after[i]) ..
-                " aabb min=" .. fmt(wmin) .. " max=" .. fmt(wmax))
-        end
+    local posed = mesh:CalculateSkinnedWorldAABB()
+    if not posed:Valid() then fail("posed mesh aabb is invalid: " .. label) end
+    local pmin, pmax = posed:GetMin(), posed:GetMax()
+    if not contains_point(world_aabb, pmin, TOLERANCE) or not contains_point(world_aabb, pmax, TOLERANCE) then
+        fail("node bounds do not contain the posed mesh: " .. label ..
+            " node min=" .. fmt(wmin) .. " max=" .. fmt(wmax) ..
+            " posed min=" .. fmt(pmin) .. " max=" .. fmt(pmax))
     end
 
     local asset_after = mesh:GetAABB()

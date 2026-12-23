@@ -79,11 +79,11 @@ this mode for all physics stepping.
 
 ## Test assets
 
-`Projects/outdoor/outdoor_physics.bin` — derived from `outdoor_water.bin`
-(fox player: CharacterController + Animator + third-person camera, 17 static mesh
-colliders, 3 dynamic crates). The .bin is the committed artifact; the one-off
-setup script that generated it is not committed. Headless checks:
-`tests/lua/physics_smoke.lua`, `tests/lua/editor_only_nodes.lua`.
+`Projects/city/city.bin` is the maintained terrain/sky showcase, with a static
+heightfield body. `tests/lua/physics_smoke.lua` builds a dedicated floor and
+falling-crate scene programmatically; `tests/lua/terrain_sky_scene.lua` drops a
+crate onto the city's open plateau. `tests/lua/editor_only_nodes.lua` covers
+editor-only node serialization.
 
 ## Traps (learned during implementation)
 
