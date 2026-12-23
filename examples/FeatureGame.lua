@@ -4,20 +4,21 @@
 -- (PBR pipeline + CSM + ACES/FXAA); hdr= overrides the saved HDR flag.
 -- No IslandGame menus, options, or player state machine here.
 
-local BootConfig = dofile("BootConfig.lua")
+local BootConfig = require("BootConfig")
 
 local octree = nil
 local scene = nil
 local pl = nil
 
 local DOC_OVERLAY = "ui/feature_overlay.rml"
-local BOOT_SCENE = "Projects/feature/feature.bin"
+local BOOT_SCENE = rawget(_G, "FURY_BOOT_SCENE") or "Projects/feature/feature.bin"
 
 -- ---------------------------------------------------------------- hdr seam
 
 -- nil = keep the scene's saved setting; "0"/"1" = force HDR off/on.
-local hdr_override = nil
+local hdr_override = rawget(_G, "FURY_HDR")
 do
+	if hdr_override ~= nil then hdr_override = tostring(hdr_override) end
 	local env = os.getenv("FEATUREGAME_HDR")
 	if env ~= nil and env ~= "" then hdr_override = env end
 	local a = arg and arg[1]
@@ -35,9 +36,10 @@ end
 local function on_init()
 	octree = OcTree.Create()
 
-	Scene.SetActive(Scene.Create("feature_game", "Projects/feature/", octree))
+	Scene.SetActive(Scene.Create("feature_game", BOOT_SCENE:match("^(.*[/\\])") or "", octree))
 	if not Scene.LoadActive(BOOT_SCENE) then
-		io.stderr:write("FeatureGame: failed to load feature.bin\n")
+		io.stderr:write("FeatureGame: failed to load " .. BOOT_SCENE .. "\n")
+		if _G.Web then Web.Fatal("Scene", "failed to load " .. BOOT_SCENE) end
 		Window.Close()
 		return
 	end
@@ -78,6 +80,11 @@ local function on_init()
 	GameUI.LoadDocument(DOC_OVERLAY)
 	-- Show then Update so RmlUi resolves fonts and text metrics before the first frame.
 	local doc = rmlui.contexts["main"].documents[DOC_OVERLAY]
+	if not doc and _G.Web then
+		Web.Fatal("UI", "failed to load " .. DOC_OVERLAY)
+		Window.Close()
+		return
+	end
 	if doc then
 		local badge = doc:GetElementById("hdr-badge")
 		if badge then

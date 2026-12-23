@@ -1,10 +1,12 @@
 #include <cctype>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
 #include <future>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -43,6 +45,19 @@
 #include "Fury/ThreadUtil.h"
 #include "Fury/Texture.h"
 #include "Fury/Vector4.h"
+#if !PLATFORM_EMSCRIPTEN
+#include "Fury/BrandingData.h"
+#if FURY_RHI_WEBGPU
+#include "Fury/RHI/WebGPU/RHIWebGPUDevice.h"
+#include "Fury/RHI/WebGPU/WebGPUShaderModule.h"
+#include "Fury/RHI/WebGPU/WgpuCompat.h"
+#include "Fury/RHI/WebGPU/StartupSplashShader.h"
+#endif
+#endif
+#include "Fury/RHI/RHIDevice.h"
+#include "Fury/RHI/RHICommandList.h"
+
+#include "stb_image.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -195,6 +210,7 @@ namespace fury
 	namespace
 	{
 		int s_DroppedUnknownKeys = 0;
+		bool s_SingleThreadedServices = false;
 
 		AssetLoader::Limits MakeAssetLoaderLimits(const AssetStreamingConfig& config)
 		{
@@ -204,7 +220,235 @@ namespace fury
 			limits.maxCacheBytes = limits.maxPendingBytes;
 			return limits;
 		}
+
+		struct EngineRunState
+		{
+			EngineRunState(PlatformWindow& window, const EngineCallbacks& callbacks, const EngineOptions& options)
+				: window(window), callbacks(callbacks), options(options) {}
+
+			PlatformWindow& window;
+			EngineCallbacks callbacks;
+			EngineOptions options;
+			bool renderThread = false;
+			bool running = true;
+			int frameIndex = 0;
+			std::chrono::steady_clock::time_point clock;
+			std::int32_t nextGameTick = 0;
+			std::vector<std::vector<unsigned char>> seriesFrames;
+			unsigned int seriesW = 0;
+			unsigned int seriesH = 0;
+		};
+
+		std::unique_ptr<EngineRunState> s_RunState;
 	}
+
+#if !PLATFORM_EMSCRIPTEN
+	namespace
+	{
+		struct StartupSplashState
+		{
+			std::atomic<bool> Active{ false };
+			RHIShaderModuleRef Module;
+			RHIBufferRef Quad;
+			RHITextureRef Logo;
+			bool Attempted = false;
+			int OnlyFrames = 0;
+			int HoldFrames = 0;
+		};
+		StartupSplashState s_Splash;
+
+		const char *kSplashVert = R"(#version 330 core
+layout(location = 0) in vec3 a_pos;
+uniform vec2 uScale;
+out vec2 vUV;
+void main()
+{
+	vUV = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+	gl_Position = vec4(a_pos.xy * uScale, 0.0, 1.0);
+}
+)";
+
+		const char *kSplashFrag = R"(#version 330 core
+uniform sampler2D uLogo;
+uniform int uEncode;
+in vec2 vUV;
+out vec4 fragColor;
+void main()
+{
+	vec4 c = texture(uLogo, vUV);
+	if (uEncode != 0)
+	{
+		vec3 linear = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c.rgb));
+		fragColor = vec4(linear * c.a, 1.0);
+	}
+	else
+	{
+		fragColor = vec4(c.rgb * c.a, 1.0);
+	}
+}
+)";
+
+		void EnsureSplashResources()
+		{
+			if (s_Splash.Attempted || GRHIDevice == nullptr)
+				return;
+			s_Splash.Attempted = true;
+
+			auto sourceBlob = [](const char *text) {
+				RHIShaderBlob blob;
+				blob.IsSource = true;
+				blob.Data.assign(text, text + std::strlen(text));
+				return blob;
+			};
+#if FURY_RHI_WEBGPU
+			if (GRHIDevice->GetBackend() == RHIBackend::WEBGPU)
+			{
+				webgpu::WgpuContext &context = static_cast<RHIWebGPUDevice *>(GRHIDevice)->GetContext();
+				const ShaderModuleCompile compiled = BuildStartupSplashWgslCompile();
+				auto makeModule = [](webgpu::WgpuContext &ctx, const std::string &wgsl, const char *label) {
+					WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+					source.code = { wgsl.c_str(), WGPU_STRLEN };
+					WGPUShaderModuleDescriptor desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+					desc.label = { label, WGPU_STRLEN };
+					desc.nextInChain = &source.chain;
+					return wgpuDeviceCreateShaderModule(ctx.Device, &desc);
+				};
+				WGPUShaderModule vertexModule = makeModule(context, compiled.vertex.wgsl, "StartupSplash.vert");
+				WGPUShaderModule fragmentModule = makeModule(context, compiled.fragment.wgsl, "StartupSplash.frag");
+				if (vertexModule != nullptr && fragmentModule != nullptr)
+					s_Splash.Module = std::make_shared<WebGPUShaderModule>(context, compiled, vertexModule, fragmentModule);
+				else
+				{
+					if (vertexModule != nullptr)
+						wgpuShaderModuleRelease(vertexModule);
+					if (fragmentModule != nullptr)
+						wgpuShaderModuleRelease(fragmentModule);
+				}
+			}
+			else
+#endif
+			{
+				s_Splash.Module = GRHIDevice->CreateShaderModule("StartupSplash",
+					sourceBlob(kSplashVert), sourceBlob(kSplashFrag), RHIShaderBlob());
+			}
+			if (s_Splash.Module == nullptr || !s_Splash.Module->IsValid())
+			{
+				s_Splash.Module = nullptr;
+				FURYW << "Startup splash: logo shader unavailable, clearing pure black";
+			}
+
+			const float quadVerts[] = {
+				-1.0f, -1.0f, 0.0f, 1.0f, -1.0f, 0.0f, 1.0f, 1.0f, 0.0f,
+				-1.0f, -1.0f, 0.0f, 1.0f, 1.0f, 0.0f, -1.0f, 1.0f, 0.0f
+			};
+			RHIBufferDesc vboDesc;
+			vboDesc.Name = "StartupSplash/quad";
+			vboDesc.Type = RHIBufferType::VERTEX;
+			vboDesc.Stride = 12;
+			vboDesc.Size = sizeof(quadVerts);
+			s_Splash.Quad = GRHIDevice->CreateBuffer(vboDesc, quadVerts);
+
+			int w = 0, h = 0;
+			unsigned char *rgba = stbi_load_from_memory(branding::kBrandLogoPng,
+				static_cast<int>(sizeof(branding::kBrandLogoPng)), &w, &h, nullptr, 4);
+			if (rgba != nullptr && w > 0 && h > 0)
+			{
+				RHITextureDesc texDesc;
+				texDesc.Name = "StartupSplash/logo";
+				texDesc.Width = w;
+				texDesc.Height = h;
+				texDesc.Format = TextureFormat::RGBA8;
+				texDesc.MipLevels = 1;
+				texDesc.Sampler.Filter = FilterMode::LINEAR;
+				texDesc.Sampler.Wrap = WrapMode::CLAMP_TO_EDGE;
+				s_Splash.Logo = GRHIDevice->CreateTexture(texDesc);
+				if (s_Splash.Logo != nullptr)
+					GRHIDevice->UpdateTexture(s_Splash.Logo, rgba, static_cast<size_t>(w) * h * 4);
+			}
+			if (rgba != nullptr)
+				stbi_image_free(rgba);
+		}
+
+		void DrawSplashBackbuffer(WindowSize size)
+		{
+			const int w = static_cast<int>(size.Width);
+			const int h = static_cast<int>(size.Height);
+			if (GRHIDevice == nullptr || w <= 0 || h <= 0)
+				return;
+			EnsureSplashResources();
+			auto *cmd = GRHIDevice->GetCommandList();
+			const bool linearOut = GRHIDevice->GetBackend() == RHIBackend::VULKAN
+				&& !GRHIDevice->GetCapabilities().SupportsUnormBackbufferView;
+			cmd->EndRenderTargets();
+			cmd->SetSRGBWriteEnabled(linearOut);
+			cmd->BeginBackbuffer(w, h, ClearMode::COLOR, Color(0.0f, 0.0f, 0.0f, 1.0f));
+			cmd->SetViewport(0, 0, w, h);
+			if (s_Splash.Module != nullptr && s_Splash.Quad != nullptr && s_Splash.Logo != nullptr)
+			{
+				const float side = 0.48f * static_cast<float>(w < h ? w : h);
+				cmd->BindShaderModule(s_Splash.Module);
+				cmd->SetRasterState(BlendMode::REPLACE, CompareMode::ALWAYS, false, false, CullMode::NONE);
+				cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
+				cmd->SetTexture("uLogo", s_Splash.Logo);
+				cmd->SetUniformFloat("uScale", side / static_cast<float>(w), side / static_cast<float>(h));
+				cmd->SetUniformInt("uEncode", linearOut ? 1 : 0);
+
+				RHIMeshGeometryDesc geometry;
+				geometry.MeshName = "StartupSplash/quad";
+				geometry.ChannelCount = 1;
+				geometry.Channels[0].Name = "a_pos";
+				geometry.Channels[0].Attrib = s_Splash.Module->ResolveAttribLocation("a_pos");
+				geometry.Channels[0].Buffer = s_Splash.Quad;
+				geometry.Channels[0].Components = 3;
+				geometry.Channels[0].Dirty = false;
+				geometry.Channels[0].Empty = false;
+				geometry.Channels[0].Integer = false;
+				cmd->SetMeshGeometry(geometry);
+				cmd->Draw(6);
+				cmd->BindShaderModule(nullptr);
+				cmd->SetRasterState(BlendMode::REPLACE, CompareMode::LESS, true, true, CullMode::BACK);
+			}
+			cmd->EndRenderTargets();
+		}
+
+		void PresentSplashOnOwnerThread(PlatformWindow &window)
+		{
+			if (!s_Splash.Active.load(std::memory_order_acquire) || GRHIDevice == nullptr)
+				return;
+			if (!RenderThread::Get().MayUseGL())
+				return;
+			const WindowSize size = window.GetSize();
+			if (size.Width == 0 || size.Height == 0)
+				return;
+			GRHIDevice->BeginFrame();
+			DrawSplashBackbuffer(size);
+			GRHIDevice->EndFrame();
+			GRHIDevice->Present();
+		}
+
+		void StartSplash(PlatformWindow &window)
+		{
+#if defined(FURY_UI_TEST_HOST)
+			return;
+#else
+			const char *holdEnv = std::getenv("FURY_STARTUP_SPLASH_HOLD_FRAMES");
+			s_Splash.HoldFrames = holdEnv != nullptr ? std::max(0, std::atoi(holdEnv)) : 0;
+			s_Splash.OnlyFrames = 0;
+			s_Splash.Active.store(true, std::memory_order_release);
+			PresentSplashOnOwnerThread(window);
+#endif
+		}
+
+		void ReleaseSplashResources()
+		{
+			s_Splash.Active.store(false, std::memory_order_release);
+			s_Splash.Module = nullptr;
+			s_Splash.Quad = nullptr;
+			s_Splash.Logo = nullptr;
+			s_Splash.Attempted = false;
+		}
+	}
+#endif
 
 	float Engine::GetSystemDPI()
 	{
@@ -224,6 +468,7 @@ namespace fury
 
 		ThreadUtil::Initialize(static_cast<size_t>(numThreads));
 		ThreadUtil::Instance()->SetMainThread();
+		s_SingleThreadedServices = numThreads == 0;
 		Editor::InitializeLogSink();
 		Console::InitializeLogSink();
 
@@ -273,9 +518,10 @@ namespace fury
 
 		// Async asset reads (pak/decompress off-thread); Pump runs per frame
 		// in Run(), Flush barriers scene loads.
-		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(startupStreaming));
+		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(startupStreaming),
+			s_SingleThreadedServices ? AssetLoader::Mode::Inline : AssetLoader::Mode::Worker);
 
-		PhysicsWorld::Initialize();
+		PhysicsWorld::Initialize(numThreads == 0);
 		PhysicsWorld::Instance()->Subscribe();
 		return true;
 	}
@@ -322,7 +568,17 @@ namespace fury
 	bool Engine::InitGraphics(PlatformWindow &window, const std::string &luaRhi)
 	{
 		if (GRHIDevice != nullptr)
+		{
+#if PLATFORM_EMSCRIPTEN
+			(void)RHI::ResolveBackend(luaRhi);
+#endif
+			Matrix4::SetDepthZeroToOne(GRHIDevice->GetCapabilities().NdcDepthZeroToOne);
+			(void)GetDummyCubeTexture();
+			(void)GetDummyTexture2D();
+			(void)GetDummyTexture2DArray();
+			(void)GetDummyTexture3D();
 			return true;
+		}
 
 		// GL context is current on this thread (window.setActive in main.cpp);
 		// the render thread takes it over later.
@@ -436,6 +692,9 @@ namespace fury
 		{
 			FURY_GPU_CONTEXT();
 		}
+#if !PLATFORM_EMSCRIPTEN
+		StartSplash(window);
+#endif
 		return true;
 	}
 
@@ -606,6 +865,9 @@ namespace fury
 #if PLATFORM_WINDOWS
 		RemoveResizeCursorHook();
 #endif
+#if !PLATFORM_EMSCRIPTEN
+		s_Splash.Active.store(false, std::memory_order_release);
+#endif
 
 		// Release GL resources while the context is still alive; statics
 		// and singletons would otherwise destruct after it is gone.
@@ -641,6 +903,9 @@ namespace fury
 		Texture::ReleaseTempories();
 		RenderThread::Get().Stop();
 
+#if !PLATFORM_EMSCRIPTEN
+		ReleaseSplashResources();
+#endif
 		RHI::DestroyDevice();
 
 		// GameUI shutdown lives in the launcher (main.cpp / Cli.cpp) so
@@ -717,23 +982,32 @@ namespace fury
 
 	void Engine::Run(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts)
 	{
+		if (!BeginRun(window, cb, opts)) return;
+		while (s_RunState->window.IsOpen() && s_RunState->running)
+			StepFrame();
+		EndRun();
+	}
+
+	bool Engine::BeginRun(PlatformWindow &window, const EngineCallbacks &cb, const EngineOptions &opts)
+	{
 		AssetStreamingConfig streaming = opts.streaming;
 		std::string streamingError;
 		if (!ApplyAssetStreamingEnvironment(streaming, streamingError, &opts.streaming_cli_overrides) ||
 			!streaming.Validate(streamingError))
 		{
 			FURYE << "Engine::Run: invalid streaming configuration: " << streamingError;
-			return;
+			return false;
 		}
 		AssetLoader::Get().Shutdown();
-		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(streaming));
+		AssetLoader::Get().Initialize(MakeAssetLoaderLimits(streaming),
+			s_SingleThreadedServices ? AssetLoader::Mode::Inline : AssetLoader::Mode::Worker);
 
 		// Device creation lives here (not in Initialize) so the script's
 		// Engine.run { rhi = ... } option can win the resolution chain.
 		if (!InitGraphics(window, opts.rhi))
 		{
 			FURYE << "Engine::Run: graphics initialization failed.";
-			return;
+			return false;
 		}
 		AssetStreamingRuntime::Configure(streaming);
 		// The streaming options have no startup window: remember which
@@ -762,6 +1036,9 @@ namespace fury
 		const bool renderThread = RenderThread::ResolveEnabled(opts.render_thread);
 		ConsoleManager::Instance().CloseStartupWindow();
 
+#if !PLATFORM_EMSCRIPTEN
+		StartSplash(window);
+#endif
 		if (cb.OnInit) cb.OnInit();
 
 
@@ -808,6 +1085,9 @@ namespace fury
 #endif
 		Editor::Initialize();
 #endif
+#if PLATFORM_EMSCRIPTEN
+		Gui::Initialize(&window, effectiveScale, effectiveFontScale);
+#endif
 		// Game UI (RmlUi) is active in every binary, editor or player.
 		GameUI::Initialize(&window, effectiveScale);
 
@@ -819,6 +1099,9 @@ namespace fury
 		auto &renderThreadInst = RenderThread::Get();
 		// One frame body, two schedulings: render thread when enabled,
 		// inline on this thread when not.
+#if !PLATFORM_EMSCRIPTEN
+		PresentSplashOnOwnerThread(window);
+#endif
 		FrameExecutor frameExecutor = [&window](FramePacket &packet)
 		{
 			AssetStreamingRuntime::ActivateFrame(packet);
@@ -831,6 +1114,17 @@ namespace fury
 				job();
 			GameUI::RenderSnapshot(packet.uiFrame);
 			Gui::RenderSnapshot(packet.guiFrame);
+#if !PLATFORM_EMSCRIPTEN
+			const bool splashActive = s_Splash.Active.load(std::memory_order_acquire);
+			const bool splashCover = splashActive
+				&& (s_Splash.OnlyFrames < s_Splash.HoldFrames
+					|| (packet.pipeline == nullptr && s_Splash.OnlyFrames < 120));
+			if (splashCover)
+			{
+				DrawSplashBackbuffer(window.GetSize());
+				++s_Splash.OnlyFrames;
+			}
+#endif
 			RenderUtil::Instance()->EndFrame();
 			if (GRHIDevice != nullptr)
 			{
@@ -855,6 +1149,10 @@ namespace fury
 				UiTestHost::PostSwap();
 #endif
 			}
+#if !PLATFORM_EMSCRIPTEN
+			if (splashActive && !splashCover)
+				s_Splash.Active.store(false, std::memory_order_release);
+#endif
 			FURY_GPU_COLLECT();
 			FURY_FRAME;
 			AssetStreamingRuntime::DeactivateFrame();
@@ -876,24 +1174,37 @@ namespace fury
 		FURYD << "system DPI: " << systemDpi;
 		FURYD << "dpi_aware_override: " << opts.dpi_aware_override;
 
-		const std::int32_t SKIP_TICKS = 1000 / 25;       // 25 Hz fixed
-		const int MAX_FRAMESKIP = 5;
+		s_RunState = std::make_unique<EngineRunState>(window, cb, opts);
+		s_RunState->renderThread = renderThread;
+		s_RunState->clock = std::chrono::steady_clock::now();
+		return true;
+	}
 
-		auto clock = std::chrono::steady_clock::now();
+	bool Engine::StepFrame()
+	{
+		if (s_RunState == nullptr) return false;
+		auto& state = *s_RunState;
+		PlatformWindow& window = state.window;
+		const EngineCallbacks& cb = state.callbacks;
+		const EngineOptions& opts = state.options;
+		auto& renderThreadInst = RenderThread::Get();
+		const bool renderThread = state.renderThread;
+		auto& clock = state.clock;
+		auto& next_game_tick = state.nextGameTick;
+		bool& running = state.running;
+		int& frame_index = state.frameIndex;
+		auto& seriesFrames = state.seriesFrames;
+		unsigned int& seriesW = state.seriesW;
+		unsigned int& seriesH = state.seriesH;
+		if (!window.IsOpen() || !running) return false;
+
+		const std::int32_t SKIP_TICKS = 1000 / 25;
+		const int MAX_FRAMESKIP = 5;
 		auto elapsedMilliseconds = [&clock]() {
 			return static_cast<std::int32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
 				std::chrono::steady_clock::now() - clock).count());
 		};
-		std::int32_t next_game_tick = elapsedMilliseconds();
-		bool running = true;
-		int frame_index = 0;
 
-		// --screenshot-series state: captured frames + a pinned size
-		std::vector<std::vector<unsigned char>> seriesFrames;
-		unsigned int seriesW = 0;
-		unsigned int seriesH = 0;
-
-		while (window.IsOpen() && running)
 		{
 			renderThreadInst.BeginLoopFrame();
 
@@ -1193,10 +1504,23 @@ namespace fury
 				}
 			}
 		}
+		return running && window.IsOpen();
+	}
 
-		if (renderThread)
-		renderThreadInst.Stop();
+	bool Engine::IsRunActive()
+	{
+		return s_RunState != nullptr;
+	}
 
-	if (cb.OnShutdown) cb.OnShutdown();
+	void Engine::EndRun()
+	{
+#if !PLATFORM_EMSCRIPTEN
+		s_Splash.Active.store(false, std::memory_order_release);
+#endif
+		if (s_RunState == nullptr) return;
+		auto state = std::move(s_RunState);
+		if (state->renderThread)
+			RenderThread::Get().Stop();
+		if (state->callbacks.OnShutdown) state->callbacks.OnShutdown();
 	}
 }

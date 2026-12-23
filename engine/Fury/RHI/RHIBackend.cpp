@@ -106,7 +106,7 @@ namespace fury
 			switch (backend)
 			{
 			case RHIBackend::OPENGL:
-				return true;
+				return PLATFORM_EMSCRIPTEN == 0;
 			case RHIBackend::VULKAN:
 				return FURY_RHI_VULKAN != 0;
 			case RHIBackend::METAL:
@@ -134,7 +134,7 @@ namespace fury
 #if WITH_EDITOR
 				return false;
 #else
-				return PLATFORM_DESKTOP != 0;
+				return PLATFORM_DESKTOP != 0 || PLATFORM_EMSCRIPTEN != 0;
 #endif
 			}
 			return false;
@@ -210,6 +210,20 @@ namespace fury
 
 		RHIBackend ResolveBackend(const std::string &luaOption)
 		{
+#if PLATFORM_EMSCRIPTEN
+			auto reject = [](const std::string& value, const char* source) {
+				if (!value.empty() && value != "webgpu" && value != "wgpu")
+					FURYW << "RHI backend '" << value << "' (" << source << ") is unavailable in the browser; using 'webgpu'";
+			};
+			reject(luaOption, "Engine.run option");
+			if (const char *env = std::getenv("FURY_RHI")) reject(env, "FURY_RHI");
+			auto entry = ConsoleManager::Instance().Find("r.rhi");
+			std::string configured;
+			std::string error;
+			if (entry->GetValue(configured, error)) reject(configured, "config layer");
+			ConfigLayers::Instance().Remember("r.rhi", "webgpu", ConsoleSetBy::CommandLine);
+			return RHIBackend::WEBGPU;
+#else
 			ApplyBackend(luaOption, ConsoleSetBy::LuaStartup, "Engine.run option");
 			if (const char *env = std::getenv("FURY_RHI"); env != nullptr)
 				ApplyBackend(env, ConsoleSetBy::Environment, "FURY_RHI");
@@ -233,6 +247,7 @@ namespace fury
 			std::string error;
 			if (!entry->GetValue(value, error)) return RHIBackend::OPENGL;
 			return ResolveValue(value, source);
+#endif
 		}
 
 		bool ProbeActiveDevice(int width, int height)
@@ -904,7 +919,9 @@ void main()
 			switch (backend)
 			{
 			case RHIBackend::OPENGL:
+#if !PLATFORM_EMSCRIPTEN
 				device = CreateOpenGLDevice(window);
+#endif
 				break;
 			case RHIBackend::VULKAN:
 #if FURY_RHI_VULKAN
@@ -931,6 +948,20 @@ void main()
 
 			GRHIDevice = device;
 			FURYI << "RHI backend: " << BackendToString(backend);
+			return device;
+		}
+
+		RHIDevice *AdoptDevice(RHIDevice *device)
+		{
+			if (device == nullptr) return nullptr;
+			if (GRHIDevice != nullptr)
+			{
+				FURYW << "RHI device already created (" << BackendToString(GRHIDevice->GetBackend()) << ")";
+				delete device;
+				return GRHIDevice;
+			}
+			GRHIDevice = device;
+			FURYI << "RHI backend: " << BackendToString(device->GetBackend());
 			return device;
 		}
 

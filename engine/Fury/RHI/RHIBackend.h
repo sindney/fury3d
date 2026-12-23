@@ -72,6 +72,8 @@ namespace fury
 		// failed) without touching GRHIDevice on failure.
 		FURY_API RHIDevice *CreateDevice(RHIBackend backend, const RHIWindowInfo &window);
 
+		FURY_API RHIDevice *AdoptDevice(RHIDevice *device);
+
 		FURY_API void DestroyDevice();
 	}
 }

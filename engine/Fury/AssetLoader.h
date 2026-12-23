@@ -37,6 +37,12 @@ namespace fury
 		using DoneCallback = std::function<void(const std::string& path, bool ok)>;
 		using SessionFactory = std::function<std::unique_ptr<AssetBackendSession>()>;
 
+		enum class Mode
+		{
+			Worker,
+			Inline
+		};
+
 		static constexpr uint64_t WholeAsset = std::numeric_limits<uint64_t>::max();
 
 		struct ReadRequest
@@ -115,12 +121,13 @@ namespace fury
 
 		static AssetLoader& Get();
 
-		~AssetLoader() { Shutdown(); }
+		~AssetLoader();
 
 		void Initialize(int workers = 1);
-		void Initialize(const Limits& limits);
+		void Initialize(const Limits& limits, Mode mode = Mode::Worker);
 		void Shutdown();
 		bool IsUp() const;
+		Mode GetMode() const;
 
 		void Submit(const std::string& resolvedPath, int priority, DoneCallback cb);
 		void Prefetch(const std::string& resolvedPath, int priority = 0);
@@ -135,7 +142,7 @@ namespace fury
 
 		bool TakePrefetched(const std::string& resolvedPath, std::vector<unsigned char>& out);
 
-		void Pump();
+		void Pump(size_t maxInlineJobs = 4, uint64_t maxInlineBytes = 16ull * 1024 * 1024);
 		void Flush();
 
 		size_t PendingCount();
@@ -150,6 +157,8 @@ namespace fury
 		};
 
 		void WorkerMain();
+		void ExecuteJob(AssetBackendSession& session);
+		void PumpCallbacks();
 		bool Matches(const ReadRequest& a, const ReadRequest& b) const;
 		void CancelMatching(uint64_t key, uint64_t generation, bool matchKey);
 		void StoreCached(ReadRequest& request, std::vector<unsigned char>& bytes);
@@ -169,12 +178,15 @@ namespace fury
 		uint64_t m_CancelledRequests = 0;
 		uint64_t m_RejectedRequests = 0;
 		bool m_Stop = false;
+		bool m_Initialized = false;
+		Mode m_Mode = Mode::Worker;
 
 		std::mutex m_CacheMutex;
 		std::unordered_map<std::string, CacheEntry> m_Cache;
 		uint64_t m_CacheBytes = 0;
 
 		std::thread m_Worker;
+		std::unique_ptr<AssetBackendSession> m_InlineSession;
 	};
 }
 

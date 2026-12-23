@@ -9,6 +9,12 @@ namespace fury
 	ClusterLodBuildResult BuildClusterLod(const Mesh &mesh, const ClusterLodBuildOptions &options)
 	{
 		ClusterLodBuildResult result;
+#if PLATFORM_EMSCRIPTEN
+		(void)mesh;
+		(void)options;
+		result.error = "cluster LOD building is host-only";
+		return result;
+#else
 		const unsigned int submesh_count = mesh.GetSubMeshCount();
 		if (submesh_count == 0)
 		{
@@ -36,5 +42,6 @@ namespace fury
 		view.submesh_count = submeshes.size();
 		view.skinned = mesh.IsSkinnedMesh();
 		return BuildClusterLod(view, options);
+#endif
 	}
 }

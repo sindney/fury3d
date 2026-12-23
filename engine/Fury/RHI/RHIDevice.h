@@ -50,6 +50,20 @@ namespace fury
 		std::vector<unsigned char> Bytes;
 	};
 
+	struct RHIReadbackRequest
+	{
+		RHITextureRef Texture;
+		RHIBufferReadbackRequest Buffer;
+		bool Backbuffer = false;
+	};
+
+	struct RHIReadbackResult
+	{
+		RHIPixelData Pixels;
+		RHIBufferReadbackResult Buffer;
+		std::string Error;
+	};
+
 	struct RHITextureLevelUpload
 	{
 		const void *Data = nullptr;
@@ -112,6 +126,11 @@ namespace fury
 		virtual RHIIndirectBatchRef CreateIndirectBatch(const RHIIndirectBatchDesc &) { return nullptr; }
 
 		virtual bool ReadbackBuffer(const RHIBufferReadbackRequest &, RHIBufferReadbackResult &) { return false; }
+
+		// Returns a nonzero id and owns request staging until TakeReadbackResult moves one result.
+		virtual std::uint64_t RequestReadback(const RHIReadbackRequest &) { return 0; }
+
+		virtual bool TakeReadbackResult(std::uint64_t, RHIReadbackResult &) { return false; }
 
 		// Programs link from stage blobs: source text for GL/Metal, SPIR-V
 		// binary for Vulkan. Empty geometry = no geometry stage.

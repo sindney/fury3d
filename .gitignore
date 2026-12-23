@@ -98,6 +98,7 @@ compile_commands.json
 *.code-workspace
 
 # Tooling-specific (user-local session state)
+node_modules/
 .claude/
 .codebuddy/
 .diffcue/

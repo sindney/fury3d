@@ -433,6 +433,12 @@ namespace fury
 				return ConsoleResult::Success(args[0] + "." + args[1] + " = " + args[2]);
 			}
 
+#if PLATFORM_EMSCRIPTEN
+			ConsoleResult CaptureCommand(const std::vector<std::string>&) { return ConsoleResult::Error("GPU capture is host-only"); }
+			ConsoleResult CaptureStatusCommand(const std::vector<std::string>&) { return ConsoleResult::Error("GPU capture is host-only"); }
+			ConsoleResult CaptureStopCommand(const std::vector<std::string>&) { return ConsoleResult::Error("GPU capture is host-only"); }
+			ConsoleResult CaptureOpenCommand(const std::vector<std::string>&) { return ConsoleResult::Error("GPU capture is host-only"); }
+#else
 			ConsoleResult CaptureCommand(const std::vector<std::string>& args)
 			{
 				if (args.size() > 1) return ConsoleResult::Error("usage: gpucapture [request-id]");
@@ -471,6 +477,7 @@ namespace fury
 				if (!client->OpenCapture(args.empty() ? "" : args[0], error)) return ConsoleResult::Error(error);
 				return ConsoleResult::Success("capture opened in gfxrecon-gui");
 			}
+#endif
 
 			struct Registration
 			{

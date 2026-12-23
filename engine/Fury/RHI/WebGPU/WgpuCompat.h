@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -13,6 +14,8 @@
 
 namespace fury::webgpu
 {
+	struct WgpuReadbackMailbox;
+
 	struct WgpuContext
 	{
 		WGPUInstance Instance = nullptr;
@@ -24,6 +27,11 @@ namespace fury::webgpu
 		WGPUTexture Backbuffer = nullptr;
 		WGPUTextureView BackbufferView = nullptr;
 		WGPUTexture LastPresented = nullptr;
+		WGPUTextureView LastPresentedView = nullptr;
+		WGPURenderPipeline PresentPipeline = nullptr;
+		WGPUSampler PresentSampler = nullptr;
+		WGPUBindGroupLayout PresentBindLayout = nullptr;
+		bool OffscreenPresent = false;
 		uint32_t LastPresentedWidth = 0;
 		uint32_t LastPresentedHeight = 0;
 		WGPULimits Limits = WGPU_LIMITS_INIT;
@@ -45,6 +53,7 @@ namespace fury::webgpu
 		std::vector<std::pair<uint64_t, std::function<void()>>> Retirements;
 		mutable std::mutex ErrorMutex;
 		std::vector<std::string> Errors;
+		std::shared_ptr<WgpuReadbackMailbox> Readbacks;
 	};
 
 	const char* DawnRevision();
@@ -53,6 +62,10 @@ namespace fury::webgpu
 	std::string ToString(WGPUStringView value);
 	bool Wait(WGPUInstance instance, WGPUFuture future);
 	bool CreateContext(const RHIWindowInfo& window, WgpuContext& context, std::string& error);
+#if PLATFORM_EMSCRIPTEN
+	void CreateContextAsync(const RHIWindowInfo& window, WgpuContext& context,
+		std::function<void(bool, const std::string&)> callback);
+#endif
 	void DestroyContext(WgpuContext& context);
 	bool BeginFrame(WgpuContext& context);
 	bool EndFrame(WgpuContext& context);

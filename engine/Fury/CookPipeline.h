@@ -15,7 +15,7 @@ namespace fury
 	// defaults in each field's comment.
 	struct FURY_API CookOptions
 	{
-		// "legacy" | "modern"; "" -> host default (legacy on macOS, modern elsewhere).
+		// "legacy" | "modern" | "web"; "" -> host default (legacy on macOS, modern elsewhere).
 		std::string target = "";
 
 		// "" -> DdcStore::ResolveRoot (FURY_DDC env, then <exe dir>/DDC).

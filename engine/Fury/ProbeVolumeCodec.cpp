@@ -1,6 +1,7 @@
 #include "Fury/ProbeVolumeAsset.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>

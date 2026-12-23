@@ -71,25 +71,32 @@ namespace fury
 
 	size_t ThreadUtil::Enqueue(std::function<void(int&)> task, std::function<void()> callback, std::function<void(int)> progressChanged)
 	{
-		std::unique_lock<std::mutex> lock(m_QueueMutex);
-
-		// don't allow enqueueing after stopping the pool
-		if (m_Stop)
-			throw std::runtime_error("Enqueue on stopped ThreadPool");
-
-		size_t key = m_TaskKey++;
-		auto state = std::make_shared<TaskState>(key, nullptr);
-		state->callback = callback;
-		state->progressChanged = progressChanged;
-
-		m_Tasks.emplace([task, state]()
+		size_t key = 0;
+		std::shared_ptr<TaskState> state;
 		{
-			task(state->progress);
-			state->finished = true;
-		});
+			std::unique_lock<std::mutex> lock(m_QueueMutex);
+			if (m_Stop)
+				throw std::runtime_error("Enqueue on stopped ThreadPool");
 
-		m_TaskStates.emplace(key, state);
-		m_Condiction.notify_one();
+			key = m_TaskKey++;
+			state = std::make_shared<TaskState>(key, nullptr);
+			state->callback = callback;
+			state->progressChanged = progressChanged;
+			m_TaskStates.emplace(key, state);
+			if (!m_Workers.empty())
+			{
+				m_Tasks.emplace([task, state]()
+				{
+					task(state->progress);
+					state->finished = true;
+				});
+				m_Condiction.notify_one();
+				return key;
+			}
+		}
+
+		task(state->progress);
+		state->finished = true;
 		return key;
 	}
 

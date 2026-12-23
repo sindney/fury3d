@@ -1,4 +1,4 @@
-#ifdef _FURY_GUI_IMP_
+#if defined(_FURY_GUI_IMP_) || defined(__EMSCRIPTEN__)
 
 #ifndef _FURY_GUI_H_
 #define _FURY_GUI_H_

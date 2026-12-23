@@ -213,6 +213,10 @@ namespace fury
 		FURY_RHI_THREAD_GUARD();
 		m_UseGeomShader = useGeomShader;
 
+#if PLATFORM_EMSCRIPTEN
+		m_FilePath = shaderPath;
+		return Compile("", "", "");
+#else
 		std::string dataStr;
 		if (FileUtil::LoadString(shaderPath, dataStr))
 		{
@@ -236,6 +240,7 @@ namespace fury
 			FURYW << m_Name << " load failed!";
 			return false;
 		}
+#endif
 	}
 
 	bool Shader::Compile(const std::string &vsData, const std::string &fsData, const std::string &gsData)
@@ -265,9 +270,13 @@ namespace fury
 
 		if (GRHIDevice)
 		{
-			m_Module = GRHIDevice->CreateShaderModule(m_Name,
-				MakeSourceBlob(vsSource, m_Defines), MakeSourceBlob(fsSource, m_Defines),
-				MakeSourceBlob(gsSource, m_Defines));
+			auto vertex = MakeSourceBlob(vsSource, m_Defines);
+			auto fragment = MakeSourceBlob(fsSource, m_Defines);
+			auto geometry = MakeSourceBlob(gsSource, m_Defines);
+			vertex.SourcePath = m_FilePath;
+			fragment.SourcePath = m_FilePath;
+			geometry.SourcePath = m_FilePath;
+			m_Module = GRHIDevice->CreateShaderModule(m_Name, vertex, fragment, geometry);
 		}
 
 		m_Dirty = m_Module == nullptr || !m_Module->IsValid();

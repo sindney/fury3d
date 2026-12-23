@@ -103,6 +103,7 @@ namespace fury
 				return;
 			}
 			m_StreamContentKey.clear();
+#if !PLATFORM_EMSCRIPTEN
 			if (IsMeshStreamEligible(*this))
 			{
 				streamSourceHash = MeshContentHash(this);
@@ -129,6 +130,7 @@ namespace fury
 					streamSourceHash = MeshContentHash(this);
 				}
 			}
+#endif
 		}
 		uint32_t streamSchema = m_StreamContentKey.empty() ? 0 : MeshStreamSchemaVersion;
 		ar << Optional("stream_mesh_key", m_StreamContentKey);

@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="tools/branding/fury3d-logo-transparent-on-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="tools/branding/fury3d-logo-transparent-on-light.svg">
+    <img alt="Fury3D" src="tools/branding/fury3d-logo-transparent-on-light.svg" width="280">
+  </picture>
+</p>
+
 ![](https://img.shields.io/badge/dev-v0.2.1-green.svg) ![](https://img.shields.io/badge/build-passing-green.svg) ![](https://img.shields.io/badge/license-MIT-blue.svg)
 
 # Fury3D

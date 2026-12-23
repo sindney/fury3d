@@ -1115,6 +1115,17 @@ namespace fury
 		auto *cmd = GRHIDevice ? GRHIDevice->GetCommandList() : nullptr;
 		if (cmd == nullptr)
 			return;
+		const bool hasDebugContent =
+			packet.switches.test((size_t)PipelineSwitch::EDITOR_GRID) ||
+			packet.switches.test((size_t)PipelineSwitch::MESH_BOUNDS) ||
+			packet.switches.test((size_t)PipelineSwitch::CUSTOM_BOUNDS) ||
+			packet.switches.test((size_t)PipelineSwitch::OCTREE_BOUNDS) ||
+			packet.switches.test((size_t)PipelineSwitch::LIGHT_BOUNDS) ||
+			!packet.debug.meshBounds.empty() || !packet.debug.customBoxes.empty() ||
+			!packet.debug.customFrusta.empty() || !packet.debug.octreeBounds.empty() ||
+			!packet.debug.buoyMarks.empty() || !packet.debug.probeOverlays.empty();
+		if (!hasDebugContent)
+			return;
 
 		cmd->Clear(ClearMode::STENCIL_DEPTH, Color(0, 0, 0, 0));
 

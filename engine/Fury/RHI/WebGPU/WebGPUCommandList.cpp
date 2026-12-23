@@ -325,7 +325,7 @@ namespace fury
 		if (backbuffer)
 		{
 			WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-			attachment.view = m_Context.BackbufferView;
+			attachment.view = m_Context.OffscreenPresent ? m_Context.LastPresentedView : m_Context.BackbufferView;
 			attachment.loadOp = ColorClear(clear) ? WGPULoadOp_Clear : WGPULoadOp_Load;
 			attachment.storeOp = WGPUStoreOp_Store;
 			attachment.clearValue = ClearColor(clearColor);

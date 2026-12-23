@@ -276,6 +276,44 @@ namespace
 		CHECK(!loader->IsUp());
 		CHECK(loader->PendingCount() == 0);
 	}
+	void TestInlinePumpAndFlush()
+	{
+		auto gate = std::make_shared<ReadGate>();
+		gate->hold = false;
+		auto loader = MakeLoader(gate);
+		AssetLoader::Limits limits;
+		loader->Initialize(limits, AssetLoader::Mode::Inline);
+		CHECK(loader->IsUp());
+		CHECK(loader->GetMode() == AssetLoader::Mode::Inline);
+		CHECK(loader->SubmitRead(Request("low", 1)));
+		CHECK(loader->SubmitRead(Request("high", 10)));
+		CHECK(loader->SubmitRead(Request("medium", 5)));
+		CHECK(gate->reads.empty());
+
+		loader->Pump(2, 8);
+		CHECK(gate->reads.size() == 1);
+		CHECK(gate->reads[0] == "high");
+		std::vector<AssetLoader::ReadResult> results;
+		CHECK(loader->TakeResults(results) == 1);
+		CHECK(results[0].request.path == "high");
+		CHECK(loader->PendingCount() == 2);
+
+		loader->Flush();
+		CHECK(gate->reads.size() == 3);
+		CHECK(loader->TakeResults(results) == 2);
+		CHECK(loader->PendingCount() == 0);
+
+		auto ranged = Request("range");
+		ranged.offset = 3;
+		ranged.size = 4;
+		ranged.estimatedBytes = 4;
+		CHECK(loader->SubmitRead(std::move(ranged)));
+		loader->Flush();
+		CHECK(loader->TakeResults(results) == 1);
+		CHECK(results.back().bytes.size() == 4);
+		loader->Shutdown();
+		CHECK(!loader->IsUp());
+	}
 }
 
 int main()
@@ -288,6 +326,7 @@ int main()
 	TestQueueLimits();
 	TestCancellation();
 	TestShutdownWithActiveRead();
+	TestInlinePumpAndFlush();
 	if (failures != 0)
 	{
 		std::cerr << failures << " asset loader checks failed" << std::endl;

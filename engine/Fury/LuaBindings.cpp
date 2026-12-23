@@ -1,5 +1,10 @@
 #include <sol/sol.hpp>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#endif
+
 #include <RmlUi/Lua/Lua.h>
 
 #include "Fury/LuaBindings.h"
@@ -933,6 +938,7 @@ namespace fury
 				"GetDebugMode", &AdaptiveProbeVolume::GetDebugMode,
 				"SetDebugMode", &AdaptiveProbeVolume::SetDebugMode);
 
+#if !PLATFORM_EMSCRIPTEN
 			sol::table probeBaker = lua.create_named_table("ProbeBaker");
 			auto statisticsTable = [](sol::this_state state, const ProbeBakeStatistics &stats) {
 				sol::state_view lua(state);
@@ -1006,6 +1012,7 @@ namespace fury
 					return std::make_tuple(false, sol::make_object(state, job->GetError()));
 				return std::make_tuple(true, sol::make_object(state, statisticsTable(state, job->GetStatistics())));
 			};
+#endif
 
 			// --- OceanWaves + WaveSampler --------------------------------
 			lua.new_usertype<OceanWaves>("OceanWaves",
@@ -1897,6 +1904,7 @@ namespace fury
 
 			// --- Importer (runtime asset import: glTF / FBX / engine scene) -
 			sol::table importer_tbl = lua.create_named_table("Importer");
+#if !PLATFORM_EMSCRIPTEN
 			// Maps the optional `normal_mode` arg ("smooth" | "flat",
 			// default smooth) onto GltfImporter::Options.
 			auto make_import_opts = [](const sol::optional<std::string> &normal_mode) {
@@ -1970,6 +1978,7 @@ namespace fury
 					return nullptr;
 				}
 			};
+#endif
 			// Convenience: pick the right loader based on file extension.
 			// Recognized: .json (LoadFile), .bin (LoadCompressedFile),
 			// .gltf/.glb (LoadGltf), .fbx (LoadFbx). Anything else -> nil.
@@ -2802,6 +2811,14 @@ namespace fury
 			ja_tbl["PovX"] = 6;
 			ja_tbl["PovY"] = 7;
 
+#if PLATFORM_EMSCRIPTEN
+			sol::table web_tbl = lua.create_named_table("Web");
+			web_tbl["Fatal"] = [](const std::string& phase, const std::string& message) {
+				EM_ASM({ window.Fury.fatal(UTF8ToString($0), UTF8ToString($1)); }, phase.c_str(), message.c_str());
+				emscripten_cancel_main_loop();
+			};
+#endif
+
 			// --- Engine.run ---------------------------------------------------
 			// The launcher injects the active PlatformWindow into lua["__window"];
 			// we read it back and dispatch to Engine::Run.
@@ -3139,6 +3156,10 @@ namespace fury
 				if (s_launcher_options && !s_launcher_options->rhi.empty())
 					RHI::SetCommandLineBackend(s_launcher_options->rhi);
 
+#if PLATFORM_EMSCRIPTEN
+				if (!Engine::BeginRun(*window, cb, opts))
+					FURYE << "Engine.run: initialization failed";
+#else
 				Engine::Run(*window, cb, opts);
 
 				// Clear the menu-bar callback before sol::state destruction;
@@ -3151,6 +3172,7 @@ namespace fury
 				Editor::ClearSceneTreeProvider();
 				Editor::ClearCommandHandler();
 				Editor::ClearCameraControls();
+#endif
 #endif
 			};
 
@@ -3350,8 +3372,13 @@ namespace fury
 				sol::table report = lua.create_table();
 				bool cache_hit = false;
 				std::string error;
+#if PLATFORM_EMSCRIPTEN
+				const bool ok = false;
+				error = "cluster LOD import is host-only";
+#else
 				DdcStore ddc(root);
 				const bool ok = PrepareClusterLodForImport(mesh, ddc, cache_hit, error);
+#endif
 				report["ok"] = ok;
 				report["cache_hit"] = cache_hit;
 				report["error"] = error;
@@ -3805,11 +3832,14 @@ namespace fury
 		// path skips Engine::Initialize, so enabling lazily creates the
 		// world there (pure Jolt - no GL dependency).
 		sol::table physics_tbl = lua.create_named_table("Physics");
-		physics_tbl["SetEnabled"] = [](bool enabled) {
+		physics_tbl["SetEnabled"] = [](bool enabled, sol::optional<bool> singleThreaded) {
 			if (enabled && !PhysicsWorld::Exists())
-				PhysicsWorld::Initialize();
+				PhysicsWorld::Initialize(singleThreaded.value_or(false));
 			if (PhysicsWorld::Exists())
 				PhysicsWorld::Instance()->SetSimulationEnabled(enabled);
+		};
+		physics_tbl["IsSingleThreaded"] = []() -> bool {
+			return PhysicsWorld::Exists() && PhysicsWorld::Instance()->IsSingleThreaded();
 		};
 		physics_tbl["GetEnabled"] = []() -> bool {
 			return PhysicsWorld::Exists() && PhysicsWorld::Instance()->IsSimulationEnabled();

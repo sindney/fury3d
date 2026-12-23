@@ -311,9 +311,11 @@ namespace fury
 
 	TextureFormat EnumUtil::TextureFormatFromVkFormat(unsigned int vkFormat)
 	{
-		// Vulkan header values for the BC block-compressed formats.
 		switch (vkFormat)
 		{
+		case 37: return TextureFormat::RGBA8;
+		case 43: return TextureFormat::SRGB8_ALPHA8;
+		case 97: return TextureFormat::RGBA16F;
 		case 131: return TextureFormat::BC1_UNORM; // BC1_RGB_UNORM_BLOCK
 		case 132: return TextureFormat::BC1_SRGB;  // BC1_RGB_SRGB_BLOCK
 		case 137: return TextureFormat::BC3_UNORM; // BC3_UNORM_BLOCK

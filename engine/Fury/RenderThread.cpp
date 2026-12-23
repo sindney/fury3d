@@ -35,6 +35,15 @@ namespace fury
 	bool RenderThread::ResolveEnabled(int luaOption)
 	{
 		ConfigLayers &layers = ConfigLayers::Instance();
+#if PLATFORM_EMSCRIPTEN
+		auto entry = ConsoleManager::Instance().Find("r.renderThread");
+		std::string requested;
+		std::string error;
+		if (luaOption == 1 || (entry->GetValue(requested, error) && requested == "1"))
+			FURYW << "Render threading is unavailable in the browser; forcing r.renderthread=0";
+		layers.Remember("r.renderThread", "0", ConsoleSetBy::CommandLine);
+		return false;
+#else
 		if (luaOption != -1)
 			layers.Remember("r.renderThread", luaOption == 0 ? "0" : "1", ConsoleSetBy::LuaStartup);
 		if (const char *env = std::getenv("FURY_RENDER_THREAD"))
@@ -46,6 +55,7 @@ namespace fury
 		std::string value;
 		std::string error;
 		return entry->GetValue(value, error) && value == "1";
+#endif
 	}
 
 	bool RenderThread::IsRunning() const

@@ -7,7 +7,7 @@
 -- input options persist to Projects/ocean/game_settings.cfg (flat key=value);
 -- engine-wide rows persist to the scene's sibling config file.
 
-local BootConfig = dofile("BootConfig.lua")
+local BootConfig = require("BootConfig")
 
 local octree = nil
 local scene = nil

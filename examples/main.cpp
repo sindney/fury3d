@@ -67,6 +67,8 @@
 #endif
 #include <Fury/Scene.h>
 
+#include "RuntimeApplication.h"
+
 #undef near
 #undef far
 #undef max
@@ -948,21 +950,9 @@ int main(int argc, char *argv[])
 #endif
 
 	int exit_code = 0;
+	fury::RuntimeApplication application(launcher_options, *window);
+	sol::state& lua = application.Lua();
 	{
-		sol::state lua;
-		lua.open_libraries(
-			sol::lib::base,
-			sol::lib::string,
-			sol::lib::math,
-			sol::lib::table,
-			sol::lib::io,
-			sol::lib::os,
-			sol::lib::package);
-
-		fury::LuaBindings::Register(lua);
-		fury::LuaBindings::SetLauncherOptions(&launcher_options);
-		lua["__window"] = window.get();
-
 		const std::string script_path_default = (argc > 1 && !arg1_is_launcher) ? argv[1] : "Editor.lua";
 		// Pak boot: run Player.lua against the pak's boot scene. The script is
 		// read through the asset backend below, so a packed Player.lua wins
@@ -1017,31 +1007,8 @@ int main(int argc, char *argv[])
 			exit_code = launcher_options.exit_code;
 		}
 
-		fury::LuaBindings::SetLauncherOptions(nullptr);
-
-		// Tear down the editor's Lua-callback statics (g_SceneIO,
-		// g_CommandHandler, g_FrameSelectionHandler, g_TreeProvider,
-		// g_CameraControls) BEFORE `sol::state` is destroyed. They hold
-		// std::function closures that captured sol::protected_function
-		// values by copy; those sol2 references own Lua registry slots
-		// that must be released while the lua_State is still alive.
-		// sol::protected_function's destructor calls
-		// luaL_unref(L_, LUA_REGISTRYINDEX, ref) on its cached
-		// lua_State*, and after `sol::state`'s dtor runs lua_close that
-		// pointer is dangling (freed memory, not nullptr), so the
-		// null-check in basic_reference's dtor is bypassed and the
-		// unref reads freed global_State — segfault in luaH_getint.
-		// Engine::Shutdown calls Editor::Shutdown again later, but by
-		// then the fields are already empty so it's a cheap no-op.
-		fury::Editor::Shutdown();
-
-		// Same lifecycle reason for RmlUi: every LuaEventListener
-		// dtor dereferences the lua_State in its unref work, so we must
-		// close documents + drain the update queue before sol::state
-		// dies. Engine::Shutdown calls GameUI::Shutdown again later;
-		// that's idempotent via s_RmlInitialized.
-		fury::GameUI::Shutdown();
 	}
+	application.Close();
 
 	fury::Engine::Shutdown();
 #if defined(FURY_UI_TEST_HOST)

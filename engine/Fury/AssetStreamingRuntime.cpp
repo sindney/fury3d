@@ -162,7 +162,11 @@ namespace fury
 		limits.maxRequests = config.queue_requests;
 		limits.maxPendingBytes = config.queue_mib * 1024ull * 1024;
 		limits.maxCacheBytes = limits.maxPendingBytes;
+#if PLATFORM_EMSCRIPTEN
+		AssetLoader::Get().Initialize(limits, AssetLoader::Mode::Inline);
+#else
 		AssetLoader::Get().Initialize(limits);
+#endif
 		s_Config = config;
 		s_Enabled = config.enabled;
 		s_Manager = std::make_unique<AssetStreamingManager>();
