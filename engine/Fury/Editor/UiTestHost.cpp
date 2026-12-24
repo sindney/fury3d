@@ -529,6 +529,29 @@ namespace fury
 				first->RemoveFromParent();
 				second->RemoveFromParent();
 				ctx->Yield(2);
+
+				// Two imports of one scene file share node UUIDs; rows must still differ.
+				auto third = MakeFixtureNode("UiTestDuplicate", true, Vector4(2.0f, 0.0f, 0.0f, 1.0f));
+				auto fourth = MakeFixtureNode("UiTestDuplicate", true, Vector4(3.0f, 0.0f, 0.0f, 1.0f));
+				fourth->SetUUID(third->GetUUID());
+				root->AddChild(third);
+				root->AddChild(fourth);
+				RegisterWithSceneManager(third);
+				RegisterWithSceneManager(fourth);
+				ctx->Yield(2);
+				const std::string thirdId = "hier:RootNode/hier:UiTestDuplicate[" + third->GetUUID() + "][" +
+					std::to_string(reinterpret_cast<uintptr_t>(third.get())) + "]";
+				const std::string fourthId = "hier:RootNode/hier:UiTestDuplicate[" + fourth->GetUUID() + "][" +
+					std::to_string(reinterpret_cast<uintptr_t>(fourth.get())) + "]";
+				ctx->ItemClick(thirdId.c_str());
+				ctx->Yield(2);
+				IM_CHECK(Editor::GetSelectedSceneNode() == third.get());
+				ctx->ItemClick(fourthId.c_str());
+				ctx->Yield(2);
+				IM_CHECK(Editor::GetSelectedSceneNode() == fourth.get());
+				third->RemoveFromParent();
+				fourth->RemoveFromParent();
+				ctx->Yield(2);
 			}
 
 			// Clicks centered and off-center meshes and verifies GPU picking selects them.

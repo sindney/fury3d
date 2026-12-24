@@ -14,9 +14,7 @@ void RenderAnimationWindow(bool* pOpen);
 
 // Joint-skeleton debug overlay. When enabled, draws the joint
 // hierarchy of every skinned mesh on top of the editor viewport
-// as a line/marker overlay. Toggled from the Animator inspector.
-FURY_API bool IsJointDebugEnabled();
-FURY_API void SetJointDebugEnabled(bool enabled);
+// as a line/marker overlay. Toggled from the Viewport debug menu.
 FURY_API void RenderJointDebugOverlay(const ImVec2& origin, const ImVec2& size);
 
 } // namespace Editor

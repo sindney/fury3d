@@ -15,6 +15,7 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.debug.buoyancy` | variable | debug | bool | 0 | `` | runtime | Draw buoyancy float points |
 | `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
 | `r.debug.grid` | variable | debug | bool | 1 | `` | runtime | Show the editor reference grid |
+| `r.debug.joints` | variable | debug | bool | 0 | `` | runtime | Draw joint skeletons of skinned meshes in the editor viewport |
 | `r.debug.lightbounds` | variable | debug | bool | 0 | `` | runtime | Draw light bounds |
 | `r.debug.lodcolors` | variable | debug | bool | 0 | `` | runtime | Tint meshes by LOD |
 | `r.debug.meshbounds` | variable | debug | bool | 0 | `` | runtime | Draw mesh bounds |

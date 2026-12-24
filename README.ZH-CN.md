@@ -50,9 +50,9 @@ Fury3D 是一个使用 C++17 与 OpenGL 编写的跨平台 3D 渲染引擎，附
 
 *Khronos Sponza 走 HDR 预光管线，直接在编辑器中打开。规范特效链（SSAO、SSR、ACES、FXAA）覆盖它庞大的纹理种类，Content Browser 把导入的纹理以缩略图形式列出。*
 
-![James 蒙皮角色 + 勾选了 `Show Joints` 的骨骼叠层（关节带标签）+ 右侧 Animator 组件检视器（状态、Bind Clip、Animate Physics）。](screenshots/editor_skin.png)
+![James 蒙皮角色 + `Show Joints` 骨骼叠层（关节带标签）+ 右侧 Animator 组件检视器（状态、Bind Clip、Animate Physics）。](screenshots/editor_skin.png)
 
-*蒙皮网格 + Animator 组件：关节 TRS 驱动蒙皮形变。勾选 `Show Joints` 会把所选网格的关节骨架以带标签的骨骼形式叠画在网格上——这是看清形变到底错在哪一环最快的办法。*
+*蒙皮网格 + Animator 组件：关节 TRS 驱动蒙皮形变。在 Viewport 的调试下拉菜单里勾选 `Show Joints`，会把场景中每个蒙皮网格的关节骨架以带标签的骨骼形式叠画在网格上——这是看清形变到底错在哪一环最快的办法。*
 
 ![游戏内暂停菜单（RmlUi），叠加在运行中的场景上：CONTINUE / OPTIONS / EXIT TO MAIN MENU / EXIT TO DESKTOP，背后的世界被压暗并虚化。](screenshots/game_pause.png)
 

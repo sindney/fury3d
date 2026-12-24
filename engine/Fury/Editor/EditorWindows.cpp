@@ -110,11 +110,6 @@ extern float g_SnapTranslate;
 extern float g_SnapRotate;
 extern float g_SnapScale;
 
-// Reference-grid toggle state. Editor-owned (persisted to imgui.ini
-// via the FuryEditor settings handler in Editor.cpp), default ON;
-// applied to the pipeline switch per frame from the viewport
-// toolbar so pipeline recreation (scene reload) keeps the choice.
-bool g_ShowGrid = true;
 bool g_FocusConsoleInput = false;
 int g_SelectedShadowLightIndex = 0;
 
@@ -1495,10 +1490,20 @@ size_t FindRowIndex(const std::vector<SceneNode*>& rows, SceneNode* node) {
 std::string NodeAutomationId(const SceneNode* node) {
 	const std::string name = node->GetName().empty() ? "(unnamed)" : node->GetName();
 	if (auto parent = node->GetParent()) {
+		bool duplicate = false;
+		bool uuidClash = false;
 		for (unsigned int i = 0; i < parent->GetChildCount(); ++i) {
 			auto sibling = parent->GetChildAt(i);
-			if (sibling.get() != node && sibling->GetName() == node->GetName())
-				return "hier:" + name + "[" + node->GetUUID() + "]";
+			if (sibling.get() == node || sibling->GetName() != node->GetName()) continue;
+			duplicate = true;
+			if (sibling->GetUUID() == node->GetUUID()) uuidClash = true;
+		}
+		if (duplicate) {
+			// Scene files carry node UUIDs, so two imports of one file share them.
+			std::string id = "hier:" + name + "[" + node->GetUUID() + "]";
+			if (uuidClash)
+				id += "[" + std::to_string(reinterpret_cast<uintptr_t>(node)) + "]";
+			return id;
 		}
 	}
 	return "hier:" + name;
@@ -2966,12 +2971,12 @@ void RenderViewportToolbar() {
 	static int postfx_view = 0; // 0=none, 1=SSAO, 2=SSR
 	static int cluster_view = 0; // 0=none, 1=grid, 2=light count
 	static int geometry_cluster_view = 0; // 0=none, 1=LOD, 2=cluster ID
-	bool draw_light_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS);
-	bool draw_mesh_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::MESH_BOUNDS);
-	bool draw_custom_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS);
-	bool draw_octree_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS);
-	bool lod_debug_on = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS);
-	bool buoyancy_debug = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG);
+	bool overlay_draw_light_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS);
+	bool overlay_draw_mesh_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::MESH_BOUNDS);
+	bool overlay_draw_custom_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CUSTOM_BOUNDS);
+	bool overlay_draw_octree_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS);
+	bool overlay_lod_debug_colors = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS);
+	bool overlay_buoyancy_float_points = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG);
 	bool debug_xray = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::DEBUG_XRAY);
 
 	// Mirror the active sky's cloud debug view (the inspector changes
@@ -3030,16 +3035,17 @@ void RenderViewportToolbar() {
 	if (remaining > combo_w)
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + remaining - combo_w);
 
-	if (g_ShowGrid != ConsoleFeatures::GetEditorGrid())
-		g_ShowGrid = ConsoleFeatures::GetEditorGrid();
+	bool overlay_show_grid = ConsoleFeatures::GetEditorGrid();
+	bool overlay_show_joints = ConsoleFeatures::GetJointDebug();
 	bool overlayState[] = {
-		g_ShowGrid,
-		draw_light_bounds,
-		draw_mesh_bounds,
-		draw_custom_bounds,
-		draw_octree_bounds,
-		lod_debug_on,
-		buoyancy_debug
+		overlay_show_grid,
+		overlay_draw_light_bounds,
+		overlay_draw_mesh_bounds,
+		overlay_draw_custom_bounds,
+		overlay_draw_octree_bounds,
+		overlay_lod_debug_colors,
+		overlay_buoyancy_float_points,
+		overlay_show_joints
 	};
 	const char* overlayItems[] = {
 		"Show Grid",
@@ -3048,7 +3054,8 @@ void RenderViewportToolbar() {
 		"Draw Custom Bounds",
 		"Draw OcTree Bounds",
 		"LOD Debug Colors",
-		"Buoyancy Float Points"
+		"Buoyancy Float Points",
+		"Show Joints"
 	};
 	static const char* kOceanViews[] = {
 		"Off", "Foam Mask", "Displacement Heatmap", "Ring Wireframe"
@@ -3201,7 +3208,7 @@ void RenderViewportToolbar() {
 		ImGui::SetTooltip("Debug views: overlay rows are toggles; Ocean and\n"
 						  "PostProcess submenus are single-select views.");
 
-	if (overlayState[0] != g_ShowGrid)
+	if (overlayState[0] != overlay_show_grid)
 		SetEditorCVarValue("r.debug.grid", overlayState[0] ? "1" : "0");
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::LIGHT_BOUNDS, overlayState[1]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::MESH_BOUNDS, overlayState[2]);
@@ -3210,6 +3217,7 @@ void RenderViewportToolbar() {
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS, overlayState[5]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG, overlayState[6]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::DEBUG_XRAY, debug_xray);
+	ConsoleFeatures::SetJointDebug(overlayState[7]);
 
 	if (Pipeline::Active) {
 		Pipeline::Active->SetSwitch(PipelineSwitch::EDITOR_GRID, ConsoleFeatures::GetEditorGrid());
@@ -3322,10 +3330,10 @@ void RenderViewportWindow(bool* open) {
 		// behind the docked window.
 		RenderGizmo(pos, avail);
 
-		// Joint-skeleton debug overlay (toggled from the Animator
-		// inspector). Projects each joint's world position through
-		// the active camera and draws a line/marker on top of the
-		// viewport image so we can see how the skeleton is posed.
+		// Joint-skeleton debug overlay (toggled from the debug menu).
+		// Projects each joint's world position through the active
+		// camera and draws a line/marker on top of the viewport
+		// image so we can see how the skeleton is posed.
 		RenderJointDebugOverlay(pos, avail);
 
 		// LOD tier bucket counts, while the LOD debug view is on.

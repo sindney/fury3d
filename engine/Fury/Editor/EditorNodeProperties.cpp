@@ -855,15 +855,6 @@ void RenderAnimatorBody(SceneNode* node, Animator* anim) {
 		Editor::MarkSceneDirty();
 	}
 
-	// Skeleton debug overlay -- draws each joint's world position and
-	// parent link on top of the viewport. Helps diagnose mangled
-	// skin deformation by showing the runtime joint TRS vs. the
-	// bind pose the mesh was authored against.
-	bool showJoints = IsJointDebugEnabled();
-	if (EditorUi::CheckboxRow("Show Joints", &showJoints)) {
-		SetJointDebugEnabled(showJoints);
-	}
-
 	ImGui::Separator();
 	ImGui::TextDisabled("States (%u)", anim->GetStateCount());
 

@@ -5,6 +5,7 @@
         "r.debug.buoyancy": "0",
         "r.debug.custombounds": "0",
         "r.debug.grid": "1",
+        "r.debug.joints": "0",
         "r.debug.lightbounds": "0",
         "r.debug.lodcolors": "0",
         "r.debug.meshbounds": "0",
