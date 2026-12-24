@@ -10,7 +10,7 @@
 -- tests need. Fox/James/campfire/particles are not carried over; grass.jpg,
 -- body.jpg and wheels.jpg are copied next to the scene.
 
-local FEATURE_DIR = "Projects/feature"
+local TEXTURE_DIR = "Projects/samples/tank"
 local FIXTURE_DIR = "../tests/lua/_fixtures/tank_cluster"
 local KEEPERS = { "TankGroup", "Ground", "Sun", "KeySpot", "MainCamera" }
 local TEXTURE_KEYS = { "diffuse_texture", "specular_texture", "normal_texture",
@@ -45,11 +45,11 @@ local function find_node(node, want)
 end
 
 local donor = Scene.GetActive()
-if not donor then fail("exec must load the feature scene first") end
+if not donor then fail("exec must load the donor scene first") end
 local donor_root = donor:GetRootNode()
 
 local tank_group = find_node(donor_root, "TankGroup")
-if not tank_group then fail("TankGroup not found in feature scene") end
+if not tank_group then fail("TankGroup not found in donor scene") end
 local tanks = {}
 for i = 0, tank_group:GetChildCount() - 1 do
     local child = tank_group:GetChildAt(i)
@@ -74,7 +74,7 @@ local root = scene:GetRootNode()
 
 for _, name in ipairs(KEEPERS) do
     local node = find_node(donor_root, name)
-    if not node then fail("keeper missing from feature scene: " .. name) end
+    if not node then fail("keeper missing from donor scene: " .. name) end
     node:RemoveFromParent()
     root:AddChild(node)
 end
@@ -110,7 +110,7 @@ donor:ForEachTexture(function(t)
     local path = t:GetFilePath()
     if wanted_textures[path] then
         scene:AddTexture(t)
-        local ok, err = file_copy(FEATURE_DIR .. "/" .. path, FIXTURE_DIR .. "/" .. path)
+        local ok, err = file_copy(TEXTURE_DIR .. "/" .. path, FIXTURE_DIR .. "/" .. path)
         if not ok then fail("copy " .. path .. ": " .. tostring(err)) end
         wanted_textures[path] = nil
         textures = textures + 1
@@ -119,7 +119,7 @@ end)
 for path in pairs(wanted_textures) do fail("texture not registered in donor scene: " .. path) end
 io.write("setup_tank_cluster: registered " .. textures .. " textures\n")
 
--- Same HDR/CSM render settings as the feature scene (cluster tests drive
+-- Same HDR/CSM render settings as the donor scene (cluster tests drive
 -- r.hdr/r.csm through the scene config; the soak scripts set the rest).
 local rs = scene:GetRenderSettings()
 rs:SetPipelinePath("Resource/Pipeline/DeferredLightingPBR.json")

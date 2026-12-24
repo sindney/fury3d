@@ -1045,6 +1045,33 @@
    ]
   },
   {
+   "id": "render_csm_offscreen_casters",
+   "lane": "render",
+   "command": [
+    "{python}",
+    "{tests}/render_regression.py",
+    "--case",
+    "csm_offscreen_casters",
+    "--binary",
+    "{furye}",
+    "--artifacts",
+    "{artifacts}/csm_offscreen_casters"
+   ],
+   "cwd": "{repo}",
+   "display": true,
+   "timeout": 600,
+   "tags": [
+    "render",
+    "shadow",
+    "csm",
+    "editor"
+   ],
+   "requires": [
+    "{furye}",
+    "{examples}/Projects/city/city.bin"
+   ]
+  },
+  {
    "id": "render_backend_parity_grove",
    "lane": "render",
    "command": [
@@ -1664,8 +1691,8 @@
    "notes": "Diffuse plus tangent-space normal material on the OpenGL fallback path.",
    "requires": [
     "{fury}",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_NormalDX.jpg",
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_Color.jpg"
    ]
   },
   {
@@ -1697,8 +1724,8 @@
    "notes": "Diffuse plus tangent-space normal material on the Metal fallback path.",
    "requires": [
     "{fury}",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_NormalDX.jpg",
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_Color.jpg"
    ]
   },
   {
@@ -1735,8 +1762,8 @@
    "notes": "Active Metal clustered/fallback A/B for tangent-space normal mapping.",
    "requires": [
     "{fury}",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
-    "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_NormalDX.jpg",
+    "{tests}/lua/_fixtures/normal_maps/Travertine013_1K-JPG_Color.jpg"
    ]
   },
   {
@@ -2000,10 +2027,18 @@
    "id": "streaming_disabled",
    "lane": "headless",
    "script": "{tests}/lua/streaming_disabled.lua",
-   "scene": "Projects/feature/streaming_gallery.bin",
+   "scene": "{repo}/tests/lua/_fixtures/streaming_gallery/streaming_gallery.bin",
    "timeout": 240,
    "tags": ["streaming", "immediate", "scene"],
-   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+   "env": {
+    "FURY_DDC": "{tests}/lua/_fixtures/streaming_gallery/ddc",
+    "FURY_CLOD_ROOT": "{tests}/lua/_fixtures/streaming_gallery/clod"
+   },
+   "requires": [
+    "{tests}/lua/_fixtures/streaming_gallery/streaming_gallery.bin",
+    "{tests}/lua/_fixtures/streaming_gallery/ddc",
+    "{tests}/lua/_fixtures/streaming_gallery/clod"
+   ]
   },
   {
    "id": "streaming_texture",
@@ -2037,12 +2072,16 @@
   {
    "id": "streaming_gallery",
    "lane": "render",
-   "script": "{tests}/lua/scenes/streaming_gallery.lua",
-   "args": ["--rhi", "{rhi}", "--screenshot", "{artifacts}/streaming-gallery.png", "--screenshot-frame", "40"],
+   "command": ["bash", "{tests}/streaming_gallery.sh", "{fury}", "{artifacts}/streaming-gallery", "{rhi}"],
+   "cwd": "{repo}",
    "display": true,
    "timeout": 600,
    "tags": ["streaming", "gallery", "eviction", "reload"],
-   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+   "requires": [
+    "{tests}/lua/_fixtures/streaming_gallery/streaming_gallery.bin",
+    "{tests}/lua/_fixtures/streaming_gallery/ddc",
+    "{tests}/lua/_fixtures/streaming_gallery/clod"
+   ]
   },
   {
    "id": "streaming_gallery_pak",
@@ -2052,7 +2091,11 @@
    "display": true,
    "timeout": 900,
    "tags": ["streaming", "gallery", "pak", "mstr"],
-   "requires": ["{examples}/Projects/feature/streaming_gallery.bin"]
+   "requires": [
+    "{tests}/lua/_fixtures/streaming_gallery/streaming_gallery.bin",
+    "{tests}/lua/_fixtures/streaming_gallery/ddc",
+    "{tests}/lua/_fixtures/streaming_gallery/clod"
+   ]
   },
   {
    "id": "streaming_island",

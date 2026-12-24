@@ -80,13 +80,15 @@ Current and future renderers, including `feature/visibility-buffer`, must use th
 
 ## Verification and limitations
 
-Generate the representative gallery from `examples/`:
+Build the streaming gallery fixture from `examples/` with fixture-local sidecar roots (required on every run):
 
 ```sh
-./fury exec Projects/city/city.bin Projects/feature/setup_streaming_gallery.lua
+FIXTURE=../tests/lua/_fixtures/streaming_gallery
+FURY_DDC="$PWD/$FIXTURE/ddc" FURY_CLOD_ROOT="$PWD/$FIXTURE/clod" \
+    ./fury exec "$FIXTURE/streaming_gallery.bin" "$FIXTURE/setup_streaming_gallery.lua"
 ```
 
-The scene contains four streamed meshes, including 103-submesh Sponza content. The deterministic tour is `tests/lua/scenes/streaming_gallery.lua`; focused texture, mesh, instanced, island, immediate, and pak lanes are registered in `tests/manifest.json`.
+The fixture is purpose-built from checked-in source assets (`tank.fbx` and three city kit GLBs) into a fresh scene: four unique static streamed meshes (tank, industrial hall, commercial block, skyscraper), each with 3 whole-LOD tiers, arranged as a near depot group around `(0, 0, 0)` and a far city group around `(4000, 0, 0)`. Four textures (`body.jpg`, `wheels.jpg`, `industrial_colormap.png`, `commercial_colormap.png`) are copied beside the scene, and its `.mstr` and `.clod` sidecars live in the fixture's `ddc/` and `clod/` directories. `streaming_disabled` reads those fixture directories directly; loose and pak runs copy them to artifact-local roots so shader and cook caches never touch the checked-in fixture. `streaming_disabled` asserts 4 streamed meshes plus one shared ground mesh / 12 full LODs / 4 valid immediate-mode textures. The deterministic near/far tour is `tests/lua/scenes/streaming_gallery.lua` (it evicts all non-base LODs with a zero pool budget, reloads visible near-group LOD0 under demand, and converges all four meshes back to LOD0 with zero failures). `streaming_gallery_pak` packages into its artifact directory and boots with an empty DDC and CLOD root so all four MSTR payloads and cluster payloads come from the pak. Other focused texture, mesh, instanced, island, and immediate lanes are registered in `tests/manifest.json`.
 
 Native unit coverage runs under `ctest` like the other native suites:
 

@@ -1,13 +1,21 @@
-local scene_path = arg and arg[1] or "Projects/feature/streaming_gallery.bin"
+local default_scene = "../tests/lua/_fixtures/streaming_gallery/streaming_gallery.bin"
+local scene_path = (arg and arg[1]) or default_scene
+if not scene_path:match("%.pak$") then scene_path = default_scene end
 local octree
 local camera_node
 local frame = 0
 local streamed_meshes = {}
+local near_meshes = {}
+local far_meshes = {}
 local streamed_textures = {}
 local promotions_before = 0
 local evictions_before = 0
 local enabled = true
-local base_pool_mib = 0
+
+local NEAR_EYE = Vector4(-5.0, 11.0, 34.0, 1.0)
+local NEAR_TARGET = Vector4(-5.0, 7.0, 0.0, 0.0)
+local FAR_EYE = Vector4(3990.0, 200.0, 600.0, 1.0)
+local FAR_TARGET = Vector4(3990.0, 140.0, 0.0, 0.0)
 
 local function fail(message)
     io.stderr:write("streaming_gallery FAIL: " .. message .. "\n")
@@ -21,6 +29,16 @@ local function aim(node, eye, target)
     local pitch = math.asin(math.max(-1.0, math.min(1.0, direction.y)))
     node:SetLocalRoattion(MathUtil.EulerRadToQuat(yaw, pitch, 0.0))
     node:Recompose(false)
+end
+
+local function check_full_residency(label)
+    for _, mesh in ipairs(streamed_meshes) do
+        local r = Streaming.GetMeshResidency(mesh)
+        if not r or not r.base_ready or r.resident_finest ~= 0 then
+            fail(label .. ": " .. mesh:GetName() .. " not at LOD0 residency="
+                .. tostring(r and r.resident_finest))
+        end
+    end
 end
 
 local function report(checkpoint)
@@ -64,6 +82,26 @@ local function on_init()
     end)
     enabled = Streaming.GetConfig().enabled
     if enabled and #streamed_meshes ~= 4 then fail("expected four streamed meshes, got " .. tostring(#streamed_meshes)) end
+    local near_group = scene:GetRootNode():FindChildRecursively("NearDepotGroup")
+    if near_group then
+        for i = 0, near_group:GetChildCount() - 1 do
+            local render = near_group:GetChildAt(i):GetMeshRender()
+            if render and render:GetMesh():IsStreamed() then
+                near_meshes[#near_meshes + 1] = render:GetMesh()
+            end
+        end
+    end
+    if enabled and #near_meshes ~= 2 then fail("expected two near-group streamed meshes, got " .. tostring(#near_meshes)) end
+    local far_group = scene:GetRootNode():FindChildRecursively("FarCityGroup")
+    if far_group then
+        for i = 0, far_group:GetChildCount() - 1 do
+            local render = far_group:GetChildAt(i):GetMeshRender()
+            if render and render:GetMesh():IsStreamed() then
+                far_meshes[#far_meshes + 1] = render:GetMesh()
+            end
+        end
+    end
+    if enabled and #far_meshes ~= 2 then fail("expected two far-group streamed meshes, got " .. tostring(#far_meshes)) end
 
     Pipeline.SetActive(DeferredPipeline.Create("pipeline"))
     local pipeline = Pipeline.GetActive()
@@ -76,20 +114,17 @@ local function on_init()
     camera_node = SceneNode.Create("StreamingGalleryCamera")
     camera_node:AddComponent(Transform.Create())
     local camera = Camera.Create()
-    camera:PerspectiveFov(0.7854, 1.778, 1.0, 500000.0)
+    camera:PerspectiveFov(0.7854, 1.778, 0.5, 50000.0)
     camera_node:AddComponent(camera)
     scene:GetRootNode():AddChild(camera_node)
     pipeline:SetCurrentCamera(camera_node)
-    aim(camera_node, Vector4(-7.0, 5.0, 20.0, 1.0), Vector4(-7.0, 1.0, -6.0, 0.0))
+    aim(camera_node, NEAR_EYE, NEAR_TARGET)
 
     if enabled then
-        Streaming.ResizePools(false, 192, 192, 192)
-        Streaming.Flush(false)
-        base_pool_mib = math.ceil(Streaming.GetPoolStats("mesh").base_bytes / 1048576)
-        Streaming.ResizePools(false, base_pool_mib + 16, base_pool_mib + 16, base_pool_mib + 16)
-        report("bases")
-        promotions_before = Streaming.GetCounters().promotions
-        evictions_before = Streaming.GetCounters().evictions
+        Streaming.ResizePools(false, 128, 128, 128)
+        Streaming.Flush(true)
+        check_full_residency("initial")
+        report("initial")
     end
 end
 
@@ -97,23 +132,50 @@ local function on_update()
     frame = frame + 1
     Engine.SetTime(frame * 5.0)
     if frame == 10 then
-        aim(camera_node, Vector4(4000.0, 350.0, 2200.0, 1.0), Vector4(4000.0, 400.0, 0.0, 0.0))
+        aim(camera_node, FAR_EYE, FAR_TARGET)
     elseif frame == 15 and enabled then
         Streaming.Flush(false)
-        report("sponza")
-        evictions_before = Streaming.GetCounters().evictions
+        report("far")
+        local coarse = 0
+        for _, mesh in ipairs(far_meshes) do
+            local r = Streaming.GetMeshResidency(mesh)
+            if r and r.desired_level > 0 then coarse = coarse + 1 end
+        end
+        if coarse == 0 then fail("far-group camera did not request a lower LOD") end
     elseif frame == 20 then
-        aim(camera_node, Vector4(-7.0, 5.0, 20.0, 1.0), Vector4(-7.0, 1.0, -6.0, 0.0))
-    elseif frame == 25 and enabled then
-        Streaming.ResizePools(false, math.max(1, base_pool_mib - 1), base_pool_mib, base_pool_mib)
+        aim(camera_node, NEAR_EYE, NEAR_TARGET)
+    elseif frame == 22 and enabled then
         Streaming.Flush(false)
-        report("return")
-        if Streaming.GetCounters().evictions == evictions_before then fail("no gallery eviction") end
-        if Streaming.GetCounters().promotions <= promotions_before then fail("no gallery reload") end
+        evictions_before = Streaming.GetCounters().evictions
         promotions_before = Streaming.GetCounters().promotions
+    elseif frame == 24 and enabled then
+        Streaming.ResizePools(false, 0, 0, 0)
+        Streaming.Flush(false)
+        report("evicted")
+        if Streaming.GetCounters().evictions <= evictions_before then fail("no gallery eviction") end
+        for _, mesh in ipairs(streamed_meshes) do
+            local r = Streaming.GetMeshResidency(mesh)
+            if not r or not r.base_ready or r.resident_finest ~= 2 then
+                fail("mesh did not fall back to coarse base LOD: " .. mesh:GetName()
+                    .. " resident=" .. tostring(r and r.resident_finest))
+            end
+        end
+    elseif frame == 26 and enabled then
+        Streaming.ResizePools(false, 128, 128, 128)
+        Streaming.Flush(false)
+        report("reloaded")
+        if Streaming.GetCounters().promotions <= promotions_before then fail("no gallery reload") end
+        for _, mesh in ipairs(near_meshes) do
+            local r = Streaming.GetMeshResidency(mesh)
+            if not r or r.resident_finest ~= 0 then
+                fail("near mesh did not reload to LOD0 under demand: " .. mesh:GetName()
+                    .. " resident=" .. tostring(r and r.resident_finest))
+            end
+        end
     elseif frame == 30 and enabled then
         Streaming.ResizePools(false, 1024, 256, 256)
         Streaming.Flush(true)
+        check_full_residency("converged")
         report("converged")
         if Streaming.GetCounters().failures ~= 0 or Streaming.GetCounters().upload_failures ~= 0 then
             fail("gallery read/upload failures")

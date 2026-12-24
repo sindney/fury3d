@@ -55,6 +55,10 @@ def diff(a, b, region=None):
     return {"mean": float(mean), "max": int(maximum), "frac": float(frac)}
 
 
+def stats(image, region):
+    return [float(value) for value in probe("stats", image, region).split()]
+
+
 def run_capture(args, defaults, case, capture, out_dir, ctx):
     name = capture["name"]
     output = out_dir / (name + ".png")
@@ -135,6 +139,20 @@ def evaluate(case, images):
             if "min_mean" in region and value["mean"] <= region["min_mean"]:
                 raise RuntimeError("%s mean %.4f must be > %.4f" % (
                     region["name"], value["mean"], region["min_mean"]))
+        return metrics, "; ".join(details)
+    if kind == "csm_offscreen":
+        metrics = {}
+        details = []
+        for capture in case["captures"]:
+            name = capture["name"]
+            shadow = sum(stats(images[name], capture["shadow_region"])) / 3.0
+            lit = sum(stats(images[name], capture["lit_region"])) / 3.0
+            ratio = shadow / lit
+            metrics[name] = {"shadow_mean": shadow, "lit_mean": lit, "ratio": ratio}
+            details.append("%s ratio=%.4f" % (name, ratio))
+            if ratio >= case.get("max_shadow_ratio", 0.95):
+                raise RuntimeError("%s shadow/lit ratio %.4f must be < %.4f" % (
+                    name, ratio, case.get("max_shadow_ratio", 0.95)))
         return metrics, "; ".join(details)
     if kind == "image_ab":
         value = diff(images[names[0]], images[names[1]])

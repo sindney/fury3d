@@ -176,6 +176,29 @@
         {"name": "cycle", "backend": "metal", "expect_clustered": 1, "env": {"FURY_CLUSTERED": "1", "FURY_CLUSTER_DEBUG_CYCLE": "1", "FURY_CAMERA_DRIFT": "1", "FURY_CAMERA_NEAR": "0.5", "FURY_CAMERA_FAR": "5000"}}
       ]
     },
+    "csm_offscreen_casters": {
+      "kind": "csm_offscreen",
+      "script": "{examples}/Editor.lua",
+      "scenario": "Projects/city/city.bin",
+      "capture_frame": 30,
+      "max_shadow_ratio": 0.95,
+      "captures": [
+        {
+          "name": "initial",
+          "backend": "opengl",
+          "env": {"FURY_CAM": "1536.33,1077.02,2179.96,16.9,-19.6"},
+          "shadow_region": "300,400,450,480",
+          "lit_region": "600,400,720,480"
+        },
+        {
+          "name": "rotated",
+          "backend": "opengl",
+          "env": {"FURY_CAM": "1536.33,1077.02,2179.96,9.1,-21.2"},
+          "shadow_region": "300,400,450,480",
+          "lit_region": "600,400,720,480"
+        }
+      ]
+    },
     "normal_mapped_draw_cache_parity": {
       "kind": "image_ab",
       "script": "{tests}/lua/render_scenario.lua",

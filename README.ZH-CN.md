@@ -208,6 +208,7 @@ cd examples
 * [nativefiledialog-extended](https://github.com/samhocevar/nativefiledialog) — 跨平台文件对话框
 * [RenderDoc](https://github.com/baldurk/renderdoc) — OpenGL 调试工具
 * [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) - 示例资源
+* [Kenney](https://kenney.nl/assets) - 城市展示场景与测试资源
 * [Kraut-CLI](https://github.com/sindney/Kraut-CLI) — billboard-atlas 植被生成（Kraut-CLI fork）
 * [Tracy](https://github.com/wolfpld/tracy) — 实时 CPU / GPU 性能分析器
 * [RmlUi](https://github.com/mikke89/RmlUi) — 运行时游戏 UI（RML + RCSS，Lua 绑定）

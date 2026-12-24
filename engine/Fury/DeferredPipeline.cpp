@@ -624,6 +624,37 @@ namespace
 			}
 		};
 
+		auto filterSplitCasters = [&](const Frustum &split, const fury::SceneManager::SceneNodes &candidates,
+			fury::SceneManager::SceneNodes &splitNodes)
+		{
+			auto lightXY = [&](const std::array<Vector4, 8> &corners,
+				float &minX, float &maxX, float &minY, float &maxY)
+			{
+				Vector4 p = lightMatrix.Multiply(corners[0]);
+				minX = maxX = p.x;
+				minY = maxY = p.y;
+				for (size_t i = 1; i < corners.size(); ++i)
+				{
+					p = lightMatrix.Multiply(corners[i]);
+					minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+					minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+				}
+			};
+			float minX, maxX, minY, maxY;
+			lightXY(split.GetCurrentCorners(), minX, maxX, minY, maxY);
+			splitNodes.clear();
+			for (const auto &caster : candidates)
+			{
+				float casterMinX, casterMaxX, casterMinY, casterMaxY;
+				lightXY(caster->GetWorldAABB().GetCorners(),
+					casterMinX, casterMaxX, casterMinY, casterMaxY);
+				// Z is covered by the crop; XY overlap includes off-camera casters.
+				if (casterMaxX >= minX && casterMinX <= maxX
+					&& casterMaxY >= minY && casterMinY <= maxY)
+					splitNodes.push_back(caster);
+			}
+		};
+
 		const bool useCascaded = IsSwitchOn(PipelineSwitch::CASCADED_SHADOW_MAP);
 		if (out.type == LightType::DIRECTIONAL && useCascaded)
 		{
@@ -636,13 +667,15 @@ namespace
 				curNear = out.csmSplits[i];
 			}
 
+			BoxBounds casterBounds;
+			casterBounds.SetInfinite(true);
 			fury::SceneManager::SceneNodes casterAll;
-			sceneManager->GetVisibleShadowCasters(camComp->GetFrustum(), casterAll);
+			sceneManager->GetVisibleShadowCasters(casterBounds, casterAll);
 
 			for (int i = 0; i < packet.csmSplitCount; i++)
 			{
 				fury::SceneManager::SceneNodes splitNodes;
-				FilterNodes(frustums[i], casterAll, splitNodes);
+				filterSplitCasters(frustums[i], casterAll, splitNodes);
 				out.csmProj[i] = GetCropMatrix(lightMatrix, frustums[i], splitNodes);
 				resolveCasters(splitNodes, out.csmCasters[i]);
 			}

@@ -240,6 +240,7 @@ Run `./fury help <subcommand>` for full flags; see `docs/CLI.md` for the referen
 * [nativefiledialog-extended](https://github.com/samhocevar/nativefiledialog) — cross-platform file dialogs
 * [RenderDoc](https://github.com/baldurk/renderdoc) — OpenGL debugging
 * [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) - Sample assets
+* [Kenney](https://kenney.nl/assets) - City showcase and test assets
 * [Kraut](https://github.com/sindney/Kraut-CLI) — billboard-atlas vegetation pipeline (Kraut-CLI fork)
 * [Tracy](https://github.com/wolfpld/tracy) — real-time CPU/GPU profiler
 * [RmlUi](https://github.com/mikke89/RmlUi) — runtime game UI (RML + RCSS, Lua bindings)

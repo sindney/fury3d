@@ -307,7 +307,7 @@ namespace fury
 					std::atomic<bool> ok{ true };
 				};
 				auto state = std::make_shared<ProbeState>();
-				const auto imagePath = std::filesystem::absolute("Projects/feature/unspecified.png").string();
+				const auto imagePath = std::filesystem::absolute("../tests/lua/_fixtures/editor/unspecified.png").string();
 				Editor::QueueOverlayJob([imagePath, state]() {
 					bool ok = true;
 					// A result can wait several frames before a preview consumes it.
