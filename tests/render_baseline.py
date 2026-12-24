@@ -210,6 +210,7 @@ def compare(args, scenario, cfg, backend, meta, artifacts):
     baseline = baseline_dir / (args.scenario + ".png")
     baseline_meta_path = baseline_dir / (args.scenario + ".json")
     masks = scenario.get("masks", cfg.get("masks", []))
+    masks = masks + scenario.get("backend_masks", {}).get(backend, [])
     tol = merge_tolerances(cfg, scenario, backend)
 
     if not baseline.exists():

@@ -16,9 +16,14 @@ os.execute("mkdir -p '" .. directory .. "'")
 local scene = Scene.GetActive()
 if not scene then
     scene = Importer.LoadScene("Projects/city/city.bin")
-    if not scene then fail("cannot load feature scene") end
+    if not scene then fail("cannot load city scene") end
     Scene.SetActive(scene)
 end
+local oceans = {}
+Scene.ForEachNode(scene, function(node)
+    local ocean = node:GetOceanComponent()
+    if ocean then table.insert(oceans, ocean) end
+end)
 scene:SetPhysicsGravity(Vector4(0.0, 0.0, 0.0))
 local target
 local function walk(node)
@@ -168,6 +173,8 @@ local function on_update()
     if sky and frame == 20 and sky:GetAmbientSHGenerationCount() ~= 1 then
         fail("ambient SH regenerated during steady state")
     end
+    Engine.SetTime(8.0)
+    for _, ocean in ipairs(oceans) do ocean:SetWaveTime(8.0) end
     pipeline:Execute(scene:GetSceneManager())
     if frame >= 40 then Window.Close() end
 end

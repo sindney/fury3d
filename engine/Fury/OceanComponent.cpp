@@ -188,7 +188,10 @@ namespace fury
 	void OceanComponent::EnsureWaves()
 	{
 		if (m_Waves)
+		{
+			m_Waves->LoadWaves();
 			return;
+		}
 
 		m_Waves = OceanWaves::Resolve(m_WaveAssetPath);
 		if (m_Waves)

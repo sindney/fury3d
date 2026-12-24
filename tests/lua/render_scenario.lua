@@ -677,6 +677,13 @@ local function on_init()
 
     -- animation sample state + particle warmup
     if cfg.semantic == "city" then semantic_city(root) end
+    -- Clustered shaders expose six point-shadow slots.
+    if cfg.semantic == "city" and clustered_requested then
+        for _, name in ipairs({ "StreetLight07", "StreetLight08", "StreetLight09" }) do
+            local light = require_node(root, name):GetLight()
+            if light then light:SetCastShadows(false) end
+        end
+    end
     if cfg.semantic == "island" then semantic_island(root) end
     if cfg.semantic == "clustered_materials" then semantic_clustered_materials(root) end
 

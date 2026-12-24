@@ -3283,6 +3283,18 @@ namespace
 		{
 			auto waves = po.waves;
 			bool valid = waves && waves->IsValid();
+			if (valid)
+			{
+				for (int i = 0; i < waves->GetBandCount(); ++i)
+				{
+					const auto &band = waves->GetBand(i);
+					if (!band.DispTexture || !band.NrmTexture)
+					{
+						valid = false;
+						break;
+					}
+				}
+			}
 
 			shader->BindFloat("u_water_level", po.nodePos.y + po.waterLevel);
 			shader->BindFloat("u_time", po.waveTime);

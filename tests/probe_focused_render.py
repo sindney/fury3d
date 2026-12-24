@@ -81,10 +81,10 @@ def main():
     artifacts.mkdir(parents=True, exist_ok=True)
 
     controlled = repo / "tests" / "lua" / "probe_render_smoke.lua"
-    feature_root = cwd / "Projects" / "feature"
+    city_root = cwd / "Projects" / "city"
     controlled_hashes = []
     receiver_asset = artifacts / "receiver" / "ProbeVolumes" / "render.apv"
-    receiver_argument = os.path.relpath(receiver_asset, feature_root)
+    receiver_argument = os.path.relpath(receiver_asset, city_root)
     for name, kind, x in (("static", "static", 0), ("dynamic", "dynamic", 0),
                           ("static_moved", "static", 0.5), ("dynamic_moved", "dynamic", 0.5)):
         capture(binary, cwd, controlled, [artifacts / "receiver", "on", "noon", kind, x, receiver_argument],
@@ -104,8 +104,8 @@ def main():
     overlap = repo / "tests" / "lua" / "probe_overlap_render.lua"
     low_asset = artifacts / "overlap" / "ProbeVolumes" / "low.apv"
     high_asset = artifacts / "overlap" / "ProbeVolumes" / "high.apv"
-    low_argument = os.path.relpath(low_asset, feature_root)
-    high_argument = os.path.relpath(high_asset, feature_root)
+    low_argument = os.path.relpath(low_asset, city_root)
+    high_argument = os.path.relpath(high_asset, city_root)
     for mode in ("low", "high", "priority", "tie"):
         capture(binary, cwd, overlap, [artifacts / "overlap", mode, low_argument, high_argument],
                 artifacts / (mode + ".png"), artifacts / (mode + ".log"), args.backend, args.timeout)

@@ -13,8 +13,24 @@ if mode ~= "low" and mode ~= "high" and mode ~= "priority" and mode ~= "tie" the
 end
 os.execute("mkdir -p '" .. directory .. "'")
 local scene = Importer.LoadScene("Projects/city/city.bin")
-if not scene then fail("cannot load feature scene") end
+if not scene then fail("cannot load city scene") end
 Scene.SetActive(scene)
+local oceans = {}
+local anim_states = {}
+Scene.ForEachNode(scene, function(node)
+    local ocean = node:GetOceanComponent()
+    if ocean then table.insert(oceans, ocean) end
+    local animator = node:GetAnimator()
+    if animator then
+        for i = 0, animator:GetStateCount() - 1 do
+            local state = animator:GetStateAt(i)
+            if state then
+                state:SetSpeed(0.0)
+                table.insert(anim_states, state)
+            end
+        end
+    end
+end)
 local target
 local function walk(node)
     if target then return end
@@ -117,6 +133,9 @@ end
 local frame = 0
 local function on_update()
     frame = frame + 1
+    Engine.SetTime(8.0)
+    for _, ocean in ipairs(oceans) do ocean:SetWaveTime(8.0) end
+    for _, state in ipairs(anim_states) do state:SetTime(1.0) end
     pipeline:Execute(scene:GetSceneManager())
     if frame >= 40 then Window.Close() end
 end

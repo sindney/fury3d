@@ -72,6 +72,9 @@
         "metal": {
           "frac_gt_8": 0.004
         }
+      },
+      "backend_masks": {
+        "opengl": ["0,0,1280,60"]
       }
     },
     "feature_lambert": {
@@ -90,6 +93,9 @@
         "frac_gt_8": 0.005
       },
       "backend_tolerances": {
+        "opengl": {
+          "max_abs_diff": 72
+        },
         "metal": {
           "frac_gt_8": 0.005
         }

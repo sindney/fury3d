@@ -223,8 +223,8 @@ def _write_heightmap(base, out_dir, heights):
         "worldSizeX": WORLD_SIZE_X,
         "worldSizeZ": WORLD_SIZE_Z,
     }
-    (out_dir / "height.json").write_text(
-        json.dumps(sidecar, indent=2, sort_keys=True) + "\n", newline="\n")
+    with (out_dir / "height.json").open("w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(sidecar, indent=2, sort_keys=True) + "\n")
     gray = bytes(int(v * 255.0 + 0.5) for v in enc)
     base.write_png(str(out_dir / "height_preview.png"), RESOLUTION, RESOLUTION, 0, gray)
     return sidecar

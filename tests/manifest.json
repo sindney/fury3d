@@ -476,7 +476,8 @@
    "scene": "Resource/Trees/Grass/GrassClump.glb",
    "timeout": 180,
    "env": {
-    "FURY_DDC": "{artifacts}/cluster-lod-import-ddc"
+    "FURY_DDC": "{artifacts}/cluster-lod-import-ddc",
+    "FURY_CLOD_ROOT": "{artifacts}/cluster-lod-import-cache"
    },
    "tags": [
     "cluster-lod",

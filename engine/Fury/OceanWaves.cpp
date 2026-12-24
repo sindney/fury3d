@@ -126,7 +126,8 @@ namespace fury
 	{
 		if (m_FilePath.empty())
 			return false;
-		if (IsValid())
+		if (IsValid() && (GRHIDevice == nullptr ||
+			(m_Bands.front().DispTexture && m_Bands.front().NrmTexture)))
 			return true;
 
 		std::string jsonText;
