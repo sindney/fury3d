@@ -25,7 +25,7 @@ namespace fury
 	{
 		namespace
 		{
-			std::array<bool, 7> s_DebugSwitches = {};
+			std::array<bool, static_cast<size_t>(PipelineSwitch::LENGTH)> s_DebugSwitches = {};
 			const bool s_FeatureBootstrapAssigned = [] {
 				ConsoleManager::SetFeatureBootstrap(ConsoleFeatures::EnsureRegistered);
 				return true;
