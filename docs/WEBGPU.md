@@ -1,10 +1,10 @@
 # WebGPU backend
 
-Native WebGPU support targets the `fury` runtime through Dawn. It implements the basic deferred renderer with HDR off and on, including static/skinned meshes, divisor instancing, direct lights and shadows, transparency, particles, postprocessing, and RmlUi. Browser/Emscripten execution is a separate change. Native Windows acceptance remains unverified on the macOS development host.
+Native WebGPU support targets the `fury` runtime through Dawn. It implements the basic deferred renderer with HDR off and on, including static/skinned meshes, divisor instancing, direct lights and shadows, transparency, particles, postprocessing, and RmlUi. Browser/Emscripten execution is a separate change. Windows uses D3D12 through Dawn.
 
 ## Build and selection
 
-- `FURY_RHI_WEBGPU=ON` builds the runtime backend and stages `webgpu_dawn` beside the executables.
+- `FURY_RHI_WEBGPU=ON` builds the runtime backend and stages `webgpu_dawn` beside the executables. Windows also stages the SDK's redistributable `d3dcompiler_47.dll`.
 - `FURY_WITH_TINT=ON` builds the host shader compiler used by `furye-cli`; packaged runtimes do not invoke Slang or Tint.
 - Dawn and Tint are pinned to `3c897ef8683353da7a16b53ccf2a5a46a2e3b920`. See `engine/ThirdParty/Dawn.md` for dependency and staging details.
 - Runtime selection is `--rhi=webgpu` or `FURY_RHI=webgpu`. Windows supports `opengl,vulkan,webgpu`; macOS supports `opengl,vulkan,metal,webgpu`; Linux has no WebGPU entry in this change.

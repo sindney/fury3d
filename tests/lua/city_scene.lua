@@ -104,12 +104,21 @@ for _, name in ipairs({ "CubeHuman_idle", "CubeHuman_walk", "CubeHuman_run" }) d
 end
 
 local texture_count = 0
+local palm_normals_found = false
 scene:ForEachTexture(function(texture)
     local path = texture:GetFilePath()
     if path == "" then fail("texture has no path: " .. texture:GetName()) end
     if path:match("^%a:[/\\]") or path:sub(1, 1) == "/" then fail("machine-local texture path: " .. path) end
+    if path:match("PalmTree2_BillboardNormals%.png$") then
+        if path ~= "Engine/Trees/PalmTree2/PalmTree2_BillboardNormals.png" then
+            fail("palm billboard normals have a non-portable path: " .. path)
+        end
+        if texture:IsSRGB() then fail("palm billboard normals must not use sRGB") end
+        palm_normals_found = true
+    end
     texture_count = texture_count + 1
 end)
+if not palm_normals_found then fail("palm billboard normal texture missing") end
 if texture_count < 8 then fail("city textures missing") end
 
 local save_path = arg and arg[1] or "/tmp/city_scene_roundtrip.bin"

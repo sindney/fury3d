@@ -23,7 +23,8 @@
 #   tests/pak_pipeline.sh
 #
 # Requires built binaries at examples/fury and examples/furye-cli (override
-# with FURY_BIN/FURY_CLI_BIN for ASAN) and python3. Cleans up its /tmp dir.
+# with FURY_BIN/FURY_CLI_BIN for ASAN; .exe is appended automatically on
+# Windows) and python3/python (override with PYTHON). Cleans up its /tmp dir.
 # PAK_TEST_RHI=opengl,vulkan,metal forces full backend coverage on any host.
 
 set -euo pipefail
@@ -31,8 +32,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 EXAMPLES="$REPO_ROOT/examples"
-FURY="${FURY_BIN:-$EXAMPLES/fury}"
-FURYCLI="${FURY_CLI_BIN:-$EXAMPLES/furye-cli}"
+EXE_SUFFIX=""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe" ;;
+esac
+FURY="${FURY_BIN:-$EXAMPLES/fury$EXE_SUFFIX}"
+FURYCLI="${FURY_CLI_BIN:-$EXAMPLES/furye-cli$EXE_SUFFIX}"
 RHI_ARGS=()
 if [ -n "${PAK_TEST_RHI:-}" ]; then
     RHI_ARGS=(--rhi "$PAK_TEST_RHI")
@@ -42,7 +47,14 @@ CLUSTER_LUA_TEST="$REPO_ROOT/tests/lua/cluster_lod_pak.lua"
 
 [ -x "$FURY" ] || { echo "pak_pipeline FAIL: $FURY not found (build first)" >&2; exit 1; }
 [ -x "$FURYCLI" ] || { echo "pak_pipeline FAIL: $FURYCLI not found (build first)" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "pak_pipeline FAIL: python3 not found" >&2; exit 1; }
+if [ -z "${PYTHON:-}" ]; then
+    if command -v python3 >/dev/null 2>&1 && python3 -c '' >/dev/null 2>&1; then
+        PYTHON=python3
+    else
+        PYTHON=python
+    fi
+fi
+command -v "$PYTHON" >/dev/null || { echo "pak_pipeline FAIL: $PYTHON not found" >&2; exit 1; }
 
 TMP="/tmp/paktest-$$"
 PROJ="$TMP/proj"
@@ -154,7 +166,7 @@ grep -q "pak_scene_load: PASS" "$LOGS/a_verify.log" \
 stage "a" "build synthetic scene (3 textures, 3 cube nodes) and load back"
 
 # Descriptor-less native input is accepted only by the migration command.
-python3 - "$PROJ/scene.json" "$PROJ/legacy.json" <<'PY'
+"$PYTHON" - "$PROJ/scene.json" "$PROJ/legacy.json" <<'PY'
 import json, sys
 scene = json.load(open(sys.argv[1]))
 removed = 0
@@ -192,7 +204,7 @@ if ! (cd "$PROJ" && "$FURYCLI" cook scene.json --texture-target legacy --ddc "$D
 fi
 MANIFEST="$PROJ/scene.cookmanifest.json"
 [ -f "$MANIFEST" ] || die "stage b: manifest not written"
-python3 - "$MANIFEST" "$DDC" <<'PY'
+"$PYTHON" - "$MANIFEST" "$DDC" <<'PY'
 import json, math, os, struct, sys
 manifest, ddc_root = sys.argv[1], sys.argv[2]
 m = json.load(open(manifest))
@@ -266,7 +278,7 @@ if ! (cd "$PROJ" && "$FURYCLI" cook scene.json --texture-target legacy --ddc "$D
         --rhi=metal --manifest "$TMP/metal-only.manifest.json" > "$LOGS/b_metal_only.log" 2>&1); then
     cat "$LOGS/b_metal_only.log" >&2; die "stage b: Metal-only cook failed"
 fi
-python3 - "$TMP/metal-only.manifest.json" <<'PY'
+"$PYTHON" - "$TMP/metal-only.manifest.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 shaders = m.get("shaders", [])
@@ -324,7 +336,7 @@ stage "e" "package + exec on pak: 3 textures decoded from KTX2, 4 nodes"
 # ---------------------------------------------------------------------------
 # f. negative: --no-cook with a deleted DDC artifact
 # ---------------------------------------------------------------------------
-REMOVED_DDC="$(python3 -c "import json;print(json.load(open('$MANIFEST'))['textures'][0]['ddc'])")"
+REMOVED_DDC="$("$PYTHON" -c "import json,sys;print(json.load(open(sys.argv[1]))['textures'][0]['ddc'])" "$MANIFEST")"
 cp "$DDC/$REMOVED_DDC" "$TMP/removed.ktx2"
 rm "$DDC/$REMOVED_DDC"
 set +e
@@ -367,7 +379,7 @@ if ! (cd "$PROJ" && "$FURYCLI" package scene.json --texture-target legacy --ddc 
     cat "$LOGS/h_package.log" >&2; die "stage h: package --compression none failed"
 fi
 [ -f "$TMP/none.pak" ] || die "stage h: none.pak not written"
-python3 - "$TMP/none.pak" "$MANIFEST" <<'PY'
+"$PYTHON" - "$TMP/none.pak" "$MANIFEST" <<'PY'
 import hashlib, json, struct, sys
 path, manifest_path = sys.argv[1:3]
 data = open(path, "rb").read()
@@ -413,7 +425,7 @@ stage "h" "--compression none: footer/index parse, all entries stored"
 # cannot be masked by disk fallback. Two corruption copies pin the SHA-1
 # tripwires: a flipped payload byte must fail ReadEntry, a flipped index byte
 # must fail Mount.
-if ! python3 - "$PROJ" "$DDC" "$MANIFEST" "$PROJ/scene.pak" "$TMP/none.pak" \
+if ! "$PYTHON" - "$PROJ" "$DDC" "$MANIFEST" "$PROJ/scene.pak" "$TMP/none.pak" \
         "$TMP/roundtrip.pak" "$TMP/rt_corrupt_payload.pak" "$TMP/rt_corrupt_index.pak" \
         > "$LOGS/i_roundtrip.log" 2>&1 <<'PY'
 import hashlib, json, os, struct, sys

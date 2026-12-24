@@ -12,12 +12,17 @@ local saved_path = arg and arg[1]
 local output_root = arg and arg[2]
 if not saved_path or not output_root then fail("expected <saved-scene> <artifact-dir>") end
 
+local windows = package.config:sub(1, 1) == "\\"
+
 local function dirname(path)
-    return path:match("^(.*)/[^/]*$")
+    return path:match("^(.*)[/\\][^/\\]*$")
 end
 
 local function mkdir(path)
-    local ok, _, code = os.execute("mkdir -p '" .. path:gsub("'", "'\\''") .. "'")
+    if windows then path = path:gsub("/", "\\") end
+    local command = windows and "if not exist \"" .. path .. "\" mkdir \"" .. path .. "\""
+        or "mkdir -p '" .. path:gsub("'", "'\\''") .. "'"
+    local ok, _, code = os.execute(command)
     if not ok or code ~= 0 then fail("cannot create directory: " .. path) end
 end
 

@@ -10,6 +10,7 @@
 #include "Fury/Engine.h"
 #include "Fury/Log.h"
 #include "Fury/Light.h"
+#include "Fury/InlineShaderSources.h"
 #include "Fury/EnumUtil.h"
 #include "Fury/EntityManager.h"
 #include "Fury/PostProcessEffect.h"
@@ -1237,52 +1238,8 @@ namespace fury
 			// inverse projection, intersects y=0, and emits a line
 			// only where the plane point sits in front of the scene
 			// depth (gbuffer stores -viewZ / camera_far).
-			static const char* grid_vs =
-				"#version 330\n"
-				"in vec3 vertex_position;\n"
-				"out vec2 out_uv;\n"
-				"void main() {\n"
-				"    out_uv = vertex_position.xy * 0.5 + 0.5;\n"
-				"    gl_Position = vec4(vertex_position.xy, 0.0, 1.0);\n"
-				"}\n";
-			static const char* grid_fs =
-				"#version 330\n"
-				"in vec2 out_uv;\n"
-				"out vec4 fragment_output;\n"
-				"uniform sampler2D gbuffer_depth;\n"
-				"uniform mat4 projection_matrix;\n"
-				"uniform mat4 camera_world_matrix;\n"
-				"uniform vec3 camera_pos;\n"
-				"uniform float camera_far;\n"
-				"uniform int u_xray;\n"
-				"float gridLine(vec2 p, float cell) {\n"
-				"    vec2 q = p / cell;\n"
-				"    vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);\n"
-				"    return 1.0 - min(min(g.x, g.y), 1.0);\n"
-				"}\n"
-				"void main() {\n"
-				"    vec2 uv = out_uv;\n"
-				"    vec4 v = inverse(projection_matrix) * vec4(uv * 2.0 - 1.0, -1.0, 1.0);\n"
-				"    vec3 view_dir = normalize(v.xyz / v.w);\n"
-				"    vec3 rd = normalize((camera_world_matrix * vec4(view_dir, 0.0)).xyz);\n"
-				"    if (abs(rd.y) < 1e-6) discard;\n"
-				"    float t = -camera_pos.y / rd.y;\n"
-				"    if (t <= 0.0) discard;\n"
-				"    vec3 pw = camera_pos + rd * t;\n"
-				"    vec3 cam_fwd = -normalize(camera_world_matrix[2].xyz);\n"
-				"    float grid_z = dot(pw - camera_pos, cam_fwd);\n"
-				"    if (u_xray == 0 && grid_z >= texture(gbuffer_depth, uv).x * camera_far - 0.5) discard;\n"
-				"    float minor = gridLine(pw.xz, 100.0);\n"
-				"    float major = gridLine(pw.xz, 1000.0);\n"
-				"    float fade = 1.0 - clamp(grid_z / camera_far, 0.0, 1.0);\n"
-				"    fade *= fade;\n"
-				"    float a = max(minor * 0.3, major * 0.6) * fade;\n"
-				"    if (a < 0.004) discard;\n"
-				"    fragment_output = vec4(vec3(0.6) + major * 0.2, a);\n"
-				"}\n";
-
 			gridShader = Shader::Create("EditorGridShader", ShaderType::OTHER);
-			if (!gridShader->Compile(grid_vs, grid_fs, ""))
+			if (!gridShader->Compile(EditorGridVsSource, EditorGridFsSource, ""))
 			{
 				FURYE << "Failed to compile editor grid shader!";
 				gridShader = nullptr;

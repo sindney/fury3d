@@ -366,6 +366,46 @@ namespace fury
 		desc.colorAttachmentCount = colors.size();
 		desc.colorAttachments = colors.data();
 		m_Pass = wgpuCommandEncoderBeginRenderPass(m_Context.FrameEncoder, &desc);
+		m_PassLayers.clear();
+		m_PassDepthLayer = {};
+		if (m_Targets != nullptr && !backbuffer)
+		{
+			auto* set = static_cast<WebGPURenderTargetSet*>(m_Targets.get());
+			for (const auto& c : set->GetColors())
+				m_PassLayers.push_back({ c.MipLevel, c.Layer, c.CubeFace, c.View });
+			if (set->HasDepth())
+			{
+				const auto& d = set->GetDepth();
+				m_PassDepthLayer = { d.MipLevel, d.Layer, d.CubeFace, d.View };
+			}
+		}
+		ApplyViewport();
+	}
+
+	void WebGPUCommandList::EnsureTargetLayersCurrent()
+	{
+		if (m_Pass == nullptr || m_Backbuffer || m_Targets == nullptr) return;
+		auto* set = static_cast<WebGPURenderTargetSet*>(m_Targets.get());
+		auto same = [](const TargetLayerState& a, const TargetLayerState& b)
+		{
+			return a.Mip == b.Mip && a.Layer == b.Layer && a.Face == b.Face && a.View == b.View;
+		};
+		bool changed = m_PassLayers.size() != set->GetColors().size();
+		if (!changed)
+			for (size_t i = 0; i < m_PassLayers.size(); ++i)
+			{
+				const auto& c = set->GetColors()[i];
+				if (!same(m_PassLayers[i], { c.MipLevel, c.Layer, c.CubeFace, c.View })) { changed = true; break; }
+			}
+		const auto& d = set->GetDepth();
+		const TargetLayerState depthState = m_HasDepth && set->HasDepth()
+			? TargetLayerState{ d.MipLevel, d.Layer, d.CubeFace, d.View } : TargetLayerState{};
+		if (!same(depthState, m_PassDepthLayer)) changed = true;
+		if (!changed) return;
+		const RHIRenderTargetSetRef targets = m_Targets;
+		const int vx = m_ViewportX, vy = m_ViewportY, vw = m_ViewportWidth, vh = m_ViewportHeight;
+		BeginTarget(targets, false, ClearMode::NONE, Color(0, 0, 0, 0));
+		m_ViewportX = vx; m_ViewportY = vy; m_ViewportWidth = vw; m_ViewportHeight = vh;
 		ApplyViewport();
 	}
 
@@ -1042,6 +1082,7 @@ namespace fury
 
 	void WebGPUCommandList::DrawInstanced(unsigned int vertexCount, unsigned int instanceCount, unsigned int firstVertex)
 	{
+		EnsureTargetLayersCurrent();
 		WGPURenderPipeline pipeline = GetPipeline();
 		if (pipeline == nullptr) return;
 		wgpuRenderPassEncoderSetPipeline(m_Pass, pipeline);
@@ -1059,6 +1100,7 @@ namespace fury
 	void WebGPUCommandList::DrawIndexedInstanced(unsigned int indexCount, unsigned int instanceCount,
 		unsigned int firstIndex, int vertexUniformOffset)
 	{
+		EnsureTargetLayersCurrent();
 		WGPURenderPipeline pipeline = GetPipeline();
 		if (pipeline == nullptr || m_IndexBuffer == nullptr) return;
 		wgpuRenderPassEncoderSetPipeline(m_Pass, pipeline);

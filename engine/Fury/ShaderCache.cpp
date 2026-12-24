@@ -597,11 +597,17 @@ namespace fury
 					}
 				}
 			}
-			std::string path = FileUtil::NormalizePath(input.sourcePath);
-			const std::string canonical = FileUtil::ToCanonicalAssetKey(path);
-			if (!canonical.empty()) path = canonical;
-			const size_t resource = path.rfind("/Resource/");
-			if (resource != std::string::npos) path = path.substr(resource + 1);
+			std::string path;
+			if (input.sourcePath.empty())
+				path = input.name;
+			else
+			{
+				path = FileUtil::NormalizePath(input.sourcePath);
+				const std::string canonical = FileUtil::ToCanonicalAssetKey(path);
+				if (!canonical.empty()) path = canonical;
+				const size_t resource = path.rfind("/Resource/");
+				if (resource != std::string::npos) path = path.substr(resource + 1);
+			}
 			std::string index = path + "|";
 			for (size_t i = 0; i < input.defines.size(); ++i)
 				index += (i == 0 ? "" : ",") + input.defines[i].first;
@@ -618,11 +624,8 @@ namespace fury
 	std::string MakeShaderDdcKey(const ShaderCompileInput &input, ShaderTarget target)
 	{
 #if PLATFORM_EMSCRIPTEN
-		if (!input.sourcePath.empty())
-		{
-			const std::string packaged = PackagedShaderKey(input);
-			if (!packaged.empty()) return packaged;
-		}
+		const std::string packaged = PackagedShaderKey(input);
+		if (!packaged.empty()) return packaged;
 #endif
 		std::string settings = std::string("backend=") + ShaderTargetName(target)
 			+ "|compiler=" + kCompilerVersion

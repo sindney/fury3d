@@ -13,4 +13,5 @@ scene:ForEachMesh(function(mesh)
     end
 end)
 if not attached then fail("packaged mesh did not attach its cluster descriptor and payload") end
-print("cluster_lod_pak: packaged payload attached OK")
+io.stdout:write("cluster_lod_pak: packaged payload attached OK\n")
+io.stdout:flush()

@@ -76,7 +76,9 @@ try {
     }
   });
   const coldStarted = Date.now();
-  const response = await page.goto(`${serverAddress}fury.html${hdr === '0' || hdr === '1' ? `?hdr=${hdr}` : ''}`, { waitUntil: 'domcontentloaded' });
+  const query = new URLSearchParams({ deterministic: '1' });
+  if (hdr === '0' || hdr === '1') query.set('hdr', hdr);
+  const response = await page.goto(`${serverAddress}fury.html?${query}`, { waitUntil: 'domcontentloaded' });
   if (!response || !response.ok()) throw new Error(`Deployment returned ${response?.status()}`);
   const headers = response.headers();
   if (headers['cross-origin-opener-policy'] || headers['cross-origin-embedder-policy']) {
@@ -124,7 +126,7 @@ try {
     return { mean_ms: deltas.reduce((a, b) => a + b, 0) / deltas.length, max_ms: Math.max(...deltas), heap_bytes: Module.HEAPU8.byteLength };
   });
   Object.assign(metrics, frameTiming);
-  await page.waitForFunction(() => window.Fury.time() >= 12.5, undefined, { timeout: 60000 });
+  await page.waitForFunction(() => window.Fury.markers.deterministic_ready === true, undefined, { timeout: 60000 });
   const capture = await page.evaluate(async () => {
     const result = await window.Fury.capture();
     const source = new Uint8ClampedArray(result.bytes);

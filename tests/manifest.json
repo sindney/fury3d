@@ -658,7 +658,8 @@
     "{tests}/pak_pipeline.sh"
    ],
    "env": {
-    "PAK_TEST_RHI": "opengl,vulkan,metal"
+    "PAK_TEST_RHI": "opengl,vulkan,metal",
+    "PYTHON": "{python}"
    },
    "cwd": "{repo}",
    "timeout": 1200,
@@ -670,8 +671,8 @@
    ],
    "notes": "PAK_TEST_RHI is set explicitly: stock macOS bash 3.2 kills the script under set -u with an unset RHI_ARGS array otherwise.",
    "requires": [
-    "{examples}/fury",
-    "{examples}/furye-cli"
+    "{fury}",
+    "{furye-cli}"
    ]
   },
   {
@@ -711,9 +712,11 @@
    "id": "editor_ui_suite",
    "lane": "ui",
    "command": [
-    "{examples}/furye-ui-tests",
+    "{furye-ui-tests}",
     "Editor.lua",
     "--rhi={rhi}",
+    "--log-level",
+    "INFO",
     "--ui-test",
     "--render-thread=0",
     "--ui-test-artifacts",
@@ -732,7 +735,7 @@
     "automation"
    ],
    "requires": [
-    "{examples}/furye-ui-tests"
+    "{furye-ui-tests}"
    ]
   },
   {
@@ -758,7 +761,7 @@
    "id": "editor_ui_render_thread_smoke",
    "lane": "ui",
    "command": [
-    "{examples}/furye-ui-tests",
+    "{furye-ui-tests}",
     "Editor.lua",
     "--ui-test",
     "--ui-test-filter",
@@ -781,7 +784,7 @@
     "smoke"
    ],
    "requires": [
-    "{examples}/furye-ui-tests"
+    "{furye-ui-tests}"
    ]
   },
   {
@@ -802,7 +805,7 @@
    ],
    "notes": "Intentional failure probe via tests/ui_failure_probe.sh: verifies non-zero exit, JUnit failure entry, and capture PNG under the artifact dir.",
    "requires": [
-    "{examples}/furye-ui-tests"
+    "{furye-ui-tests}"
    ]
   },
   {
@@ -866,7 +869,7 @@
     "--case",
     "cloud_coverage_sweep",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cloud_coverage_sweep"
    ],
@@ -879,7 +882,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -892,7 +895,7 @@
     "--case",
     "cloud_tod_tint",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cloud_tod_tint"
    ],
@@ -905,7 +908,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -918,7 +921,7 @@
     "--case",
     "cloud_occlusion_terrain",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cloud_occlusion_terrain"
    ],
@@ -931,7 +934,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -944,7 +947,7 @@
     "--case",
     "cloud_occlusion_deck",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cloud_occlusion_deck"
    ],
@@ -957,7 +960,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -970,7 +973,7 @@
     "--case",
     "cloud_determinism",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cloud_determinism"
    ],
@@ -983,7 +986,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -996,7 +999,7 @@
     "--case",
     "prez_image_ab",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/prez_image_ab"
    ],
@@ -1010,7 +1013,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1023,7 +1026,7 @@
     "--case",
     "prez_self_skip",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/prez_self_skip"
    ],
@@ -1036,7 +1039,7 @@
     "vegetation"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1049,7 +1052,7 @@
     "--case",
     "backend_parity_grove",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/backend_parity_grove"
    ],
@@ -1062,7 +1065,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1075,7 +1078,7 @@
     "--case",
     "backend_parity_beach",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/backend_parity_beach"
    ],
@@ -1088,7 +1091,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1101,7 +1104,7 @@
     "--case",
     "backend_parity_wide",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/backend_parity_wide"
    ],
@@ -1114,7 +1117,7 @@
     "visual"
    ],
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1127,7 +1130,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cluster_lod_metal"
    ],
@@ -1140,7 +1143,7 @@
    ],
    "notes": "Metal leaf/adaptive/root selected sets, image parity, transforms, and budget fallback.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1153,7 +1156,7 @@
     "--backend",
     "vulkan",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/cluster_lod_vulkan"
    ],
@@ -1166,7 +1169,7 @@
    ],
    "notes": "Vulkan/MoltenVK leaf/adaptive/root selected sets, image parity, transforms, and budget fallback; native MDI is a separate hardware lane.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1181,7 +1184,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1197,7 +1200,7 @@
    ],
    "notes": "Feature showcase, HDR off, UI overlay with fixed test values. Compared against the reviewed OpenGL baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1212,7 +1215,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1228,7 +1231,7 @@
    ],
    "notes": "Feature showcase, HDR off, Metal variant with its own baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1243,7 +1246,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1260,7 +1263,7 @@
    ],
    "notes": "Feature showcase, HDR on, UI overlay shown (hdr badge + fixed fps text). Same 3D content as HDR off; only the declared output config differs.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1275,7 +1278,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1292,7 +1295,7 @@
    ],
    "notes": "Feature showcase, HDR on, Metal variant with its own baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1307,7 +1310,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1324,7 +1327,7 @@
    ],
    "notes": "Feature showcase on the Lambert pipeline (LDR), proving the clustered-off Lambert reference before G-buffer compaction.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1339,7 +1342,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1356,7 +1359,7 @@
    ],
    "notes": "Feature showcase on the Lambert pipeline, Metal variant with its own baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1371,7 +1374,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1388,7 +1391,7 @@
    ],
    "notes": "Procedural HDR/PBR material grid (metallic x roughness, emissive, shadowed/unshadowed point/spot) built at runtime by tests/lua/render_scenario.lua; OpenGL baseline.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
@@ -1402,7 +1405,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1419,7 +1422,7 @@
    ],
    "notes": "Procedural HDR/PBR material grid, Metal variant with its own baseline.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
@@ -1433,7 +1436,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1449,7 +1452,7 @@
    ],
    "notes": "Island vista with pinned TOD/wave time and frozen clouds (FURY_CLOUD_FREEZE), compared against the reviewed OpenGL baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1464,7 +1467,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/render",
     "--baselines",
@@ -1480,7 +1483,7 @@
    ],
    "notes": "Island vista, Metal variant with its own baseline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/ocean/ocean_island.bin"
    ]
   },
@@ -1495,7 +1498,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/clustered_materials_active",
     "--baselines",
@@ -1517,7 +1520,7 @@
    ],
    "notes": "Active Metal clustered/fallback A/B for the procedural material grid; effective mode is asserted.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
@@ -1531,7 +1534,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/clustered_feature_hdr",
     "--baselines",
@@ -1553,7 +1556,7 @@
    ],
    "notes": "Active Metal clustered/fallback A/B for mixed feature lights in HDR.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1568,7 +1571,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/clustered_feature_lambert",
     "--baselines",
@@ -1590,7 +1593,7 @@
    ],
    "notes": "Active Metal clustered/fallback A/B for the true Lambert pipeline.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1605,7 +1608,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/clustered_opengl_fallback",
     "--baselines",
@@ -1627,7 +1630,7 @@
    ],
    "notes": "Requested clustering on OpenGL must use fallback and perform no clustered assignment work.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/city/city.bin"
    ]
   },
@@ -1642,7 +1645,7 @@
     "--backend",
     "opengl",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/normal_mapped",
     "--baselines",
@@ -1659,7 +1662,7 @@
    ],
    "notes": "Diffuse plus tangent-space normal material on the OpenGL fallback path.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
     "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
    ]
@@ -1675,7 +1678,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/normal_mapped",
     "--baselines",
@@ -1692,7 +1695,7 @@
    ],
    "notes": "Diffuse plus tangent-space normal material on the Metal fallback path.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
     "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
    ]
@@ -1708,7 +1711,7 @@
     "--backend",
     "metal",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/normal_mapped_active",
     "--baselines",
@@ -1730,7 +1733,7 @@
    ],
    "notes": "Active Metal clustered/fallback A/B for tangent-space normal mapping.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{examples}/Projects/feature/Travertine013_1K-JPG_NormalDX.jpg",
     "{examples}/Projects/feature/Travertine013_1K-JPG_Color.jpg"
    ]
@@ -1739,7 +1742,7 @@
    "id": "render_clustered_overflow_metal",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/render_scenario.lua",
     "clustered_overflow_hdr",
     "--rhi=metal"
@@ -1756,14 +1759,14 @@
    ],
    "notes": "134 local lights stress deterministic 128-light saturation and overflow diagnostics.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
    "id": "render_clustered_overflow_fallback_metal",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/render_scenario.lua",
     "clustered_overflow_hdr",
     "--rhi=metal"
@@ -1781,7 +1784,7 @@
    ],
    "notes": "The same overflow scene remains valid when switching back to legacy accumulation.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
@@ -1812,14 +1815,14 @@
    ],
    "notes": "Metal/Vulkan clustered parity across resolution, aspect, depth range, camera drift, and debug-view return.",
    "requires": [
-    "{examples}/fury"
+    "{fury}"
    ]
   },
   {
    "id": "render_clustered_soak_metal",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/clustered_soak.lua",
     "--rhi=metal"
    ],
@@ -1832,7 +1835,7 @@
    ],
    "notes": "120 frames of clustered toggles, scene reloads, viewport resizes, and depth changes on Metal.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1840,7 +1843,7 @@
    "id": "render_clustered_soak_vulkan",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/clustered_soak.lua",
     "--rhi=vulkan"
    ],
@@ -1853,7 +1856,7 @@
    ],
    "notes": "120 frames of clustered toggles, scene reloads, viewport resizes, and depth changes on Vulkan.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1861,7 +1864,7 @@
    "id": "render_visibility_soak_metal",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/visibility_soak.lua",
     "--rhi=metal"
    ],
@@ -1874,7 +1877,7 @@
    ],
    "notes": "120 frames of visibility and cluster toggles, scene reloads, viewport resizes, and off-screen instances on Metal.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1882,7 +1885,7 @@
    "id": "render_visibility_soak_vulkan",
    "lane": "render",
    "command": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/visibility_soak.lua",
     "--rhi=vulkan"
    ],
@@ -1895,7 +1898,7 @@
    ],
    "notes": "120 frames of visibility and cluster toggles, scene reloads, viewport resizes, and off-screen instances on Vulkan.",
    "requires": [
-    "{examples}/fury",
+    "{fury}",
     "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
    ]
   },
@@ -1979,7 +1982,7 @@
     "--backend",
     "{rhi}",
     "--binary",
-    "{examples}/fury",
+    "{fury}",
     "--artifacts",
     "{artifacts}/normal-mapped-cache"
    ],
@@ -2043,7 +2046,7 @@
   {
    "id": "streaming_gallery_pak",
    "lane": "render",
-   "command": ["bash", "{tests}/streaming_pak.sh", "{examples}/fury", "{examples}/furye-cli", "{artifacts}/streaming-pak", "{rhi}"],
+   "command": ["bash", "{tests}/streaming_pak.sh", "{fury}", "{furye-cli}", "{artifacts}/streaming-pak", "{rhi}"],
    "cwd": "{repo}",
    "display": true,
    "timeout": 900,
@@ -2077,7 +2080,7 @@
    "lane": "render",
    "command": [
     "{python}", "{tests}/probe_focused_render.py", "--backend", "{rhi}",
-    "--binary", "{examples}/fury", "--artifacts", "{artifacts}/probe-focused"
+    "--binary", "{fury}", "--artifacts", "{artifacts}/probe-focused"
    ],
    "display": true,
    "timeout": 900,
@@ -2089,7 +2092,7 @@
    "lane": "render",
    "command": [
     "{python}", "{tests}/probe_sponza_render.py", "--backend", "{rhi}",
-    "--binary", "{examples}/fury", "--artifacts", "{artifacts}/probe-sponza"
+    "--binary", "{fury}", "--artifacts", "{artifacts}/probe-sponza"
    ],
    "display": true,
    "timeout": 900,

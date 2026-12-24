@@ -78,8 +78,8 @@ if arg and arg[5] == "check_config" then
     if Console.Get("r.hdr") ~= "1" then fail("the packed scene config was not applied") end
 end
 
-print("pak_scene_load: " .. n .. " textures, " .. nodes ..
-    " nodes, known '" .. KNOWN .. "' resolved")
-print("pak_scene_load: PASS")
+io.stdout:write("pak_scene_load: " .. n .. " textures, " .. nodes ..
+    " nodes, known '" .. KNOWN .. "' resolved\n")
+io.stdout:write("pak_scene_load: PASS\n")
 io.stdout:flush()
 os.exit(0)

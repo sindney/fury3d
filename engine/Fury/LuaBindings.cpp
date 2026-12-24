@@ -2825,6 +2825,9 @@ namespace fury
 				EM_ASM({ window.Fury.fatal(UTF8ToString($0), UTF8ToString($1)); }, phase.c_str(), message.c_str());
 				emscripten_cancel_main_loop();
 			};
+			web_tbl["Mark"] = [](const std::string& name) {
+				EM_ASM({ window.Fury.mark(UTF8ToString($0)); }, name.c_str());
+			};
 #endif
 
 			// --- Engine.run ---------------------------------------------------

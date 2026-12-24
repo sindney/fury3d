@@ -63,10 +63,13 @@ return function(scene, terrain)
         ["Palm1.tga"] = "Engine/Trees/PalmTree2/Palm1.tga",
         ["PalmTree.tga"] = "Engine/Trees/PalmTree2/PalmTree.tga",
         ["PalmTree2_BillboardAtlas.png"] = "Engine/Trees/PalmTree2/PalmTree2_BillboardAtlas.png",
+        ["PalmTree2_BillboardNormals.png"] = "Engine/Trees/PalmTree2/PalmTree2_BillboardNormals.png",
     }
     scene:ForEachTexture(function(texture)
         local name = texture:GetFilePath():match("[^/\\]+$") or ""
-        if paths[name] then texture:SetFilePathAndSRGB(paths[name], true) end
+        if paths[name] then
+            texture:SetFilePathAndSRGB(paths[name], name ~= "PalmTree2_BillboardNormals.png")
+        end
     end)
     io.stdout:write("city_trees: " .. instances:GetInstanceCount() .. " palms\n")
     return node

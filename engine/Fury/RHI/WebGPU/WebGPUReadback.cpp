@@ -53,13 +53,29 @@ namespace fury
 			return true;
 		}
 
+		// Split the active frame around readback copies, then resume with a fresh encoder.
+		struct FrameSplitGuard
+		{
+			webgpu::WgpuContext& Context;
+			bool Split = false;
+
+			explicit FrameSplitGuard(webgpu::WgpuContext& context) : Context(context)
+			{
+				if (Context.FrameActive) Split = webgpu::EndFrame(Context);
+			}
+
+			~FrameSplitGuard()
+			{
+				if (Split) webgpu::BeginFrame(Context);
+			}
+		};
+
 		bool ReadbackNative(webgpu::WgpuContext& context, WGPUTexture texture, TextureFormat format,
 			unsigned int width, unsigned int height, unsigned int slices, RHIPixelData& out, unsigned int mipLevel = 0)
 		{
 			if (texture == nullptr || slices == 0 || WebGPUEnumMap::IsCompressed(format))
 				return false;
-			if (context.FrameActive)
-				webgpu::EndFrame(context);
+			FrameSplitGuard frameSplit(context);
 			const unsigned int outputBytesPerPixel = WebGPUEnumMap::BytesPerBlock(format);
 			const unsigned int storageBytesPerPixel = WebGPUEnumMap::BytesPerBlock(WebGPUEnumMap::ExpandTo4Channels(format));
 			const unsigned int rowPitch = (width * storageBytesPerPixel + 255) & ~255u;
@@ -141,7 +157,7 @@ namespace fury
 		RHIBufferReadbackResult& result)
 	{
 		if (request.Buffer == nullptr || request.Size == 0) return false;
-		if (context.FrameActive) webgpu::EndFrame(context);
+		FrameSplitGuard frameSplit(context);
 		auto* source = static_cast<WebGPUBuffer*>(request.Buffer.get());
 		WGPUBuffer readback = CreateReadbackBuffer(context, request.Size);
 		WGPUCommandEncoderDescriptor encoderDesc = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
@@ -247,7 +263,7 @@ namespace fury
 		if (context.Readbacks == nullptr) context.Readbacks = std::make_shared<webgpu::WgpuReadbackMailbox>();
 		auto mailbox = context.Readbacks;
 		if (!mailbox->Accepting || context.DeviceLost) return 0;
-		if (context.FrameActive) webgpu::EndFrame(context);
+		FrameSplitGuard frameSplit(context);
 
 		auto* state = new AsyncReadback();
 		state->Mailbox = mailbox;

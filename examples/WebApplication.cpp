@@ -142,6 +142,10 @@ namespace fury
 			return value === '0' ? 0 : (value === '1' ? 1 : 2);
 		});
 		if (hdr != 2) lua["FURY_HDR"] = hdr;
+		const int deterministic = EM_ASM_INT({
+			return new URLSearchParams(window.location.search).get('deterministic') === '1' ? 1 : 0;
+		});
+		if (deterministic) lua["FURY_DETERMINISTIC"] = 1;
 		const bool cityShowcase = m_BootEntry.size() >= 8
 			&& m_BootEntry.compare(m_BootEntry.size() - 8, 8, "city.bin") == 0
 			&& FileUtil::FileExist("FeatureGame.lua");
