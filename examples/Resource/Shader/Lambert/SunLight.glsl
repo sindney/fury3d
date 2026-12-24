@@ -60,6 +60,7 @@ uniform sampler2DArray shadow_buffer;
 const float bias = 0.002;
 uniform vec4 shadow_far;
 uniform int u_csm_count;
+uniform int u_csm_debug = 0;
 
 #endif
 
@@ -172,12 +173,13 @@ void main()
 
 #ifdef CSM
 	
+	float viewDepth = -vs_surface_pos.z;
 	int index = u_csm_count - 1;
-	if (vs_surface_pos.z < shadow_far.x)
+	if (viewDepth < shadow_far.x)
 		index = 0;
-	else if(vs_surface_pos.z < shadow_far.y)
+	else if(viewDepth < shadow_far.y)
 		index = 1;
-	else if(vs_surface_pos.z < shadow_far.z)
+	else if(viewDepth < shadow_far.z)
 		index = 2;
 
 	vec4 shadowCoord = shadow_matrix[index] * vec4(vs_surface_pos, 1.0);
@@ -189,6 +191,11 @@ void main()
 	float ndl_csm = max(0.0, dot(normalize(vs_normal), normalize(vs_dir)));
 	float b_csm = bias * (1.0 + 1.5 * (1.0 - ndl_csm));
 	fragment_output *= shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy) ? 1.0 : float(shadowCoord.z - b_csm < ShadowDepth2DArray(shadow_buffer, shadowCoord.xy, float(index)));
+	if (u_csm_debug != 0)
+	{
+		vec3 tint = index == 0 ? vec3(1.0, 0.2, 0.2) : index == 1 ? vec3(0.2, 1.0, 0.2) : index == 2 ? vec3(0.2, 0.4, 1.0) : vec3(1.0, 1.0, 0.2);
+		fragment_output.rgb = mix(fragment_output.rgb, tint, 0.45);
+	}
 
 #endif
 

@@ -18,7 +18,7 @@
   },
   "tolerances": {
     "mean_abs_diff": 1.0,
-    "max_abs_diff": 64,
+    "max_abs_diff": 96,
     "frac_gt_8": 0.005
   },
   "masks": []

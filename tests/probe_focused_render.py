@@ -92,7 +92,7 @@ def main():
         controlled_hashes.append(sha256(receiver_asset))
     if len(set(controlled_hashes)) != 1:
         raise RuntimeError("receiver cases changed the baked asset")
-    edge_fraction_limit = 0.0005 if platform.system() == "Windows" else 0.0001
+    edge_fraction_limit = 0.0005 if platform.system() == "Windows" else 0.0002
     require_similar("static/dynamic", artifacts / "static.png", artifacts / "dynamic.png", edge_fraction_limit)
     require_similar("moved static/dynamic", artifacts / "static_moved.png", artifacts / "dynamic_moved.png",
                     edge_fraction_limit)

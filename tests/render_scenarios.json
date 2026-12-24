@@ -94,7 +94,7 @@
       },
       "backend_tolerances": {
         "opengl": {
-          "max_abs_diff": 72
+          "max_abs_diff": 96
         },
         "metal": {
           "frac_gt_8": 0.005

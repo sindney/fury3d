@@ -77,6 +77,7 @@ namespace fury
 		CLUSTER_LOD_VIEW,
 		CLUSTER_ID_VIEW,
 		DEBUG_XRAY,
+		CSM_DEBUG_COLORS,
 		LENGTH
 	};
 

@@ -1072,6 +1072,33 @@
    ]
   },
   {
+   "id": "render_csm_cascade_colors",
+   "lane": "render",
+   "command": [
+    "{python}",
+    "{tests}/render_regression.py",
+    "--case",
+    "csm_cascade_colors",
+    "--binary",
+    "{fury}",
+    "--artifacts",
+    "{artifacts}/csm_cascade_colors"
+   ],
+   "cwd": "{repo}",
+   "display": true,
+   "timeout": 600,
+   "tags": [
+    "render",
+    "shadow",
+    "csm",
+    "debug"
+   ],
+   "requires": [
+    "{fury}",
+    "{examples}/Projects/city/city.bin"
+   ]
+  },
+  {
    "id": "render_backend_parity_grove",
    "lane": "render",
    "command": [

@@ -2819,6 +2819,7 @@ namespace
 				shader->BindFloat("shadow_far", packet.csmSplits[0], packet.csmSplits[1],
 					packet.csmSplits[2], packet.csmSplits[3]);
 				shader->BindInt("u_csm_count", packet.csmSplitCount);
+				shader->BindInt("u_csm_debug", packet.switches.test((size_t)PipelineSwitch::CSM_DEBUG_COLORS) ? 1 : 0);
 			}
 			else if (shadowData.first != nullptr)
 			{

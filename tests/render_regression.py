@@ -154,6 +154,14 @@ def evaluate(case, images):
                 raise RuntimeError("%s shadow/lit ratio %.4f must be < %.4f" % (
                     name, ratio, case.get("max_shadow_ratio", 0.95)))
         return metrics, "; ".join(details)
+    if kind == "csm_colors":
+        red, green, blue, yellow = [float(value) for value in probe("csm_colors", images[names[0]]).split()]
+        minimum = case.get("min_fraction", 0.01)
+        if green < minimum or blue < minimum:
+            raise RuntimeError("expected multiple CSM cascades, got red=%.6f green=%.6f blue=%.6f yellow=%.6f" % (
+                red, green, blue, yellow))
+        metrics = {"red": red, "green": green, "blue": blue, "yellow": yellow}
+        return metrics, "green=%.6f blue=%.6f yellow=%.6f" % (green, blue, yellow)
     if kind == "image_ab":
         value = diff(images[names[0]], images[names[1]])
         if value["mean"] >= case.get("max_mean", 0.5):

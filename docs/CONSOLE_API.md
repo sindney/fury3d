@@ -14,6 +14,7 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `help` | command | console | none |  | `<name>` | runtime | Show console variable or command help |
 | `r.debug.buoyancy` | variable | debug | bool | 0 | `` | runtime | Draw buoyancy float points |
 | `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
+| `r.debug.csmcolors` | variable | debug | bool | 0 | `` | runtime | Color CSM cascades |
 | `r.debug.grid` | variable | debug | bool | 1 | `` | runtime | Show the editor reference grid |
 | `r.debug.joints` | variable | debug | bool | 0 | `` | runtime | Draw joint skeletons of skinned meshes in the editor viewport |
 | `r.debug.lightbounds` | variable | debug | bool | 0 | `` | runtime | Draw light bounds |

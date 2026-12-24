@@ -199,6 +199,19 @@
         }
       ]
     },
+    "csm_cascade_colors": {
+      "kind": "csm_colors",
+      "script": "{tests}/lua/scenes/csm_cascade_check.lua",
+      "capture_frame": 30,
+      "min_fraction": 0.01,
+      "captures": [
+        {
+          "name": "z4000",
+          "backend": "opengl",
+          "env": {"FURY_CAM": "1426.68,1892.69,4000,35.6,-21.2"}
+        }
+      ]
+    },
     "normal_mapped_draw_cache_parity": {
       "kind": "image_ab",
       "script": "{tests}/lua/render_scenario.lua",

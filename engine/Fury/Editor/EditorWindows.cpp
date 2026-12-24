@@ -2977,6 +2977,7 @@ void RenderViewportToolbar() {
 	bool overlay_draw_octree_bounds = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS);
 	bool overlay_lod_debug_colors = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS);
 	bool overlay_buoyancy_float_points = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG);
+	bool overlay_csm_colors = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CSM_DEBUG_COLORS);
 	bool debug_xray = ConsoleFeatures::GetDebugSwitch(PipelineSwitch::DEBUG_XRAY);
 
 	// Mirror the active sky's cloud debug view (the inspector changes
@@ -3045,7 +3046,8 @@ void RenderViewportToolbar() {
 		overlay_draw_octree_bounds,
 		overlay_lod_debug_colors,
 		overlay_buoyancy_float_points,
-		overlay_show_joints
+		overlay_show_joints,
+		overlay_csm_colors
 	};
 	const char* overlayItems[] = {
 		"Show Grid",
@@ -3055,7 +3057,8 @@ void RenderViewportToolbar() {
 		"Draw OcTree Bounds",
 		"LOD Debug Colors",
 		"Buoyancy Float Points",
-		"Show Joints"
+		"Show Joints",
+		"CSM Cascade Colors"
 	};
 	static const char* kOceanViews[] = {
 		"Off", "Foam Mask", "Displacement Heatmap", "Ring Wireframe"
@@ -3218,6 +3221,7 @@ void RenderViewportToolbar() {
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG, overlayState[6]);
 	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::DEBUG_XRAY, debug_xray);
 	ConsoleFeatures::SetJointDebug(overlayState[7]);
+	ConsoleFeatures::SetDebugSwitch(PipelineSwitch::CSM_DEBUG_COLORS, overlayState[8]);
 
 	if (Pipeline::Active) {
 		Pipeline::Active->SetSwitch(PipelineSwitch::EDITOR_GRID, ConsoleFeatures::GetEditorGrid());
@@ -3228,6 +3232,7 @@ void RenderViewportToolbar() {
 		Pipeline::Active->SetSwitch(PipelineSwitch::OCTREE_BOUNDS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::OCTREE_BOUNDS));
 		Pipeline::Active->SetSwitch(PipelineSwitch::LOD_DEBUG_COLORS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::LOD_DEBUG_COLORS));
 		Pipeline::Active->SetSwitch(PipelineSwitch::BUOYANCY_DEBUG, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::BUOYANCY_DEBUG));
+		Pipeline::Active->SetSwitch(PipelineSwitch::CSM_DEBUG_COLORS, ConsoleFeatures::GetDebugSwitch(PipelineSwitch::CSM_DEBUG_COLORS));
 		Pipeline::Active->SetSwitch(PipelineSwitch::SSAO_VIEW, postfx_view == 1);
 		Pipeline::Active->SetSwitch(PipelineSwitch::SSR_VIEW, postfx_view == 2);
 		Pipeline::Active->SetSwitch(PipelineSwitch::CLUSTER_GRID_VIEW, cluster_view == 1);

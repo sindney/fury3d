@@ -13,6 +13,8 @@ Usage:
       prints "FRAC" - fraction of pixels where R/B > 0.55 (cloud proxy)
   imgprobe.py rb_ratio <png> <x0,y0,x1,y1>
       prints "MEAN_R/B" - mean per-pixel R/B ratio (warmth proxy)
+  imgprobe.py csm_colors <png>
+      prints "RED GREEN BLUE YELLOW" - fractions of CSM cascade-tinted pixels
   imgprobe.py pick_cloudy <png> <x0,y0,x1,y1> <cols,rows>
       prints "X0,Y0,X1,Y1" of the grid cell with the highest frac_nonblue
 
@@ -162,6 +164,18 @@ def main(argv):
             if p[2] > 0:
                 total += p[0] / float(p[2])
         print("%.6f" % (total / n))
+        return 0
+
+    if cmd == "csm_colors":
+        img = Image.open(argv[2]).convert("RGB")
+        red = green = blue = yellow = 0
+        for r, g, b in img.getdata():
+            red += r > g * 1.25 and r > b * 1.25
+            green += g > r * 1.25 and g > b * 1.25
+            blue += b > r * 1.25 and b > g * 1.25
+            yellow += r > b * 1.25 and g > b * 1.25 and abs(r - g) < max(r, g) * 0.5
+        n = img.width * img.height
+        print("%.6f %.6f %.6f %.6f" % (red / n, green / n, blue / n, yellow / n))
         return 0
 
     if cmd == "pick_cloudy":

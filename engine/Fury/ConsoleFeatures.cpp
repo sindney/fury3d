@@ -49,6 +49,7 @@ namespace fury
 				case PipelineSwitch::LOD_DEBUG_COLORS: return 4;
 				case PipelineSwitch::BUOYANCY_DEBUG: return 5;
 				case PipelineSwitch::DEBUG_XRAY: return 6;
+				case PipelineSwitch::CSM_DEBUG_COLORS: return 7;
 				default: return -1;
 				}
 			}
@@ -178,7 +179,8 @@ namespace fury
 					{ "r.debug.octreeBounds", PipelineSwitch::OCTREE_BOUNDS, "Draw octree bounds" },
 					{ "r.debug.lodColors", PipelineSwitch::LOD_DEBUG_COLORS, "Tint meshes by LOD" },
 					{ "r.debug.buoyancy", PipelineSwitch::BUOYANCY_DEBUG, "Draw buoyancy float points" },
-					{ "r.debug.xray", PipelineSwitch::DEBUG_XRAY, "Draw debug overlays through geometry" }
+					{ "r.debug.xray", PipelineSwitch::DEBUG_XRAY, "Draw debug overlays through geometry" },
+					{ "r.debug.csmColors", PipelineSwitch::CSM_DEBUG_COLORS, "Color CSM cascades" }
 				};
 				for (const Item& item : items)
 					AddAccessor<bool>(entries, item.name,
