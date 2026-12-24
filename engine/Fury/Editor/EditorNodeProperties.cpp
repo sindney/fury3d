@@ -1287,7 +1287,6 @@ void RenderCharacterControllerBody(SceneNode* node, CharacterController* ctrl) {
 	clipRow("Walk Clip", ctrl->GetWalkClip().c_str(), &CharacterController::SetWalkClip);
 	clipRow("Run Clip", ctrl->GetRunClip().c_str(), &CharacterController::SetRunClip);
 	clipRow("Jump Clip (air)", ctrl->GetJumpClip().c_str(), &CharacterController::SetJumpClip);
-	ImGui::TextWrapped("Empty jump clip = no airborne anim. Crouch/interact/attack come with the data-driven action table.");
 }
 
 // SkyAtmosphere: TOD slider + sun binding + cloud/atmosphere params.
@@ -1849,9 +1848,6 @@ void RenderBuoyancyBody(SceneNode* node, BuoyancyComponent* buoyancy) {
 			buoyancy->SetOceanNodeName(n ? n->GetName() : std::string());
 			Editor::MarkSceneDirty();
 		});
-
-	// Float-point markers: Debug views dropdown -> "Buoyancy Float Points".
-	ImGui::TextWrapped("Forces tick in play mode only (PhysicsWorld pre-step).");
 }
 
 static const std::vector<ComponentEntry>& ComponentRenderTable() {

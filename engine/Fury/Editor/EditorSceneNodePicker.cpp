@@ -223,13 +223,12 @@ void DrawTreeRow(const std::shared_ptr<SceneNode>& node, RenderCtx& ctx) {
 	}
 
 	// Auto-expand: top level by default; ancestors of matches when filtering.
-	auto expIt = ctx.state->expanded.find(node.get());
-	bool defaultOpen = (ctx.depth <= 1);
 	bool autoExpand = !ctx.searchLower.empty() && hasMatchingDescendant;
-	if (expIt == ctx.state->expanded.end())
-		ctx.state->expanded[node.get()] = defaultOpen || autoExpand;
-	else if (autoExpand)
-		ctx.state->expanded[node.get()] = true;
+	auto expIt = ctx.state->expanded.find(node.get());
+	bool wantOpen = expIt != ctx.state->expanded.end()
+						? (expIt->second || autoExpand)
+						: (ctx.depth <= 1 || autoExpand);
+	ImGui::SetNextItemOpen(wantOpen, ImGuiCond_Always);
 
 	bool nodeOpen = ImGui::TreeNodeEx(hiddenId.c_str(), flags, "%s", label.c_str());
 	ctx.state->expanded[node.get()] = nodeOpen;
@@ -238,17 +237,21 @@ void DrawTreeRow(const std::shared_ptr<SceneNode>& node, RenderCtx& ctx) {
 	if (ImGui::IsItemClicked(0) && isMatch && sit != ctx.selectableIndex->end())
 		ctx.state->selectedIndex = sit->second;
 
-	// TreeNode/TreePop must be balanced regardless of nodeOpen (ImGui pushes
-	// an ID for every TreeNode and pops it only via TreePop).
-	if (nodeOpen && hasVisibleChildren) {
-		for (unsigned int i = 0; i < node->GetChildCount(); ++i) {
-			auto c = node->GetChildAt(i);
-			if (!c) continue;
-			if (NodeOrDescendantMatches(c, *ctx.matches))
-				DrawTreeRow(c, ctx);
+	// A closed row pushes no ID, so TreePop follows TreeNodeEx's return.
+	if (nodeOpen) {
+		if (hasVisibleChildren) {
+			for (unsigned int i = 0; i < node->GetChildCount(); ++i) {
+				auto c = node->GetChildAt(i);
+				if (!c) continue;
+				if (NodeOrDescendantMatches(c, *ctx.matches)) {
+					RenderCtx childCtx = ctx;
+					childCtx.depth = ctx.depth + 1;
+					DrawTreeRow(c, childCtx);
+				}
+			}
 		}
+		ImGui::TreePop();
 	}
-	ImGui::TreePop();
 
 	ImGui::PopID();
 }
@@ -400,7 +403,7 @@ void RenderSceneNodePickerModal(const char* popup_id, const char* title,
 		} else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
 			if (state.selectedIndex >= 0)
 				state.expanded[selectable[state.selectedIndex].get()] = true;
-		} else if (ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+		} else if (state.selectedIndex >= 0 && ImGui::IsKeyPressed(ImGuiKey_Enter)) {
 			if (onPick) {
 				try { onPick(selectable[state.selectedIndex]); } catch (...) {}
 			}

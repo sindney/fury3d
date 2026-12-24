@@ -24,6 +24,7 @@
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/Editor3DPreview.h"
 #include "Fury/Editor/EditorRenderJobs.h"
+#include "Fury/Editor/EditorSceneNodePicker.h"
 #include "Fury/EntityManager.h"
 #include "Fury/Gui.h"
 #include "Fury/Light.h"
@@ -1771,6 +1772,72 @@ namespace fury
 				IM_CHECK(Editor::GetImportFlag("uitest_confirm", false));
 			}
 
+			bool s_OpenSceneNodePicker = false;
+			std::shared_ptr<SceneNode> s_PickedNode;
+
+			// Submits the picker modal every frame while the test drives it.
+			void GuiSceneNodePicker(ImGuiTestContext *ctx)
+			{
+				(void)ctx;
+				ImGui::Begin("UiTestPickerHost");
+				if (s_OpenSceneNodePicker)
+				{
+					ImGui::OpenPopup("UiTestPicker");
+					s_OpenSceneNodePicker = false;
+				}
+				Editor::RenderSceneNodePickerModal("UiTestPicker", "Pick Light", typeid(Light),
+					[](std::shared_ptr<SceneNode> n) { s_PickedNode = n; });
+				ImGui::End();
+			}
+
+			// Regression: a closed parent row over-popped the ID stack; Enter with no selection read past the list.
+			void TestSceneNodePicker(ImGuiTestContext *ctx)
+			{
+				auto root = Scene::Active ? Scene::Active->GetRootNode() : nullptr;
+				IM_CHECK(root != nullptr);
+				if (!root) return;
+
+				auto pickerOpen = []() {
+					ImGuiContext& g = *ImGui::GetCurrentContext();
+					for (int i = 0; i < g.Windows.Size; ++i)
+						if (g.Windows[i]->Active && strcmp(g.Windows[i]->Name, "UiTestPicker") == 0)
+							return true;
+					return false;
+				};
+
+				auto outer = MakeFixtureNode("UiTestPickOuter", true, Vector4(0.0f, 0.0f, 0.0f, 1.0f));
+				auto mid = MakeFixtureNode("UiTestPickMid", true, Vector4(0.0f, 0.0f, 0.0f, 1.0f));
+				auto inner = MakeFixtureNode("UiTestPickInner", true, Vector4(0.0f, 0.0f, 0.0f, 1.0f));
+				outer->AddChild(mid);
+				mid->AddChild(inner);
+				root->AddChild(outer);
+				RegisterWithSceneManager(outer);
+				RegisterWithSceneManager(mid);
+				RegisterWithSceneManager(inner);
+				ctx->Yield(2);
+
+				s_PickedNode.reset();
+				s_OpenSceneNodePicker = true;
+				ctx->Yield(3);
+				IM_CHECK(pickerOpen());
+
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(2);
+				IM_CHECK(s_PickedNode == nullptr);
+				IM_CHECK(pickerOpen());
+
+				ctx->KeyPress(ImGuiKey_DownArrow);
+				ctx->Yield(1);
+				ctx->KeyPress(ImGuiKey_Enter);
+				ctx->Yield(2);
+				IM_CHECK(s_PickedNode != nullptr);
+				IM_CHECK(s_PickedNode && s_PickedNode->GetComponent<Light>() != nullptr);
+				IM_CHECK(!pickerOpen());
+
+				outer->RemoveFromParent();
+				ctx->Yield(2);
+			}
+
 			// Deliberate failure in the perf group; never queued by the
 			// functional suite. Run with --ui-test-group=perf to verify the
 			// failure-capture/JUnit evidence path.
@@ -1903,6 +1970,9 @@ namespace fury
 			test->TestFunc = TestLogFilter;
 			test = IM_REGISTER_TEST(s_Engine, "editor", "confirm_dialog");
 			test->TestFunc = TestConfirmDialog;
+			test = IM_REGISTER_TEST(s_Engine, "editor", "scene_node_picker");
+			test->GuiFunc = GuiSceneNodePicker;
+			test->TestFunc = TestSceneNodePicker;
 			// Intentional failure; only queued via --ui-test-group=perf.
 			test = IM_REGISTER_TEST(s_Engine, "perf", "failure_probe");
 			test->TestFunc = TestFailureProbe;
