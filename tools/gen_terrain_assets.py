@@ -781,7 +781,7 @@ def parse_args(argv=None):
                     help="cm; island mode: the sea floor beyond the island "
                          "radius sinks to this depth below height 0 at the "
                          "map edge")
-    ap.add_argument("--out", default="examples/Projects/outdoor/Terrain")
+    ap.add_argument("--out", default="examples/Projects/city/Terrain")
     ap.add_argument("--skip-checks", action="store_true",
                     help="skip the self-verification pass")
     return ap.parse_args(argv)

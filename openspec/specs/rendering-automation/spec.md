@@ -5,13 +5,14 @@ TBD - created by archiving change refactor-automation-and-sample-scenes. Update 
 ## Requirements
 ### Requirement: Rendering scenarios SHALL be declared in a maintained test manifest
 
-The rendering suite SHALL describe each scenario with a scene or sample entry point, camera/setup script, render backend, resolution, deterministic simulation state, HDR setting, expected semantic checks, and capture outputs. The initial manifest SHALL include the feature showcase with HDR disabled and enabled and the canonical island scene. The feature-showcase scenarios SHALL include the game UI overlay in at least one captured state.
+The rendering suite SHALL describe each scenario with a scene or sample entry point, camera/setup script, render backend, resolution, deterministic simulation state, HDR setting, expected semantic checks, and capture outputs. The maintained matrix SHALL include the city showcase (`Projects/city/city.bin`) as `feature_hdr_off`, `feature_hdr_on`, and `feature_lambert` (Lambert LDR pipeline), plus the canonical island scene (`island`).
 
 #### Scenario: Enumerate the core rendering matrix
 
 - **WHEN** the rendering runner lists its built-in scenarios
-- **THEN** it includes feature-showcase HDR-off, feature-showcase HDR-on, and island scenarios
+- **THEN** it includes `feature_hdr_off`, `feature_hdr_on`, `feature_lambert` (all on `city.bin`), and the `island` scenario
 - **AND** each entry names all inputs needed to reproduce the run
+- **AND** the city scenarios capture with the `ui/feature_overlay.rml` game UI overlay at fixed test values
 
 ### Requirement: Rendering captures SHALL use deterministic scenario state
 
@@ -25,9 +26,9 @@ Each automated rendering scenario SHALL fix viewport dimensions, camera transfor
 
 #### Scenario: Animated features are sampled at a known time
 
-- **WHEN** the feature showcase reaches its capture point
-- **THEN** skeletal animation, particles, and other animated state are at the manifest's specified sample state
-- **AND** capture does not depend on an arbitrary wall-clock frame count
+- **WHEN** a city feature-showcase scenario reaches its capture point
+- **THEN** character animations are pinned to the scenario's fixed animation time and the `SmokePlume` particles are re-simulated from a fixed seed and warmup state
+- **AND** the sampled animation and particle state does not depend on wall-clock time
 
 ### Requirement: Rendering tests SHALL combine semantic checks with image verification
 
@@ -35,7 +36,7 @@ A scenario SHALL fail when its scene is missing required content, a required ren
 
 #### Scenario: Required feature is absent
 
-- **WHEN** a feature-showcase scenario loads without one of its required tanks, lights, particle systems, skeletal meshes, or UI elements
+- **WHEN** a feature-showcase scenario loads without one of its required merged static groups, shadowed lights, factory smoke particle system/renderer, animated characters, instanced vegetation, or UI overlay
 - **THEN** the semantic check fails and identifies the missing content
 - **AND** a screenshot alone cannot make the scenario pass
 

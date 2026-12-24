@@ -112,7 +112,7 @@ namespace fury
 		const auto& src = source.GetDesc();
 		const auto& dst = destination.GetDesc();
 		if (src.Width != dst.Width || src.Height != dst.Height || src.Format != dst.Format
-			|| src.Type != dst.Type || src.Depth != dst.Depth)
+			|| src.Type != dst.Type || (src.Type != TextureType::TEXTURE_2D && src.Depth != dst.Depth))
 		{
 			FURYW << "WebGPU texture copy requires identical unscaled textures";
 			return false;

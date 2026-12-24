@@ -1,6 +1,6 @@
--- FeatureGame.lua - feature showcase demo shell.
+-- FeatureGame.lua - city showcase demo shell.
 --   ./fury FeatureGame.lua [hdr=0|hdr=1]   (or FEATUREGAME_HDR=0|1)
--- Loads Projects/feature/feature.bin with its saved render settings
+-- Loads Projects/city/city.bin with its saved render settings
 -- (PBR pipeline + CSM + ACES/FXAA); hdr= overrides the saved HDR flag.
 -- No IslandGame menus, options, or player state machine here.
 
@@ -9,9 +9,13 @@ local BootConfig = require("BootConfig")
 local octree = nil
 local scene = nil
 local pl = nil
+local ocean = nil
+local animators = {}
+local smoke = nil
 
 local DOC_OVERLAY = "ui/feature_overlay.rml"
-local BOOT_SCENE = rawget(_G, "FURY_BOOT_SCENE") or "Projects/feature/feature.bin"
+local DETERMINISTIC = rawget(_G, "FURY_DETERMINISTIC") == 1
+local BOOT_SCENE = rawget(_G, "FURY_BOOT_SCENE") or "Projects/city/city.bin"
 
 -- ---------------------------------------------------------------- hdr seam
 
@@ -44,6 +48,19 @@ local function on_init()
 		return
 	end
 	scene = Scene.GetActive()
+	if DETERMINISTIC then
+		ocean = scene:GetRootNode():FindChildRecursively("Ocean"):GetOceanComponent()
+		for _, name in ipairs({ "MiniMaleA", "MiniFemaleB", "CubeHuman", "CubeDog", "CubeCat" }) do
+			local node = scene:GetRootNode():FindChildRecursively(name)
+			if node then animators[#animators + 1] = node:GetAnimator() end
+		end
+	end
+	smoke = scene:GetParticleSystem("SmokePlume")
+	if smoke then
+		if DETERMINISTIC then smoke:SetExternallyDriven(true) end
+		smoke:SetRandomSeed(17)
+		for _ = 1, 720 do smoke:Update(1.0 / 60.0) end
+	end
 
 	Pipeline.SetActive(DeferredPipeline.Create("pipeline"))
 	pl = Pipeline.GetActive()
@@ -96,10 +113,15 @@ local function on_init()
 	GameUI.Show(DOC_OVERLAY)
 	rmlui.contexts["main"]:Update()
 	rmlui.contexts["main"]:Update()
+	if DETERMINISTIC then
+		local el = doc and doc:GetElementById("fps")
+		if el then el.inner_rml = "60" end
+	end
 end
 
 local fps_accum, fps_frames = 0.0, 0
 local esc_was = false
+local deterministic_frames = 0
 
 local function on_update(dt)
 	local input = InputUtil.Instance()
@@ -110,14 +132,40 @@ local function on_update(dt)
 	end
 
 	-- Headless tests have no GL context; nothing renders.
+	if DETERMINISTIC then
+		Engine.SetTime(8.0)
+		if ocean then ocean:SetWaveTime(8.0) end
+		for _, animator in ipairs(animators) do
+			for i = 0, animator:GetStateCount() - 1 do
+				local state = animator:GetStateAt(i)
+				if state then
+					local length = state:GetLength()
+					local t = 0.8
+					if length > 0.0 then t = t % length end
+					state:SetEnabled(true)
+					state:SetSpeed(0.0)
+					state:SetTime(t)
+				end
+			end
+		end
+		if smoke then
+			smoke:Reset()
+			smoke:SetRandomSeed(17)
+			for _ = 1, 720 do smoke:Update(1.0 / 60.0) end
+		end
+	end
 	if not _G.FEATUREGAME_NO_RUN then
 		pl:Execute(octree)
+	end
+	if DETERMINISTIC then
+		deterministic_frames = deterministic_frames + 1
+		if deterministic_frames == 40 and _G.Web then Web.Mark("deterministic_ready") end
 	end
 
 	-- overlay fps counter, refreshed 4x per second
 	fps_accum = fps_accum + dt
 	fps_frames = fps_frames + 1
-	if fps_accum >= 0.25 then
+	if fps_accum >= 0.25 and not DETERMINISTIC then
 		local doc = rmlui.contexts["main"].documents[DOC_OVERLAY]
 		local el = doc and doc:GetElementById("fps")
 		if el then

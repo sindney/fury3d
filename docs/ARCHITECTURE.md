@@ -303,21 +303,22 @@ scene — pick assets that match, or scale them at import.
 | Forward     | -Z (cameras look down -Z; matches glTF)    |
 | Unit        | **1 world unit = 1 centimeter**            |
 
-**Why cm:** glTF 2.0 is unitless, but the Khronos
-[glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) models
-the engine targets (e.g. the Fox, ~155 cm long) are authored in centimetres.
-Adopting cm as the engine unit makes those samples render at correct real-world
-scale without per-model import scaling. The in-repo `james.fbx` is a
-hand-authored model and is **not** a unit reference.
+**Why cm:** glTF 2.0 is unitless, while engine scenes work in centimetres
+(a human-scale character is ~170-200 cm tall and the city island terrain spans
+20,000 units across). Unitless kit parts are scaled at import or placement:
+`Projects/city/city.merge.json` uses a manifest scale of 600 for the Kenney
+parts and `setup_city_scene.lua` applies explicit wrapper scales to the
+imported character glTFs.
 
 **Consequences for authoring:**
 - Camera `near`/`far` (`Camera::PerspectiveFov`) are in cm. The editor default
   is `near=1` (1 cm), `far=5000` (50 m) — covers hand-scale to outdoor scenes.
 - Light radii, shadow bounds (`Camera::SetShadowFar`/`SetShadowBounds`), and
   editor move-speed (`move_speed` in `Editor.lua`) are in cm.
-- Assets authored in **metres** (1 unit = 1 m) need a ×100 scale at import.
-  FBX2glTF-converted FBX models already carry a 100× node scale for the
-  cm→m conversion (see `docs/CLI.md §Limitations` and the `james` mesh node);
+- Assets authored in **metres** (1 unit = 1 m) need a x100 scale at import.
+  FBX2glTF-converted FBX models already carry a 100x node scale for the
+  cm-to-m conversion, while city kit glTFs get their world scale from the
+  merge manifest and character wrapper nodes;
   pure-metre glTF assets need the scale applied manually or via the importer's
   scale option. The editor guards this: after File → Open / File → Import of a
   `.gltf`/`.glb`/`.fbx`, `examples/Editor.lua` measures the imported scene's

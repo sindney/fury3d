@@ -16,7 +16,7 @@
 --      in the discarded source scene + dropped on re-save).
 --
 -- Usage (from examples/):
---   ./fury exec Projects/outdoor/outdoor_water.bin ../../tests/lua/particle_smoke.lua
+--   ./fury exec Projects/city/city.bin ../../tests/lua/particle_smoke.lua
 
 local function fail(msg)
     io.stderr:write("smoke_particles: FAIL: " .. msg .. "\n")
@@ -44,8 +44,8 @@ if not scene then fail("Scene.GetActive() returned nil") end
 
 -- ---- 1. name-based resolution ----------------------------------------------
 local renderers = collect_renderers(scene)
-if #renderers ~= 2 then
-    fail("expected 2 ParticleRenderers, found " .. #renderers)
+if #renderers ~= 1 then
+    fail("expected 1 ParticleRenderer, found " .. #renderers)
 end
 local seen = {}
 for _, r in ipairs(renderers) do
@@ -56,37 +56,36 @@ for _, r in ipairs(renderers) do
     end
     seen[sys:GetName()] = true
 end
-for _, want in ipairs({ "FireEmber", "SmokePlume" }) do
+for _, want in ipairs({ "SmokePlume" }) do
     if not seen[want] then fail("system '" .. want .. "' not referenced by any renderer") end
     if not scene:GetParticleSystem(want) then
         fail("Scene:GetParticleSystem('" .. want .. "') returned nil")
     end
 end
--- Module spot-check against the authored values (add_particle_emitters.py).
-local ember = scene:GetParticleSystem("FireEmber")
-if math.abs(ember:GetLifetime() - 0.8) > 1e-4 then
-    fail("FireEmber lifetime " .. ember:GetLifetime() .. " ~= 0.8")
-end
-if ember:GetMaxParticles() ~= 512 then
-    fail("FireEmber maxParticles " .. ember:GetMaxParticles() .. " ~= 512")
-end
-print("1. name resolution OK (2 renderers -> 2 systems)")
+local smoke = scene:GetParticleSystem("SmokePlume")
+local smoke_lifetime = smoke:GetLifetime()
+local smoke_capacity = smoke:GetMaxParticles()
+if smoke_lifetime <= 0.0 or smoke_capacity < 1 then fail("invalid factory smoke system") end
+print("1. name resolution OK (1 renderer -> 1 system)")
 
 -- ---- 2. serialization round-trip --------------------------------------------
-local tmp = os.tmpname() .. ".json"
+local tmp = FileUtil.GetAbsPath("Projects/city/.particle_smoke_tmp.json")
 if not FileUtil.SaveFile(scene, tmp) then fail("SaveFile('" .. tmp .. "') failed") end
 local reloaded = Importer.LoadScene(tmp)
 os.remove(tmp)
 if not reloaded then fail("reload of saved scene failed") end
-for _, want in ipairs({ "FireEmber", "SmokePlume" }) do
+for _, want in ipairs({ "SmokePlume" }) do
     if not reloaded:GetParticleSystem(want) then
         fail("round-trip dropped ParticleSystem '" .. want .. "'")
     end
 end
-if math.abs(reloaded:GetParticleSystem("FireEmber"):GetLifetime() - 0.8) > 1e-4 then
-    fail("round-trip changed FireEmber lifetime")
+if math.abs(reloaded:GetParticleSystem("SmokePlume"):GetLifetime() - smoke_lifetime) > 1e-4 then
+    fail("round-trip changed SmokePlume lifetime")
 end
-if #collect_renderers(reloaded) ~= 2 then
+if reloaded:GetParticleSystem("SmokePlume"):GetMaxParticles() ~= smoke_capacity then
+    fail("round-trip changed SmokePlume capacity")
+end
+if #collect_renderers(reloaded) ~= 1 then
     fail("round-trip dropped ParticleRenderer nodes")
 end
 print("2. serialization round-trip OK (systems + renderers + modules survive)")
@@ -95,7 +94,7 @@ print("2. serialization round-trip OK (systems + renderers + modules survive)")
 local target = Scene.Create("merge_target", FileUtil.GetAbsPath())
 local merged = Importer.MergeInto(target, reloaded)
 if merged <= 0 then fail("MergeInto merged 0 top-level children") end
-for _, want in ipairs({ "FireEmber", "SmokePlume" }) do
+for _, want in ipairs({ "SmokePlume" }) do
     if not target:GetParticleSystem(want) then
         fail("MergeInto did NOT transfer ParticleSystem '" .. want
             .. "' (asset stranded in source scene)")

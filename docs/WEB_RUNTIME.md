@@ -24,7 +24,7 @@ cmake --build build-web-host --target furye-cli
 Then package the scene for WebGPU with portable textures (run this section from `examples/`):
 
 ```sh
-../build-web-host/bin/furye-cli package Projects/feature/feature.bin \
+../build-web-host/bin/furye-cli package Projects/city/city.bin \
   --rhi webgpu --texture-target web \
   --ddc /absolute/path/to/web-ddc \
   --manifest /absolute/path/to/game.cookmanifest.json \
@@ -33,7 +33,7 @@ Then package the scene for WebGPU with portable textures (run this section from 
 
 The `web` target emits mip-complete, unsupercompressed KTX2: RGBA8/sRGB for color and normal textures and RGBA16F for HDR. The baseline does not require `texture-compression-bc`. Existing `legacy` and `modern` BC packages are host profiles, not portable browser defaults.
 
-The pak contains the boot scene, nested Lua, meshes, UI resources, cooked WGSL, and reflection data. `game.cookmanifest.json` maps shader paths and permutations to cooked WGSL hashes, so GLSL sources and host compilers are not packaged or needed at runtime. The feature showcase boots `FeatureGame.lua` with its RmlUi overlay; other paks use `Player.lua`. Serve only the generated deployment; source assets and host DDC are not runtime inputs.
+The pak contains the boot scene, nested Lua, meshes, UI resources, cooked WGSL, and reflection data. `game.cookmanifest.json` maps shader paths and permutations to cooked WGSL hashes, so GLSL sources and host compilers are not packaged or needed at runtime. The city showcase boots `FeatureGame.lua` with its RmlUi overlay; other paks use `Player.lua`. Serve only the generated deployment; source assets and host DDC are not runtime inputs.
 
 ## Build the static deployment
 
@@ -51,7 +51,7 @@ Outputs are written to `build-web/web/`:
 - `fury.wasm`
 - `fury.data` when a pak is preloaded
 
-The pak is mapped to `/game/game.pak` in MEMFS. The runtime selects `/game` as its virtual working directory, mounts the existing `PakBackend`, and boots `Player.lua` with the pak's boot scene. MEMFS writes, including logs and settings, are ephemeral and are not persistent saves.
+The pak is mapped to `/game/game.pak` in MEMFS. The runtime selects `/game` as its virtual working directory, mounts the existing `PakBackend`, and boots `FeatureGame.lua` for the city showcase or `Player.lua` for other scenes with the pak's boot scene. MEMFS writes, including logs and settings, are ephemeral and are not persistent saves.
 
 `FURY_WEB_TEXTURE_BC=ON` declares a BC package instead and makes startup validate `texture-compression-bc`. Leave it off for the uncompressed profile. `FURY_WEB_SAFE_HEAP=ON` enables safe-heap and assertion diagnostics. The runtime links with a 2 MB Wasm stack because single-threaded Jolt jobs execute inline and exceed Emscripten's 64 KB default. Explicitly enabling Tracy, Kraut, gfxrecon, Slang, Tint, Vulkan, or shared libraries fails configure because those are host-only or unsupported in this target.
 
@@ -73,7 +73,7 @@ node tools/web/node_modules/playwright/cli.js install chromium webkit
 node tools/web/run.mjs build-web/web test-artifacts/web-runtime
 ```
 
-The runner records the software-WebGPU Chromium flags in `tools/web/run.mjs`, captures browser logs and actual/expected/diff images, rejects compiler/source asset requests, and checks that no COOP/COEP headers are present. Set `FURY_BROWSER=webkit` to run the same suite in Playwright WebKit. `FURY_HDR=0` and `FURY_HDR=1` select independent captures and compare them with `tests/baselines/webgpu-browser/hdr-0.png` and `hdr-1.png` (mean absolute difference at most 1.0 and at most 0.5% channel deltas above 8). Chromium has its own baselines under `tests/baselines/webgpu-chromium/`; software-renderer differences are not forced to match WebKit. The suite also checks async buffer readback, Jolt and inline-loader semantics, physical RmlUi input, pointer lock, focus reset, resize, reload, and clean shutdown. `FURY_DEVICE_LOSS_TEST=1` selects the expected device-loss path, and `FURY_EXPECT_FATAL='<substring>'` checks a negative deployment's overlay. Native Dawn runs are not browser evidence. Browser image baselines are independent of native WebGPU baselines.
+The runner appends `deterministic=1` to pin scene time, animation poses, smoke state, and the FPS badge, and captures after 40 rendered frames. It records the software-WebGPU Chromium flags in `tools/web/run.mjs`, captures browser logs and actual/expected/diff images, rejects compiler/source asset requests, and checks that no COOP/COEP headers are present. Set `FURY_BROWSER=webkit` to run the same suite in Playwright WebKit. `FURY_HDR=0` and `FURY_HDR=1` select independent captures and compare them with `tests/baselines/webgpu-browser/hdr-0.png` and `hdr-1.png` (mean absolute difference at most 1.0 and at most 0.5% channel deltas above 8). Chromium has its own baselines under `tests/baselines/webgpu-chromium/`; software-renderer differences are not forced to match WebKit. The suite also checks async buffer readback, Jolt and inline-loader semantics, physical RmlUi input, pointer lock, focus reset, resize, reload, and clean shutdown. `FURY_DEVICE_LOSS_TEST=1` selects the expected device-loss path, and `FURY_EXPECT_FATAL='<substring>'` checks a negative deployment's overlay. Native Dawn runs are not browser evidence. Browser image baselines are independent of native WebGPU baselines.
 
 ## Feature scope
 
@@ -81,4 +81,4 @@ Supported baseline: whole-mesh basic deferred rendering with HDR off/on, Lua gam
 
 Disabled in this profile: editor and host CLI tools, import/cook/probe baking, native dialogs, Tracy, gfxrecon relaunching, Slang/Tint compilation, compute/SSBO clustered lighting, GPU cluster/indirect rendering, visibility buffers, persistent saves, HTTP on-demand pak streaming, pthreads, and Asyncify. Requests for unsupported advanced render paths retain ordinary whole-mesh deferred geometry and emit diagnostics.
 
-Mobile browsers and native Windows browser coverage are not certified by the macOS Chromium lane. Real-GPU interactive review and deployment/frame-time measurements are recorded separately in the OpenSpec verification evidence.
+Mobile browsers and Windows WebKit are not certified. Windows Chromium uses SwiftShader for browser coverage; Windows WebKit does not expose WebGPU in the current validation environment. Real-GPU interactive review and deployment/frame-time measurements are recorded separately in the OpenSpec verification evidence.

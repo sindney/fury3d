@@ -8,12 +8,17 @@ set -u
 ARTIFACTS="${1:?usage: ui_failure_probe.sh <artifact-dir>}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EXAMPLES="$REPO/examples"
+EXE_SUFFIX=""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe" ;;
+esac
+UI_TESTS="${FURY_UI_TESTS_BIN:-./furye-ui-tests$EXE_SUFFIX}"
 mkdir -p "$ARTIFACTS"
 
 rm -rf "$ARTIFACTS/imgui.ini" "$ARTIFACTS/junit.xml" "$ARTIFACTS/captures"
 
 cd "$EXAMPLES" || exit 1
-"./furye-ui-tests" Editor.lua --ui-test --render-thread=0 \
+"$UI_TESTS" Editor.lua --ui-test --render-thread=0 \
     --ui-test-group=perf --ui-test-filter failure_probe \
     --ui-test-artifacts "$ARTIFACTS" --ui-test-timeout 60 \
     > "$ARTIFACTS/probe.log" 2>&1

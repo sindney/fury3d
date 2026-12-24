@@ -16,7 +16,7 @@ end
 local function mkdir(path)
     local windows = package.config:sub(1, 1) == "\\"
     local command = windows
-        and 'if not exist "' .. path .. '" mkdir "' .. path .. '"'
+        and 'mkdir "' .. path:gsub("/", "\\") .. '"'
         or 'mkdir -p "' .. path .. '"'
     os.execute(command)
 end

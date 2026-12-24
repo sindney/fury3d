@@ -9,18 +9,18 @@ Importable FBX, glTF, and related source models grouped under `examples/Projects
 
 #### Scenario: Locate a showcase model source
 
-- **WHEN** a developer inspects a tank, fox, or james reference in the feature showcase
-- **THEN** the corresponding importable source can be traced to `examples/Projects/samples`
-- **AND** no second maintained source copy exists in another example project
+- **WHEN** a developer inspects a tank reference or a city kit or character part reference
+- **THEN** the tank source is found under `examples/Projects/samples` and the city part source is found under `examples/Projects/city/Parts/`
+- **AND** no second maintained source copy of a `samples` model exists in another example project
 
 ### Requirement: The feature showcase SHALL contain the requested rendering and animation features
 
-A maintained feature-showcase scene SHALL include tank geometry, at least one point light, at least one spot light, a directional light with CSM, the outdoor sample's fire and smoke particle content, and both fox and james skeletal meshes. It SHALL provide a stable inspection camera and a saved render-settings block. Its sample entry point SHALL support HDR-off and HDR-on runs and display an RmlUi game UI overlay composed over the 3D scene.
+A maintained feature-showcase scene SHALL live at `examples/Projects/city/city.bin` and combine the merged city statics, island terrain and infinite ocean, static 08:00 sky with clouds, shadowed directional sun with CSM and point street lights, factory smoke particles, instanced grass and palms, and animated human and pet characters. It SHALL provide a `MainCamera` inspection camera, saved render settings, and `FeatureGame.lua` entry point with HDR-off/HDR-on runs and an RmlUi overlay.
 
 #### Scenario: Headless feature inventory passes
 
-- **WHEN** the feature showcase is inspected through the headless CLI
-- **THEN** all required mesh, light, particle, and skeletal-animation content is present
+- **WHEN** the city feature showcase is inspected through the headless CLI
+- **THEN** the five merged groups (`Roads`, `Pavement`, `BuildingsCommercial`, `BuildingsIndustrial`, `StreetProps`), terrain/ocean/sky, lights, the `SmokePlume` particle system with lifetime alpha fade (and no campfire emitter nodes), `GrassField`/`PalmTreeGrove` instances, and `MiniMaleA`, `MiniFemaleB`, `CubeHuman`, `CubeDog`, `CubeCat` with playing idle clips (plus `CubeHuman` `walk`/`run` clips) are present and survive a save/load round trip
 - **AND** the scene loads without a graphics context
 
 #### Scenario: HDR variants render the same fixture
@@ -32,7 +32,7 @@ A maintained feature-showcase scene SHALL include tank geometry, at least one po
 #### Scenario: Game UI overlays the rendered scene
 
 - **WHEN** the feature-showcase capture is taken
-- **THEN** the RmlUi document is visible above the 3D scene
+- **THEN** the `ui/feature_overlay.rml` document is visible above the 3D scene
 - **AND** its layout, text, and controls render without corrupting the underlying scene
 
 ### Requirement: The canonical island SHALL combine terrain, kraut vegetation, and infinite ocean
@@ -91,7 +91,7 @@ The examples SHALL contain a reproducible Sponza probe project that references t
 - **WHEN** the Sponza validation entry points are run
 - **THEN** fixed-seed bake verification and probe-on/off comparison are available
 - **AND** indirect-GBuffer/visibility comparison runs where the content is eligible
-- **AND** island and tank showcases remain reachable and distinct from Sponza
+- **AND** island and city feature showcases remain reachable and distinct from Sponza
 
 #### Scenario: Sky comparison reuses one bake
 
@@ -102,5 +102,5 @@ The examples SHALL contain a reproducible Sponza probe project that references t
 #### Scenario: Existing showcases remain available
 
 - **WHEN** the maintained example entry points are inspected after adding Sponza
-- **THEN** island, tank/feature-showcase, and Sponza each retain a documented launch path and distinct purpose
+- **THEN** island, city feature-showcase, and Sponza each retain a documented launch path and distinct purpose
 

@@ -3148,6 +3148,8 @@ namespace
 			if (!po.finite) { oceanHorizon = true; break; }
 		shader->BindInt("u_ocean_horizon", oceanHorizon ? 1 : 0);
 
+		cmd->SetBlendMode(BlendMode::ALPHA);
+
 		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 		shader->UnBind();

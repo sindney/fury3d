@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the feature scene and render its tank from pak-only assets.
+# Package the tank fixture scene and render its tanks from pak-only assets.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,9 +44,20 @@ if [ -n "$EXE_SUFFIX" ]; then
     cp "$EXAMPLES"/*.dll "$OUT/iso/"
 fi
 
+# The packager keys every pak entry relative to its cwd and rejects scene
+# paths outside it, so stage a temporary copy of the fixture inside
+# examples/ and package that, exactly like the old feature-scene flow.
+FIXTURE="$REPO_ROOT/tests/lua/_fixtures/tank_cluster"
+STAGE="$EXAMPLES/Projects/tank_cluster_fixture"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+cp "$FIXTURE/tank_cluster.bin" "$FIXTURE/tank_cluster.config.json" "$FIXTURE"/*.jpg "$STAGE/"
+trap 'rm -rf "$STAGE"' EXIT
+SCENE="Projects/tank_cluster_fixture/tank_cluster.bin"
+
 if ! (cd "$EXAMPLES" && FURY_DDC="$OUT/ddc" FURY_CLOD_ROOT="$EXAMPLES/Resource/ClusterLOD" \
-        "$FURYCLI" package Projects/feature/feature.bin --ddc "$OUT/ddc" --rhi="$RHI_LIST" \
-        --output "$OUT/iso/feature.pak" > "$OUT/logs/package.log" 2>&1); then
+        "$FURYCLI" package "$SCENE" --ddc "$OUT/ddc" --rhi="$RHI_LIST" \
+        --output "$OUT/iso/tank_cluster.pak" > "$OUT/logs/package.log" 2>&1); then
     cat "$OUT/logs/package.log" >&2
     exit 1
 fi
@@ -54,7 +65,7 @@ fi
 for backend in "${BACKENDS[@]}"; do
     for mode in dump shot; do
         log="$OUT/logs/${backend}_${mode}.log"
-        args=(feature.pak "--rhi=$backend" --render-thread=1 --log-level=DBUG)
+        args=(tank_cluster.pak "--rhi=$backend" --render-thread=1 --log-level=DBUG)
         if [ "$mode" = dump ]; then
             args+=(--gpu-dump "$OUT/${backend}-gpu-dump" --gpu-dump-frame 30)
         else

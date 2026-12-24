@@ -2,7 +2,7 @@
 -- add-fft-ocean, task 7.5; mirrors physics_smoke.lua conventions).
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/buoyancy_smoke.lua
+--   ./fury exec Projects/city/city.bin tests/lua/buoyancy_smoke.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene; the mini ocean fixture resolves cwd-relative)
 --
@@ -183,12 +183,13 @@ if y_rock > -1000.0 then
     fail("missing-ocean body should free-fall (y < -1000 after 16 s), got " .. y_rock)
 end
 
--- Cube: up-vector levels out. local == world rotation (parent is root,
--- scale 1; GetWorldRoattion is safe here - no scaled ancestors).
+-- Cube: local Y rotated into world space. local == world rotation (parent is
+-- root, scale 1; GetWorldRoattion is safe here - no scaled ancestors).
 local q = cube:GetWorldRoattion()
-local e = MathUtil.QuatToEulerRad(q)
-local up_y = math.cos(e.x) * math.cos(e.z)
-print(string.format("buoyancy_smoke: cube up.y=%.3f (pitch %.2f roll %.2f)", up_y, e.x, e.z))
+local q_len_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+if q_len_sq < 1e-8 then fail("cube rotation is degenerate") end
+local up_y = (1.0 - 2.0 * (q.x * q.x + q.z * q.z)) / q_len_sq
+print(string.format("buoyancy_smoke: cube up.y=%.3f", up_y))
 if up_y < 0.98 then
     fail("cube should level out, up.y=" .. up_y)
 end

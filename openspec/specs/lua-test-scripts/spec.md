@@ -23,7 +23,7 @@ The `examples/GenLod.lua` script (scene-generation, not a binding smoke) is docu
 A `tests/lua/README.md` SHALL exist describing the folder split, the feature-prefix naming convention, the CLI non-overlap invariant, and a list of the scripts removed in this change with reasons.
 
 #### Scenario: scene_archive_roundtrip.lua round-trips both formats
-- **WHEN** a user runs `./fury exec examples/Projects/feature/feature.bin tests/lua/scene_archive_roundtrip.lua examples/Projects/feature/feature.bin /tmp/feature-archive`
+- **WHEN** a user runs `./fury exec examples/Projects/city/city.bin tests/lua/scene_archive_roundtrip.lua examples/Projects/city/city.bin /tmp/city-archive`
 - **THEN** fresh scenes load from isolated JSON and BIN outputs
 - **AND** structural counts match and the saved documents compare equal under the exactness and tolerance rules
 - **AND** the process exits 0

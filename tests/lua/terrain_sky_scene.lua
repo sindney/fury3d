@@ -1,13 +1,12 @@
 -- tests/lua/terrain_sky_scene.lua - round-trip + physics verification for
--- the outdoor_terrain demo scene (change: add-sky-atmosphere-terrain,
--- task 10.2). Run AFTER Projects/outdoor/setup_terrain_sky_scene.lua.
+-- the city feature scene (change: add-sky-atmosphere-terrain, task 10.2).
 --
---   ./fury exec Projects/outdoor/outdoor_terrain.bin tests/lua/terrain_sky_scene.lua
+--   ./fury exec Projects/city/city.bin tests/lua/terrain_sky_scene.lua
 --
 -- Asserts: Sky + Terrain components present with the authored params; the
 -- chunk meshes stay out of the serialized scene; a dynamic crate dropped
--- near the village rests at Terrain:GetHeight (Jolt heightfield agrees
--- with the render/query heights).
+-- on the open plateau south of the city rests at Terrain:GetHeight (Jolt
+-- heightfield agrees with the render/query heights).
 
 local function fail(msg)
     io.stderr:write("terrain_sky_scene FAIL: " .. msg .. "\n")
@@ -15,7 +14,7 @@ local function fail(msg)
 end
 
 local scene = Scene.GetActive()
-if not scene then fail("no active scene (exec must load outdoor_terrain.bin)") end
+if not scene then fail("no active scene (exec must load city.bin)") end
 local root = scene:GetRootNode()
 
 -- components present with authored params
@@ -43,11 +42,8 @@ if container:GetChildCount() ~= 256 then
     fail("expected 256 chunk nodes, got " .. container:GetChildCount())
 end
 
--- the Grid ground is gone
-if root:FindChildRecursively("Grid") then fail("Grid should be removed") end
-
 -- serialization: save as JSON, chunk nodes must not appear
-local path = "/tmp/outdoor_terrain_rt.json"
+local path = "/tmp/city_terrain_rt.json"
 if not FileUtil.SaveFile(scene, path) then fail("save failed") end
 local f = io.open(path, "r")
 local text = f:read("*a")
@@ -58,14 +54,17 @@ end
 if not text:find('"SkyAtmosphere"', 1, true) then fail("sky missing from save") end
 if not text:find('"Terrain"', 1, true) then fail("terrain missing from save") end
 
--- physics: drop a crate near the village; it must rest on the heightfield
+-- physics: drop a crate on the flat plateau south of the city (the
+-- heightmap is dead flat at 600 there, far from any city geometry)
+local drop_x, drop_z = 0.0, -3500.0
+local drop_ground = terrain:GetHeight(drop_x, drop_z)
 local cube = MeshUtil.CreateCube()
 scene:AddMesh(cube)
 local mat = Material.Create("terrain_rt_mat")
 scene:AddMaterial(mat)
 
 local crate = SceneNode.Create("RtCrate")
-crate:SetLocalPosition(Vector4(20.0, 400.0, -380.0, 1.0))
+crate:SetLocalPosition(Vector4(drop_x, drop_ground + 400.0, drop_z, 1.0))
 crate:SetLocalScale(40.0)
 crate:AddComponent(MeshRender.Create(mat, cube))
 local crate_body = BodySetup.Create()

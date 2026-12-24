@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 
 #include "Fury/MathUtil.h"
@@ -70,7 +71,7 @@ namespace fury
 				axis.x * s - axis.y * axis.z * t,
 				1 - (axis.x * axis.x + axis.z * axis.z) * t
 				);
-			eulerRadian.z = asin(axis.x * axis.y * t + axis.z * s);
+			eulerRadian.z = asin(std::clamp(axis.x * axis.y * t + axis.z * s, -1.0f, 1.0f));
 		}
 
 		return eulerRadian;
@@ -105,10 +106,12 @@ namespace fury
 
 	Vector4 MathUtil::QuatToAxisRad(Quaternion quat)
 	{
+		quat.Normalize();
+		const float w = std::clamp(quat.w, -1.0f, 1.0f);
 		Vector4 axisRadian;
-		axisRadian.w = std::acos(quat.w) * 2.0f;
+		axisRadian.w = std::acos(w) * 2.0f;
 
-		float a = 1.0f - quat.w * quat.w;
+		float a = 1.0f - w * w;
 		if (a <= 0.0f)
 		{
 			axisRadian.x = 1.0f;

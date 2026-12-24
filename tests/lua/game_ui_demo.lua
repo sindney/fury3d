@@ -25,7 +25,7 @@ local function cfg_value(key)
     local f = io.open(CFG, "rb")
     if not f then return nil end
     local s = f:read("*a") f:close()
-    return s:match(key .. "=(%S-)\n")
+    return s:match(key .. "=([^\r\n]+)")
 end
 
 local function fail(msg)

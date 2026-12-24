@@ -736,6 +736,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RuntimeDiagnosticsProviders.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RenderUtil.cpp
 	${PROJECT_SOURCE_DIR}/Fury/SkyAtmosphere.cpp
+	${PROJECT_SOURCE_DIR}/Fury/StaticMeshMerger.cpp
 	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIResources.cpp
 	${PROJECT_SOURCE_DIR}/Fury/StreamedRHIUploadService.cpp
 	${PROJECT_SOURCE_DIR}/Fury/Heightmap.cpp
@@ -1051,6 +1052,20 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 				"$<TARGET_FILE:webgpu_dawn>"
 				"${FURY_RUNTIME_OUTPUT_DIR}/$<TARGET_FILE_NAME:webgpu_dawn>"
 			VERBATIM)
+		if(OS_WINDOWS)
+			find_file(FURY_D3DCOMPILER_47_DLL
+				NAMES d3dcompiler_47.dll
+				PATHS
+					"$ENV{ProgramFiles\(x86\)}/Windows Kits/10/Redist/D3D/x64"
+					"$ENV{WINDIR}/System32"
+				NO_DEFAULT_PATH
+				REQUIRED)
+			add_custom_command(TARGET fury_stage_tools POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different
+					"${FURY_D3DCOMPILER_47_DLL}"
+					"${FURY_RUNTIME_OUTPUT_DIR}/d3dcompiler_47.dll"
+				VERBATIM)
+		endif()
 	endif()
 	if(FURY_GFXRECON_STAGE)
 		add_custom_command(TARGET fury_stage_tools POST_BUILD
@@ -1297,6 +1312,16 @@ else()
 		${FURY_UI_TEST_ENGINE_DIR})
 	target_link_libraries(furye-ui-tests PRIVATE nfd::nfd Threads::Threads)
 	install(TARGETS furye-ui-tests DESTINATION bin)
+endif()
+
+# Header-inline Jolt math requires matching precise FP code in its consumers.
+if(MSVC)
+	target_compile_options(Jolt PRIVATE /fp:precise)
+	foreach(FURY_TARGET fury furye furye-cli furye-ui-tests)
+		if(TARGET ${FURY_TARGET})
+			target_compile_options(${FURY_TARGET} PRIVATE /fp:precise)
+		endif()
+	endforeach()
 endif()
 
 if(BUILD_TESTING)

@@ -113,7 +113,10 @@ SHALL be safe to use (no null deref on first `Update`).
 first use / attach), a `std::weak_ptr<Material>` (the smoke/fire texture
 binding, overridable by the system's `RendererModule.materialName`), and a
 dynamic `Mesh` whose vertex buffer is rewritten every frame with one
-quad per live particle. The renderer SHALL bind the `ParticleShader`
+quad per live particle. Every quad vertex SHALL carry that particle's sampled
+`ColorOverLifetime` RGBA, and the shader SHALL multiply the diffuse texture by
+the interpolated vertex color, including alpha. The renderer SHALL bind the
+`ParticleShader`
 (engine-side, `ShaderType::PARTICLE`), set blending state per the
 `RendererModule.blendMode` (`ALPHA` → `SRC_ALPHA`/`ONE_MINUS_SRC_ALPHA`,
 `ADDITIVE` → `ONE`/`ONE`), test depth against the G-buffer, NOT write depth,
@@ -123,6 +126,15 @@ spin around the camera-axis (Unity's billboard mode default). Resolving the
 system SHALL also expand the owner node's AABB by
 `ParticleSystem::GetLocalBounds()` (once) so frustum culling — which tests
 the node AABB — never culls particles that drift beyond the spawn point.
+
+#### Scenario: Lifetime alpha fades each particle independently
+
+- **WHEN** two live particles have different normalized ages and the
+  `ColorOverLifetime` gradient changes alpha between those ages
+- **THEN** each quad carries its own particle's interpolated alpha in all four
+  vertex colors
+- **AND** the fragment shader multiplies texture alpha by vertex alpha instead
+  of using a shared per-emitter lifetime alpha
 
 #### Scenario: Two overlapping emitters sort back-to-front
 
@@ -214,6 +226,6 @@ them; they need to know they're there).
 
 #### Scenario: info lists emitter count
 
-- **WHEN** `fury info Resource/Scene/outdoor_water.bin` runs against a scene
+- **WHEN** `fury info Projects/city/city.bin` runs against a scene
   with 2 `ParticleSystem` assets and 2 `ParticleRenderer` components
 - **THEN** the output includes `particles: 2 systems, 2 renderers`

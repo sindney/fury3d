@@ -142,10 +142,14 @@ namespace fury
 			return value === '0' ? 0 : (value === '1' ? 1 : 2);
 		});
 		if (hdr != 2) lua["FURY_HDR"] = hdr;
-		const bool featureShowcase = m_BootEntry.size() >= 11
-			&& m_BootEntry.compare(m_BootEntry.size() - 11, 11, "feature.bin") == 0
+		const int deterministic = EM_ASM_INT({
+			return new URLSearchParams(window.location.search).get('deterministic') === '1' ? 1 : 0;
+		});
+		if (deterministic) lua["FURY_DETERMINISTIC"] = 1;
+		const bool cityShowcase = m_BootEntry.size() >= 8
+			&& m_BootEntry.compare(m_BootEntry.size() - 8, 8, "city.bin") == 0
 			&& FileUtil::FileExist("FeatureGame.lua");
-		const std::string scriptPath = featureShowcase ? "FeatureGame.lua" : "Player.lua";
+		const std::string scriptPath = cityShowcase ? "FeatureGame.lua" : "Player.lua";
 		lua["FURY_BOOT_SCENE"] = m_BootEntry;
 		sol::table args = lua.create_named_table("arg");
 		args[0] = scriptPath;
@@ -386,7 +390,7 @@ extern "C"
 		if (loader.GetMode() != fury::AssetLoader::Mode::Inline) return 0;
 		auto request = [](std::uint64_t offset, std::uint64_t key, std::uint64_t generation) {
 			fury::AssetLoader::ReadRequest request;
-			request.path = "Projects/feature/grass.jpg";
+			request.path = "Projects/city/Terrain/grass.png";
 			request.packed = true;
 			request.offset = offset;
 			request.size = offset == 0 ? fury::AssetLoader::WholeAsset : 16;

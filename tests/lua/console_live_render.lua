@@ -1,6 +1,6 @@
 local scene = Scene.GetActive()
 if not scene then
-    scene = Importer.LoadScene("Projects/feature/feature.bin")
+    scene = Importer.LoadScene("Projects/city/city.bin")
     Scene.SetActive(scene)
 end
 assert(scene, "console live render requires a scene")

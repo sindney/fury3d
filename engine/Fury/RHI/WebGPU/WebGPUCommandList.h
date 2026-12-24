@@ -111,6 +111,7 @@ namespace fury
 		};
 
 		void BeginTarget(const RHIRenderTargetSetRef& targets, bool backbuffer, ClearMode clear, const Color& clearColor);
+		void EnsureTargetLayersCurrent();
 		WGPUBindGroupLayout GetLayout(unsigned int stageIndex);
 		WGPURenderPipeline GetPipeline();
 		WGPUBindGroup GetBindGroup(unsigned int stageIndex);
@@ -129,6 +130,9 @@ namespace fury
 		RHIShaderModuleRef m_Module;
 		RHIGraphicsPipelineRef m_Pipeline;
 		WGPURenderPassEncoder m_Pass = nullptr;
+		struct TargetLayerState { int Mip = 0, Layer = -1, Face = -1; WGPUTextureView View = nullptr; };
+		std::vector<TargetLayerState> m_PassLayers;
+		TargetLayerState m_PassDepthLayer;
 		RHIRenderTargetSetRef m_Targets;
 		bool m_Backbuffer = false;
 		bool m_HasDepth = false;

@@ -11,6 +11,7 @@
 #include "Fury/BoxBounds.h"
 #include "Fury/FileUtil.h"
 #include "Fury/Log.h"
+#include "Fury/InlineShaderSources.h"
 #include "Fury/Vector4.h"
 #include "Fury/Shader.h"
 #include "Fury/SceneNode.h"
@@ -64,43 +65,6 @@ namespace fury
 			"out vec4 fragment_output;\n"
 			"void main() {\n"
 			"	fragment_output = texture(src, out_uv);\n"
-			"}\n";
-
-		const char *DEBUG_VS =
-			"#version 330\n"
-			"in vec3 vertex_position;\n"
-			"uniform mat4 projection_matrix;\n"
-			"uniform mat4 invert_view_matrix;\n"
-			"uniform mat4 world_matrix;\n"
-			"out vec4 out_overlay_depth;\n"
-			"void main() {\n"
-			"    vec4 view = invert_view_matrix * world_matrix * vec4(vertex_position, 1.0);\n"
-			"    vec4 clip = projection_matrix * view;\n"
-			"    out_overlay_depth = vec4(clip.xyw, -view.z);\n"
-			"    gl_Position = clip;\n"
-			"}\n";
-
-		// The G-buffer stores linear view depth normalized by the far clip.
-		// Projected coordinates match the G-buffer's texture orientation
-		// even when the overlay target uses a different viewport transform.
-		const char *DEBUG_DEPTH_FS =
-			"#version 330\n"
-			"in vec4 out_overlay_depth;\n"
-			"uniform sampler2D u_scene_depth;\n"
-			"uniform float u_depth_far;\n"
-			"bool scene_occludes_overlay() {\n"
-			"    if (u_depth_far <= 0.0) return false;\n"
-			"    vec2 uv = 0.5 + 0.5 * out_overlay_depth.xy / out_overlay_depth.z;\n"
-			"    float scene_depth = texture(u_scene_depth, uv).r * u_depth_far;\n"
-			"    return out_overlay_depth.w > scene_depth + 0.5;\n"
-			"}\n";
-
-		const char *DEBUG_FS =
-			"uniform vec3 color;\n"
-			"out vec4 fragment_output;\n"
-			"void main() {\n"
-			"    if (scene_occludes_overlay()) discard;\n"
-			"    fragment_output = vec4(color, 1.0);\n"
 			"}\n";
 
 		// Instance stream rows: 0 = center.xyz + radius, 1 = color.rgb.
@@ -184,9 +148,9 @@ namespace fury
 			if (!s_Attempted && GRHIDevice != nullptr && RenderThread::Get().MayUseGL())
 			{
 				s_Attempted = true;
-				const std::string fragment = std::string(DEBUG_DEPTH_FS) + DEBUG_FS;
+				const std::string fragment = std::string(DebugShaderDepthFsSource) + DebugShaderFsSource;
 				s_Module = GRHIDevice->CreateShaderModule("DebugShader",
-					MakeSourceBlob(DEBUG_VS), MakeSourceBlob(fragment.c_str()), RHIShaderBlob());
+					MakeSourceBlob(DebugShaderVsSource), MakeSourceBlob(fragment.c_str()), RHIShaderBlob());
 				if (s_Module == nullptr)
 					FURYE << "Failed to create DebugShader module!";
 			}
@@ -200,7 +164,7 @@ namespace fury
 			if (!s_Attempted && GRHIDevice != nullptr && RenderThread::Get().MayUseGL())
 			{
 				s_Attempted = true;
-				const std::string fragment = std::string(DEBUG_DEPTH_FS) + DEBUG_SPHERE_FS;
+				const std::string fragment = std::string(DebugShaderDepthFsSource) + DEBUG_SPHERE_FS;
 				s_Module = GRHIDevice->CreateShaderModule("DebugSphereShader",
 					MakeSourceBlob(DEBUG_SPHERE_VS), MakeSourceBlob(fragment.c_str()), RHIShaderBlob());
 				if (s_Module == nullptr)

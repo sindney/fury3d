@@ -5,6 +5,7 @@
 #ifdef VERTEX_SHADER
 
 in vec3 vertex_position;
+out vec4 world_position;
 #ifdef ALPHA_TEST
 in vec2 vertex_uv;
 out vec2 out_uv;
@@ -29,8 +30,6 @@ in vec4 instance_row3;
 #if defined(INSTANCED) && defined(INSTANCE_SSBO)
 layout(std430, binding = 2) buffer InstanceBuffer { mat4 instance_matrices[]; };
 #endif
-
-out vec4 world_position;
 
 uniform mat4 projection_matrix;
 uniform mat4 invert_view_matrix;

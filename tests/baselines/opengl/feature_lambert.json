@@ -8,10 +8,10 @@
     "size": "1280x720",
     "hdr": "false",
     "cam": "MainCamera",
-    "time": "12.500",
+    "time": "8.000",
     "anim": "0.800",
     "temporal": "0",
-    "particles": "37",
+    "particles": "192",
     "pipeline": "Resource/Pipeline/DeferredLightingLambert.json",
     "clustered": "0",
     "clustered_effective": "0"

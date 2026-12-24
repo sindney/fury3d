@@ -43,6 +43,7 @@
 #include "Fury/Log.h"
 #include "Fury/LuaBindings.h"
 #include "Fury/Material.h"
+#include "Fury/MathUtil.h"
 #include "Fury/Matrix4.h"
 #include "Fury/Mesh.h"
 #include "Fury/MeshRender.h"
@@ -58,6 +59,7 @@
 #include "Fury/RenderUtil.h"
 #include "Fury/Scene.h"
 #include "Fury/SceneNode.h"
+#include "Fury/StaticMeshMerger.h"
 #include "Fury/RenderSettings.h"
 #include "Fury/Shader.h"
 #include "Fury/Texture.h"
@@ -90,6 +92,7 @@
 #include <limits>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #undef LoadString
@@ -118,6 +121,7 @@ namespace fury
 			"  convert        convert assets between formats (glTF/FBX -> engine scene.json/.bin)\n"
 			"                 plus scene -> scene (.json <-> .bin)\n"
 			"  info           print a CPU-side summary of a scene or asset file\n"
+			"  merge          bake modular static parts into one mesh per group\n"
 			"  exec           load a scene and run a Lua script against it (headless)\n"
 			"  help           show this help; `help <subcommand>` for detail\n"
 			"  version    print the engine version and exit\n"
@@ -152,6 +156,7 @@ namespace fury
 			"  convert        convert assets between formats (glTF/FBX -> engine scene.json/.bin)\n"
 			"                 plus scene -> scene (.json <-> .bin)\n"
 			"  info           print a CPU-side summary of a scene or asset file\n"
+			"  merge          bake modular static parts into one mesh per group\n"
 			"  exec           load a scene and run a Lua script against it (headless)\n"
 			"  exec-script    run a Lua script with editor bindings, no scene load\n"
 			"  kraut          generate and import Kraut trees (glb bridge, vegetation)\n"
@@ -246,6 +251,37 @@ namespace fury
 			"glTF inputs they come from tinygltf directly. They should agree\n"
 			"after a successful convert (modulo material splits introduced by\n"
 			"submesh-per-material).\n";
+
+		constexpr const char *kMergeHelp =
+			"fury merge -- bake modular static parts into one mesh per group\n"
+			"\n"
+			"USAGE\n"
+			"  fury merge <manifest.json> <output.json|.bin>\n"
+			"\n"
+			"MANIFEST\n"
+			"  {\n"
+			"    \"name\": \"City\",               // optional; default: output file stem\n"
+			"    \"scale\": 100,                  // optional uniform scale on every part\n"
+			"    \"parts\": [\n"
+			"      { \"file\": \"parts/road.glb\",   // relative to the manifest's directory\n"
+			"        \"group\": \"Roads\",          // optional; default: name\n"
+			"        \"position\": [0, 0, 0],      // optional\n"
+			"        \"rotation\": [0, 90, 0],     // optional yaw/pitch/roll in degrees\n"
+			"        \"scale\": 1 }                // optional; number or [x, y, z]\n"
+			"    ]\n"
+			"  }\n"
+			"\n"
+			"BEHAVIOR\n"
+			"  Every part is imported (.gltf/.glb/.fbx/.json/.bin) and baked by\n"
+			"  position * rotation * scale into one static mesh per group. Each\n"
+			"  group becomes a node with a MeshRender and one submesh per distinct\n"
+			"  source material. Materials that agree on name, textures, uniforms\n"
+			"  and flags are shared across parts and groups, renamed\n"
+			"  '<name>_<material>'. Textures\n"
+			"  are copied next to the output as '<output>_<file>' so the merged\n"
+			"  scene is self-contained. Skinned meshes are rejected.\n"
+			"\n"
+			"EXIT CODES: 0 success, 1 user error, 2 internal error.\n";
 
 		constexpr const char *kVersionHelp =
 			"fury version -- print engine version\n"
@@ -511,6 +547,7 @@ namespace fury
 			const std::string topic = argv[2];
 			if (topic == "convert") { std::cout << kConvertHelp; return 0; }
 			if (topic == "info")    { std::cout << kInfoHelp;    return 0; }
+			if (topic == "merge")   { std::cout << kMergeHelp;   return 0; }
 			if (topic == "exec")    { std::cout << kExecHelp;    return 0; }
 			if (topic == "version") { std::cout << kVersionHelp; return 0; }
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
@@ -1540,6 +1577,240 @@ namespace fury
 			return rc;
 		}
 
+		// `fury merge <manifest.json> <output>` -- bake modular static parts
+		// into one mesh per group. Manifest shape: kMergeHelp.
+
+		struct MergePart
+		{
+			std::string file;
+			std::string group;
+			Vector4 position = Vector4(0.0f, 0.0f, 0.0f, 1.0f);
+			Quaternion rotation;
+			Vector4 scale = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
+		};
+
+		bool ReadMergeFloats(const rapidjson::Value &value, float *out, rapidjson::SizeType count,
+			const std::string &where)
+		{
+			if (!value.IsArray() || value.Size() != count)
+			{
+				std::cerr << "fury merge: " << where << " must be an array of " << count << " numbers\n";
+				return false;
+			}
+			for (rapidjson::SizeType i = 0; i < count; ++i)
+			{
+				if (!value[i].IsNumber())
+				{
+					std::cerr << "fury merge: " << where << " must be an array of " << count << " numbers\n";
+					return false;
+				}
+				out[i] = static_cast<float>(value[i].GetDouble());
+			}
+			return true;
+		}
+
+		bool ParseMergeManifest(const rapidjson::Document &doc, const std::string &fallback_name,
+			std::string &name, float &unit_scale, std::vector<MergePart> &parts)
+		{
+			if (!doc.IsObject() || !doc.HasMember("parts") || !doc["parts"].IsArray())
+			{
+				std::cerr << "fury merge: manifest needs a \"parts\" array\n";
+				return false;
+			}
+			name = fallback_name;
+			if (doc.HasMember("name"))
+			{
+				if (!doc["name"].IsString() || doc["name"].GetString()[0] == '\0')
+				{
+					std::cerr << "fury merge: \"name\" must be a non-empty string\n";
+					return false;
+				}
+				name = doc["name"].GetString();
+			}
+			unit_scale = 1.0f;
+			if (doc.HasMember("scale"))
+			{
+				if (!doc["scale"].IsNumber() || doc["scale"].GetDouble() == 0.0)
+				{
+					std::cerr << "fury merge: \"scale\" must be a non-zero number\n";
+					return false;
+				}
+				unit_scale = static_cast<float>(doc["scale"].GetDouble());
+			}
+
+			const auto &entries = doc["parts"].GetArray();
+			if (entries.Empty())
+			{
+				std::cerr << "fury merge: manifest has no parts\n";
+				return false;
+			}
+			for (rapidjson::SizeType i = 0; i < entries.Size(); ++i)
+			{
+				const auto &entry = entries[i];
+				const std::string where = "parts[" + std::to_string(i) + "]";
+				if (!entry.IsObject())
+				{
+					std::cerr << "fury merge: " << where << " must be an object\n";
+					return false;
+				}
+				MergePart part;
+				if (!entry.HasMember("file") || !entry["file"].IsString() || entry["file"].GetString()[0] == '\0')
+				{
+					std::cerr << "fury merge: " << where << " needs a \"file\" string\n";
+					return false;
+				}
+				part.file = entry["file"].GetString();
+				part.group = name;
+				if (entry.HasMember("group"))
+				{
+					if (!entry["group"].IsString() || entry["group"].GetString()[0] == '\0')
+					{
+						std::cerr << "fury merge: " << where << ".group must be a non-empty string\n";
+						return false;
+					}
+					part.group = entry["group"].GetString();
+				}
+				if (entry.HasMember("position") && !ReadMergeFloats(entry["position"], &part.position.x, 3, where + ".position"))
+					return false;
+				if (entry.HasMember("rotation"))
+				{
+					float degrees[3];
+					if (!ReadMergeFloats(entry["rotation"], degrees, 3, where + ".rotation")) return false;
+					part.rotation = MathUtil::EulerRadToQuat(
+						MathUtil::DegreeToRadian(degrees[0]),
+						MathUtil::DegreeToRadian(degrees[1]),
+						MathUtil::DegreeToRadian(degrees[2]));
+				}
+				if (entry.HasMember("scale"))
+				{
+					const auto &value = entry["scale"];
+					if (value.IsNumber())
+					{
+						part.scale = Vector4(static_cast<float>(value.GetDouble()));
+					}
+					else if (!ReadMergeFloats(value, &part.scale.x, 3, where + ".scale"))
+					{
+						return false;
+					}
+				}
+				parts.push_back(std::move(part));
+			}
+			return true;
+		}
+
+		std::shared_ptr<Scene> ImportMergePart(const std::string &path, const std::string &ext)
+		{
+			if (ext == ".gltf" || ext == ".glb")
+			{
+				GltfImporter::Options opts;
+				opts.hdr_target = true;
+				return GltfImporter::Import(path, StemNoExt(path),
+					DirOf(path).empty() ? std::string{} : DirOf(path) + "/", opts);
+			}
+			return LoadSceneForExecImpl(path);
+		}
+
+		int DoMerge(int argc, char **argv)
+		{
+			if (argc != 4 || WantsHelp(argv[2]))
+			{
+				std::cout << kMergeHelp;
+				return argc < 4 ? 1 : 0;
+			}
+			const std::string manifest_path = argv[2];
+			const std::string output = argv[3];
+			const std::string out_ext = ToLowerExt(output);
+			if (out_ext != ".json" && out_ext != ".bin")
+			{
+				std::cerr << "fury merge: output must end in .json or .bin\n";
+				return 1;
+			}
+
+			std::string manifest_text;
+			if (!FileUtil::LoadString(manifest_path, manifest_text))
+			{
+				std::cerr << "fury merge: cannot read manifest '" << manifest_path << "'\n";
+				return 1;
+			}
+			rapidjson::Document doc;
+			doc.Parse(manifest_text.c_str());
+			if (doc.HasParseError())
+			{
+				std::cerr << "fury merge: manifest '" << manifest_path << "' is not valid JSON\n";
+				return 1;
+			}
+
+			std::string name;
+			float unit_scale = 1.0f;
+			std::vector<MergePart> parts;
+			if (!ParseMergeManifest(doc, StemNoExt(output), name, unit_scale, parts)) return 1;
+
+			const std::string out_dir = DirOf(output);
+			const std::string part_dir = DirOf(manifest_path);
+			std::error_code ec;
+			if (!out_dir.empty()) std::filesystem::create_directories(out_dir, ec);
+
+			std::unordered_map<std::string, std::shared_ptr<Scene>> imports;
+			std::vector<StaticMeshMerger::Part> merge_parts;
+			for (const MergePart &part : parts)
+			{
+				const std::filesystem::path file = std::filesystem::path(part.file).is_absolute()
+					? std::filesystem::path(part.file)
+					: std::filesystem::path(part_dir) / part.file;
+				const std::string key = file.lexically_normal().string();
+				const std::string ext = ToLowerExt(key);
+				if (ext != ".gltf" && ext != ".glb" && ext != ".fbx" && ext != ".json" && ext != ".bin")
+				{
+					std::cerr << "fury merge: part '" << part.file
+							  << "' has an unsupported extension (expected .gltf, .glb, .fbx, .json, .bin)\n";
+					return 1;
+				}
+				auto imported = imports.find(key);
+				if (imported == imports.end())
+				{
+					auto part_scene = ImportMergePart(key, ext);
+					if (!part_scene)
+					{
+						std::cerr << "fury merge: failed to import part '" << key << "'\n";
+						return 1;
+					}
+					imported = imports.emplace(key, std::move(part_scene)).first;
+				}
+
+				StaticMeshMerger::Part merge_part;
+				merge_part.Source = imported->second;
+				merge_part.Group = part.group;
+				merge_part.Position = part.position;
+				merge_part.Rotation = part.rotation;
+				merge_part.Scale = part.scale * unit_scale;
+				merge_parts.push_back(std::move(merge_part));
+			}
+
+			StaticMeshMerger::Options options;
+			options.Name = name;
+			options.OutputDirectory = out_dir;
+			options.OutputStem = StemNoExt(output);
+			options.CopyTextures = true;
+			StaticMeshMerger::Result result;
+			if (!StaticMeshMerger::Merge(merge_parts, options, result))
+			{
+				std::cerr << "fury merge: " << result.Error << "\n";
+				return 1;
+			}
+
+			ActiveSceneGuard guard(result.Scene);
+			if (!FileUtil::SaveByExtension(result.Scene, output))
+			{
+				std::cerr << "fury merge: failed to write '" << output << "'\n";
+				return 1;
+			}
+			std::cout << "fury merge: " << parts.size() << " part(s) -> " << result.GroupCount
+					  << " group(s), " << result.VertexCount << " vertices, " << result.TriangleCount
+					  << " triangles, " << result.MaterialCount << " material(s)\n"
+					  << "wrote " << output << "\n";
+			return 0;
+		}
+
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
 		// `furye-cli kraut generate` -- KrautCLI glb export + texture copies +
 		// KrautPreview billboard atlas + per-LOD preview screenshots.
@@ -2196,7 +2467,7 @@ namespace fury
 		if (!arg0) return false;
 		const char *tokens[] = {
 			// fury (player): scene/asset inspection + play only.
-			"convert", "info", "exec", "help", "--help", "-h", "version", "--version", "--console-doc",
+			"convert", "info", "merge", "exec", "help", "--help", "-h", "version", "--version", "--console-doc",
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
 			// furye-cli: editor-side tooling joins the dispatch.
 			"cook", "package", "exec-script", "kraut", "shaderc", "migrate-cluster-lod", "bake-probes",
@@ -2421,6 +2692,7 @@ namespace fury
 			if (sub == "--console-doc")                            return DoConsoleDoc(cli_argc, cli_argv_ptr);
 			if (sub == "convert")                                  return DoConvert(cli_argc, cli_argv_ptr);
 			if (sub == "info")                                     return DoInfo(cli_argc, cli_argv_ptr);
+			if (sub == "merge")                                    return DoMerge(cli_argc, cli_argv_ptr);
 			if (sub == "exec")                                     return DoExec(cli_argc, cli_argv_ptr);
 #if defined(FURY_HEADLESS_CLI) && FURY_HEADLESS_CLI
 			if (sub == "kraut")                                    return DoKraut(cli_argc, cli_argv_ptr);

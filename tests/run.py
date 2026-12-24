@@ -8,6 +8,9 @@ Runs the three automation lanes declared in tests/manifest.json:
   render    windowed `fury <script.lua>` captures, requires display + GPU
 
 Also supports shell/python entries through the explicit `command` form.
+Command/args/requires support binary placeholders {fury}, {furye},
+{furye-cli} and {furye-ui-tests} resolved from --fury* flags or defaults
+(.exe fallback on Windows).
 
 Usage:
   python3 tests/run.py list [--manifest PATH] [--lane L] [--tag T]...
@@ -15,6 +18,7 @@ Usage:
   python3 tests/run.py run  [--manifest PATH] [--lane L] [--tag T]...
                             [--filter SUBSTR]... [--artifacts DIR]
                             [--fury PATH] [--furye PATH] [--furye-cli PATH]
+                            [--furye-ui-tests PATH]
                             [--timeout-multiplier F] [--summary PATH]
                             [--update-baselines]
 
@@ -60,7 +64,8 @@ def log(msg):
 
 
 def display_available():
-    if platform.system() == "Darwin":
+    system = platform.system()
+    if system == "Darwin":
         try:
             out = subprocess.run(
                 ["launchctl", "managername"],
@@ -69,6 +74,32 @@ def display_available():
             return "Aqua" in out.stdout
         except (OSError, subprocess.SubprocessError):
             return False
+    if system == "Windows":
+        # Non-interactive services run on window stations without WSF_VISIBLE.
+        import ctypes
+        from ctypes import wintypes
+
+        class UserObjectFlags(ctypes.Structure):
+            _fields_ = [("fInherit", wintypes.BOOL),
+                        ("fReserved", wintypes.BOOL),
+                        ("dwFlags", wintypes.DWORD)]
+
+        user32 = ctypes.windll.user32
+        user32.GetProcessWindowStation.restype = wintypes.HANDLE
+        user32.GetUserObjectInformationW.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+            wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetUserObjectInformationW.restype = wintypes.BOOL
+        winsta = user32.GetProcessWindowStation()
+        if not winsta:
+            return False
+        info = UserObjectFlags()
+        needed = wintypes.DWORD()
+        ok = user32.GetUserObjectInformationW(
+            winsta, 1, ctypes.byref(info), ctypes.sizeof(info),
+            ctypes.byref(needed))
+        return bool(ok) and bool(info.dwFlags & 0x0001)
     return bool(os.environ.get("DISPLAY"))
 
 
@@ -108,7 +139,7 @@ def selected(tests, lane, tags, filters):
 def check_preconditions(entry, binaries, ctx):
     """Return None if runnable, else a human-readable missing precondition."""
     if entry.get("display") and not display_available():
-        return "display/GPU session unavailable (Aqua/DISPLAY)"
+        return "display/GPU session unavailable"
     for req in entry.get("requires", []):
         path = Path(resolve_placeholders(req, ctx))
         if not path.exists():
@@ -158,6 +189,8 @@ def run_one(entry, binaries, ctx, log_dir, timeout_multiplier):
     env.update(resolve_placeholders(entry.get("env", {}), ctx))
     env.setdefault("FURY_BIN", binaries["fury"])
     env.setdefault("FURY_CLI_BIN", binaries["furye-cli"])
+    env.setdefault("FURY_UI_TESTS_BIN", binaries["furye-ui-tests"])
+    env.setdefault("PYTHON", sys.executable)
     timeout = entry.get("timeout", ctx["default_timeout"])
     timeout = int(timeout * timeout_multiplier)
     expected = entry.get("expected_exit", 0)
@@ -183,10 +216,13 @@ def run_one(entry, binaries, ctx, log_dir, timeout_multiplier):
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
+            if os.name == "nt":
                 proc.kill()
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
             proc.wait()
             rc = None
     result["duration_s"] = round(time.monotonic() - start, 3)
@@ -231,9 +267,17 @@ def cmd_run(args):
     binaries["furye"] = args.furye or binaries.get("furye", "examples/furye")
     binaries["furye-cli"] = (args.furye_cli or binaries.get("furye-cli")
                              or "examples/furye-cli")
+    binaries["furye-ui-tests"] = (args.furye_ui_tests
+                                  or binaries.get("furye-ui-tests")
+                                  or "examples/furye-ui-tests")
     for name, path in binaries.items():
         p = Path(path)
-        binaries[name] = str(p if p.is_absolute() else REPO / p)
+        if not p.is_absolute():
+            p = REPO / p
+        if os.name == "nt" and not p.suffix and not p.exists() \
+                and p.with_name(p.name + ".exe").exists():
+            p = p.with_name(p.name + ".exe")
+        binaries[name] = str(p.resolve())
 
     run_id = time.strftime("%Y%m%d-%H%M%S")
     artifacts = Path(args.artifacts).resolve() if args.artifacts else \
@@ -247,6 +291,11 @@ def cmd_run(args):
         "examples": str(REPO / "examples"),
         "tests": str(REPO / "tests"),
         "artifacts": str(artifacts),
+        "python": sys.executable,
+        "fury": binaries["fury"],
+        "furye": binaries["furye"],
+        "furye-cli": binaries["furye-cli"],
+        "furye-ui-tests": binaries["furye-ui-tests"],
         "rhi": "metal" if platform.system() == "Darwin" else "vulkan",
         "default_timeout": defaults.get("timeout", 120),
     }
@@ -304,6 +353,8 @@ def main(argv):
     run_p.add_argument("--furye", help="path to furye binary")
     run_p.add_argument("--furye-cli", dest="furye_cli",
                        help="path to furye-cli binary")
+    run_p.add_argument("--furye-ui-tests", dest="furye_ui_tests",
+                       help="path to furye-ui-tests binary")
     run_p.add_argument("--timeout-multiplier", type=float, default=1.0)
     run_p.add_argument("--summary", help="extra copy of the summary JSON")
     run_p.add_argument("--update-baselines", action="store_true",

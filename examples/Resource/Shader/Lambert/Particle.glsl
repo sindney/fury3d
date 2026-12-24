@@ -1,8 +1,8 @@
 #version 330
 
 // Particle billboard shader. Samples the bound Material's diffuse
-// texture and multiplies by u_Tint — particles are emissive in v1
-// (no scene-light sampling); see the particle-system spec.
+// texture and multiplies by the particle's interpolated RGBA vertex color.
+// Particles are emissive (no scene-light sampling); see the particle-system spec.
 //
 // Shadow-receive: ONE shadow source per draw (single light picked
 // per-renderer by the pipeline's rankShadowSourcesFor). u_shadow_type:
@@ -35,14 +35,17 @@ uniform mat4 projection_matrix;
 
 in vec3 vertex_position;
 in vec2 vertex_uv;
+in vec4 vertex_color;
 
 out vec2 v_uv;
+out vec4 v_color;
 out float v_view_z;
 out vec3 v_world_pos;
 
 void main()
 {
 	v_uv = vertex_uv;
+	v_color = vertex_color;
 	vec4 worldPos = world_matrix * vec4(vertex_position, 1.0);
 	v_world_pos = worldPos.xyz;
 	vec4 viewPos = invert_view_matrix * worldPos;
@@ -55,6 +58,7 @@ void main()
 #ifdef FRAGMENT_SHADER
 
 in vec2 v_uv;
+in vec4 v_color;
 in float v_view_z;
 in vec3 v_world_pos;
 
@@ -183,7 +187,7 @@ void main()
 #else
 	float sf = 1.0;
 #endif
-	fragment_output = vec4(tex.rgb * u_Tint.rgb * sf, tex.a * u_Tint.a);
+	fragment_output = vec4(tex.rgb * v_color.rgb * u_Tint.rgb * sf, tex.a * v_color.a * u_Tint.a);
 }
 
 #endif

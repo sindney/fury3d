@@ -1,0 +1,1307 @@
+{
+  "name": "CityStatic",
+  "scale": 600,
+  "parts": [
+    {
+      "file": "Parts/roads/road-bend.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        -2400
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1800,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1200,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -600,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-intersection.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        600,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1200,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1800,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-bend.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        -2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        -1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        -1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        -1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        -1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        -1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        -1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        -600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        -600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        -600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-intersection.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1800,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1200,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -600,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-crossroad.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        600,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1200,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1800,
+        600,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-intersection.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        0
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        600
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        1200
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        1800
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-bend.glb",
+      "group": "Roads",
+      "position": [
+        -2400,
+        600,
+        2400
+      ],
+      "rotation": [
+        180,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1800,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -1200,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        -600,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-intersection.glb",
+      "group": "Roads",
+      "position": [
+        0,
+        600,
+        2400
+      ],
+      "rotation": [
+        180,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        600,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1200,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-straight.glb",
+      "group": "Roads",
+      "position": [
+        1800,
+        600,
+        2400
+      ]
+    },
+    {
+      "file": "Parts/roads/road-bend.glb",
+      "group": "Roads",
+      "position": [
+        2400,
+        600,
+        2400
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        -1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        -1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        -600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1800,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -1200,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        -600,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        600,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1200,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        600
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        1200
+      ]
+    },
+    {
+      "file": "Parts/roads/tile-low.glb",
+      "group": "Pavement",
+      "position": [
+        1800,
+        600,
+        1800
+      ]
+    },
+    {
+      "file": "Parts/commercial/building-a.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        -1660.0,
+        612.0,
+        -1660.0
+      ]
+    },
+    {
+      "file": "Parts/commercial/building-e.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        -740.0,
+        612.0,
+        -1660.0
+      ],
+      "scale": 0.72
+    },
+    {
+      "file": "Parts/commercial/building-c.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        -1660.0,
+        612.0,
+        -740.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.92
+    },
+    {
+      "file": "Parts/commercial/building-f.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        -740.0,
+        612.0,
+        -740.0
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ],
+      "scale": 0.88
+    },
+    {
+      "file": "Parts/commercial/building-h.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        740.0,
+        612.0,
+        -1660.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.95
+    },
+    {
+      "file": "Parts/commercial/building-g.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        1660.0,
+        612.0,
+        -1660.0
+      ],
+      "scale": 0.9
+    },
+    {
+      "file": "Parts/commercial/building-d.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        740.0,
+        612.0,
+        -740.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.95
+    },
+    {
+      "file": "Parts/commercial/building-skyscraper-a.glb",
+      "group": "BuildingsCommercial",
+      "position": [
+        1660.0,
+        612.0,
+        -740.0
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ],
+      "scale": 0.72
+    },
+    {
+      "file": "Parts/industrial/building-a.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -1510.341,
+        612.0,
+        770.0
+      ],
+      "scale": 0.78
+    },
+    {
+      "file": "Parts/industrial/building-m.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -1510.0,
+        612.0,
+        1660.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.78
+    },
+    {
+      "file": "Parts/industrial/chimney-medium.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -620.0,
+        612.0,
+        630.0
+      ],
+      "scale": 1.3
+    },
+    {
+      "file": "Parts/industrial/water-tower.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -620.0,
+        612.0,
+        1250.0
+      ],
+      "scale": 0.85
+    },
+    {
+      "file": "Parts/industrial/shipping-container-a.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -790.0,
+        612.0,
+        1825.0
+      ],
+      "scale": 0.88
+    },
+    {
+      "file": "Parts/industrial/shipping-container-b.glb",
+      "group": "BuildingsIndustrial",
+      "position": [
+        -460.0,
+        612.0,
+        1825.0
+      ],
+      "scale": 0.88
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        -270.0,
+        612.0,
+        -1200.0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        -1200.0,
+        612.0,
+        -270.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        -1200.0,
+        612.0,
+        270.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        1200.0,
+        612.0,
+        -270.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        270.0,
+        612.0,
+        1200.0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        1200.0,
+        612.0,
+        270.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        2130.0,
+        612.0,
+        1200.0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        1200.0,
+        612.0,
+        2130.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/light-square-double.glb",
+      "group": "StreetProps",
+      "position": [
+        -2130.0,
+        612.0,
+        1800.0
+      ]
+    },
+    {
+      "file": "Parts/roads/traffic-light.glb",
+      "group": "StreetProps",
+      "position": [
+        -272.0,
+        612.0,
+        -264.548
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ],
+      "scale": 0.9
+    },
+    {
+      "file": "Parts/roads/traffic-light.glb",
+      "group": "StreetProps",
+      "position": [
+        -272.0,
+        612.0,
+        279.452
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ],
+      "scale": 0.9
+    },
+    {
+      "file": "Parts/roads/traffic-light.glb",
+      "group": "StreetProps",
+      "position": [
+        272.0,
+        612.0,
+        -279.452
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.9
+    },
+    {
+      "file": "Parts/roads/traffic-light.glb",
+      "group": "StreetProps",
+      "position": [
+        272.0,
+        612.0,
+        264.548
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 0.9
+    },
+    {
+      "file": "Parts/roads/road-sign-stop.glb",
+      "group": "StreetProps",
+      "position": [
+        -170.0,
+        612.0,
+        -2677.592
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-sign-stop.glb",
+      "group": "StreetProps",
+      "position": [
+        2677.592,
+        612.0,
+        -170.0
+      ]
+    },
+    {
+      "file": "Parts/roads/road-sign-street.glb",
+      "group": "StreetProps",
+      "position": [
+        -316.125,
+        612.0,
+        316.125
+      ]
+    },
+    {
+      "file": "Parts/commercial/detail-parasol-a.glb",
+      "group": "StreetProps",
+      "position": [
+        440.0,
+        612.0,
+        440.0
+      ],
+      "scale": 1.1
+    },
+    {
+      "file": "Parts/commercial/detail-parasol-b.glb",
+      "group": "StreetProps",
+      "position": [
+        1960.0,
+        612.0,
+        440.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 1.1
+    },
+    {
+      "file": "Parts/commercial/detail-parasol-a.glb",
+      "group": "StreetProps",
+      "position": [
+        440.0,
+        612.0,
+        1960.0
+      ],
+      "rotation": [
+        180,
+        0,
+        0
+      ],
+      "scale": 1.1
+    },
+    {
+      "file": "Parts/commercial/detail-parasol-b.glb",
+      "group": "StreetProps",
+      "position": [
+        1960.0,
+        612.0,
+        1960.0
+      ],
+      "rotation": [
+        270,
+        0,
+        0
+      ],
+      "scale": 1.1
+    },
+    {
+      "file": "Parts/commercial/detail-awning.glb",
+      "group": "StreetProps",
+      "position": [
+        274.759,
+        612.0,
+        1180.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 1.2
+    },
+    {
+      "file": "Parts/commercial/detail-awning.glb",
+      "group": "StreetProps",
+      "position": [
+        1874.759,
+        612.0,
+        1180.0
+      ],
+      "rotation": [
+        90,
+        0,
+        0
+      ],
+      "scale": 1.2
+    }
+  ]
+}

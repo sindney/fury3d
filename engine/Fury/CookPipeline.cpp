@@ -42,6 +42,7 @@
 #include "Fury/Material.h"
 #include "Fury/ClusterLodPayloadStore.h"
 #include "Fury/ClusterShaderSources.h"
+#include "Fury/InlineShaderSources.h"
 #include "Fury/ClusterVisibilityShaderSources.h"
 #include "Fury/RHI/Metal/MetalIndirectEncoder.h"
 #include "Fury/Mesh.h"
@@ -702,6 +703,18 @@ namespace fury
 				work.push_back(std::move(item));
 				return true;
 			};
+			auto addInlineGraphics = [&](const std::string &name, const std::string &vsSource,
+				const std::string &fsSource) -> bool {
+				if (!seen.insert(name + "|inline-graphics").second)
+					return true;
+				ShaderWork item;
+				item.input.name = name;
+				item.input.vertexSource = BuildShaderStageSource(vsSource, "VERTEX_SHADER", {}, false, debugOverlay);
+				item.input.fragmentSource = BuildShaderStageSource(fsSource, "FRAGMENT_SHADER", {}, false, debugOverlay);
+				item.shader = name;
+				work.push_back(std::move(item));
+				return true;
+			};
 			auto loadJson = [](const std::string &path, rapidjson::Document &doc) -> bool {
 				std::string text;
 				if (!FileUtil::LoadString(path, text))
@@ -783,6 +796,11 @@ namespace fury
 				return false;
 			if (!addSource("ClusterSelect", ClusterSelectShaderSource, {})
 				|| !addSource("ClusterCull", ClusterCullShaderSource, {}))
+				return false;
+			// Compile the shared runtime-created debug/grid sources into WebGPU WGSL.
+			if (!addInlineGraphics("DebugShader", DebugShaderVsSource,
+				std::string(DebugShaderDepthFsSource) + DebugShaderFsSource)
+				|| !addInlineGraphics("EditorGridShader", EditorGridVsSource, EditorGridFsSource))
 				return false;
 			if (!addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_PACKED64" }, "VisibilitySoftware64", true)
 				|| !addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_COMPAT32" }, "VisibilitySoftware32", true)

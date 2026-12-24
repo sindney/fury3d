@@ -371,6 +371,14 @@ namespace fury
 					if (auto em = s.GetEntityManager()) return em->Add(m);
 					return false;
 				},
+				"AddTexture", [](Scene &s, const Texture::Ptr &t) {
+					if (auto em = s.GetEntityManager()) return em->Add(t);
+					return false;
+				},
+				"AddAnimationClip", [](Scene &s, const AnimationClip::Ptr &c) {
+					if (auto em = s.GetEntityManager()) return em->Add(c);
+					return false;
+				},
 				// Name lookup for particle system assets -- smoke tests and
 				// automation assert against these (there is no generic
 				// EntityManager.Get exposed to Lua).
@@ -1259,7 +1267,7 @@ namespace fury
 					[](const std::string &n) { return AnimationClip::Create(n); },
 					[](const std::string &n, int tps) { return AnimationClip::Create(n, tps); }),
 				"GetName",           &AnimationClip::GetName,
-				"SetName",           &AnimationClip::SetName,
+				"SetName",           [](AnimationClip &c, const std::string &name) { c.SetName(name); },
 				"GetDuration",       &AnimationClip::GetDuration,
 				"GetTicksPerSecond", &AnimationClip::GetTicksPerSecond,
 				"GetSpeed",          &AnimationClip::GetSpeed,
@@ -2817,6 +2825,9 @@ namespace fury
 				EM_ASM({ window.Fury.fatal(UTF8ToString($0), UTF8ToString($1)); }, phase.c_str(), message.c_str());
 				emscripten_cancel_main_loop();
 			};
+			web_tbl["Mark"] = [](const std::string& name) {
+				EM_ASM({ window.Fury.mark(UTF8ToString($0)); }, name.c_str());
+			};
 #endif
 
 			// --- Engine.run ---------------------------------------------------
@@ -3665,7 +3676,7 @@ namespace fury
 				"Create", &Material::Create,
 				sol::base_classes, sol::bases<Entity, Serializable>(),
 				"GetName", &Material::GetName,
-				"SetName", &Material::SetName,
+				"SetName", [](Material &m, const std::string &name) { m.SetName(name); },
 				"IsOpaque", &Material::GetOpaque,
 				"SetOpaque", &Material::SetOpaque,
 				"GetAlphaMode", [](const Material &mat) { return static_cast<int>(mat.GetAlphaMode()); },
@@ -3694,12 +3705,13 @@ namespace fury
 					auto tex = mat.GetTexture(key);
 					return tex && tex->IsSRGB();
 				},
-				"SetTexture", [](Material &mat, const std::string &key, const std::string &path) {
+				"SetTexture", [](Material &mat, const std::string &key, const std::string &path) -> Texture::Ptr {
 					auto tex = Texture::Create(key);
 					// Resolve/decode on the game thread; CreateFromImage queues the
 					// upload before the next frame submission when threaded.
 					tex->CreateFromImage(path, true, true);
 					mat.SetTexture(key, tex);
+					return tex;
 				},
 				"GetUniform", [](Material &mat, const std::string &key, sol::this_state s) -> sol::object {
 					auto u = mat.GetUniform(key);

@@ -83,7 +83,7 @@ Current and future renderers, including `feature/visibility-buffer`, must use th
 Generate the representative gallery from `examples/`:
 
 ```sh
-./fury exec Projects/feature/feature.bin Projects/feature/setup_streaming_gallery.lua
+./fury exec Projects/city/city.bin Projects/feature/setup_streaming_gallery.lua
 ```
 
 The scene contains four streamed meshes, including 103-submesh Sponza content. The deterministic tour is `tests/lua/scenes/streaming_gallery.lua`; focused texture, mesh, instanced, island, immediate, and pak lanes are registered in `tests/manifest.json`.

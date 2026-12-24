@@ -4,9 +4,10 @@
 Measures the runtime bench line (FURY_CLUSTER_BENCH=1, emitted every 120
 frames by DeferredPipeline; frames 1..120 averaged, uncapped via
 FURY_MAX_FPS=0, screenshot at frame 120 ends the run) plus on-demand
-cluster statistics from --gpu-dump at frame 30, for the feature tank
-scene and Sponza, in legacy (FURY_CLUSTER_LOD=0) and cluster
-(FURY_CLUSTER_LOD=1) modes.
+cluster statistics from --gpu-dump at frame 30, for the tank fixture
+(tests/lua/_fixtures/tank_cluster/tank_cluster.bin: six tank nodes
+sharing the Tank.005 mesh plus Ground/Sun/KeySpot/MainCamera) and Sponza,
+in legacy (FURY_CLUSTER_LOD=0) and cluster (FURY_CLUSTER_LOD=1) modes.
 
 GPU time is NOT available on the Metal backend (GpuZoneScope only wires
 Vulkan/GL Tracy contexts; Metal GPU timestamps are unavailable on this
@@ -45,7 +46,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 SCENES = {
     "feature": {
-        "scene": "Projects/feature/feature.bin",
+        "scene": "../tests/lua/_fixtures/tank_cluster/tank_cluster.bin",
         "cam": "15,8,17,41.43,-15.82,5000",
         "note": "deterministic near tank pose (matches cluster_lod_render.py CAM_NEAR)",
     },
@@ -56,10 +57,11 @@ SCENES = {
                 "mesh Mesh_0 has 103 submeshes > MaxSubmeshes(8): full legacy fallback",
     },
     "dense": {
-        "scene": "Projects/feature/feature.bin",
+        "scene": "../tests/lua/_fixtures/tank_cluster/tank_cluster.bin",
         "cam": "15,8,17,41.43,-15.82,5000",
         "dense": 48,
-        "note": "48 extra 0.15-scale tank instances sharing five materials; dense/subpixel multi-material benchmark",
+        "note": "48 extra 0.15-scale tank instances sharing three tank materials; "
+                "dense/subpixel multi-material benchmark",
     },
 }
 

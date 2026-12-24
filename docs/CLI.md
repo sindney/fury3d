@@ -16,10 +16,10 @@ share the same router; the binary decides what `argv[1]` may do.
 `fury` inspects `argv[1]` before any window or engine initialization:
 
 1. If `argv[1]` is a known CLI subcommand token (`convert`, `info`,
-   `exec`, `help`, `--help`, `-h`, `version`, `--version`),
+   `merge`, `exec`, `help`, `--help`, `-h`, `version`, `--version`),
    `main()` dispatches to `fury::Cli::Run`. The CLI path is **pure C++
    asset workflows**: no native window opens, `Engine::Initialize` is never
-   called, no Lua VM is created on the `convert` / `info` paths. The
+   called, no Lua VM is created on the `convert` / `info` / `merge` paths. The
    `exec` path is a special case - it creates a short-lived `sol::state`
    and runs a Lua script against a loaded scene, but it still does NOT
    open a window, NOT call `Engine::Initialize`, and NOT create an
@@ -188,8 +188,8 @@ before the engine exits). True offscreen rendering is out of scope for v1.
 
 # furye: open per-asset editor windows at startup (arg[2] = comma-separated
 # type:name list; types: particle, mesh) for headless editor verification.
-./furye Editor.lua Projects/outdoor/outdoor_water.bin \
-  particle:FireEmber,mesh:Feu --screenshot /tmp/editors.png --screenshot-frame 90
+./furye Editor.lua Projects/city/city.bin \
+  particle:SmokePlume --screenshot /tmp/editors.png --screenshot-frame 90
 ```
 
 ## Console and GPU capture
@@ -393,8 +393,8 @@ and proceeds without scaling — so it's safe to leave in scripted batches.
 # Binary glTF → human-readable engine .json
 ./fury convert gltf character.glb character.json
 
-# FBX → engine .bin (chained via FBX2glTF)
-./fury convert fbx examples/Projects/samples/james/james.fbx /tmp/james.bin
+# FBX -> engine .bin (chained via FBX2glTF)
+./fury convert fbx examples/Projects/samples/tank/tank.fbx /tmp/tank.bin
 
 # FBX → glTF only (no engine chain)
 ./fury convert fbx in.fbx out.glb
@@ -439,6 +439,68 @@ round-trip-verification use case.)
 `info` is the agent-friendly inspection tool. Pair it with `convert` to
 verify that a glTF input and its converted engine output have matching
 counts (modulo expected differences from PBR-discarded fields).
+
+### `fury merge` -- bake modular static parts into one mesh per group
+
+```
+fury merge <manifest.json> <output.json|.bin>
+```
+
+Bakes a kit-bash manifest of modular static parts (roads, buildings,
+props) into a single engine scene: one static mesh per `group`, with
+every part's position * rotation * scale baked into the shared vertex
+buffer. Parts import through the same chain as `convert` (.gltf / .glb /
+.fbx / engine .json / .bin; FBX chains through FBX2glTF).
+
+**Manifest format:**
+
+```json
+{
+    "name": "City",               // optional; default: output file stem
+    "scale": 100,                 // optional uniform scale on every part
+    "parts": [
+        { "file": "parts/road.glb", // relative to the manifest's directory
+          "group": "Roads",        // optional; default: name
+          "position": [0, 0, 0],   // optional
+          "rotation": [0, 90, 0],  // optional yaw/pitch/roll in degrees
+          "scale": 1 }             // optional; number or [x, y, z]
+    ]
+}
+```
+
+**Behavior:**
+
+- Each distinct part file is imported once, and every placement is baked
+  by position * rotation * scale into one static mesh per group. Each
+  group becomes a node with a MeshRender and one submesh per distinct
+  source material.
+- Materials that agree on name, textures, uniforms, and render flags are
+  shared across parts and groups, renamed '<name>_<material>'.
+- Textures are copied next to the output as '<output>_<file>' so the
+  merged scene is self-contained.
+- Each merged mesh gets cluster LOD payloads generated through the DDC
+  (the same builder the runtime import path uses).
+- Skinned meshes are rejected with a clear error naming the part and
+  node: merge is for static content, import characters through the
+  normal scene path.
+
+**Output format** is inferred from the extension (`.json` human-readable,
+`.bin` LZ4-compressed). Geometry merging lives in `StaticMeshMerger` for
+reuse by the editor GUI; only the `fury merge` manifest front end is exposed
+for now.
+
+**Exit codes:** 0 success, 1 user error (bad manifest, unsupported part
+extension, skinned part), 2 internal error.
+
+**Example:**
+
+```bash
+# Bake the Kenney city-kit manifest into the self-contained static scene.
+./fury merge Projects/city/city.merge.json Projects/city/city_static.bin
+
+# Assemble the city showcase from the merged scene (headless).
+./fury exec Projects/city/city_static.bin Projects/city/setup_city_scene.lua
+```
 
 ### `fury exec` — load a scene and run a Lua script against it (headless)
 
@@ -514,7 +576,7 @@ screenshots, or GUI should use the Lua launcher path with `--screenshot`
 ./fury exec examples/Resource/Scene/scene.json tests/lua/scene_smoke_iterate.lua
 
 # Round-trip a scene through JSON/BIN and compare semantic state.
-./fury exec examples/Projects/feature/feature.bin tests/lua/scene_archive_roundtrip.lua examples/Projects/feature/feature.bin /tmp/feature-archive
+./fury exec examples/Projects/city/city.bin tests/lua/scene_archive_roundtrip.lua examples/Projects/city/city.bin /tmp/city-archive
 
 # Generate LODs and save to a new scene file.
 ./fury exec examples/Resource/Scene/scene.json examples/GenLod.lua --all /tmp/out.json
@@ -647,9 +709,9 @@ conventions and adds the cook/package pipeline plus editor-script
 execution. It never falls through to the Lua launcher: no-args prints
 the top-level help and exits 0; unknown `argv[1]` exits 1 with an error.
 
-Subcommand inventory: `cook`, `package`, `convert`, `info`, `exec`,
-`exec-script`, `kraut`, `render-mesh`, `migrate-cluster-lod`, `help`, `version`. `convert`,
-`info`, `exec`, `kraut`, and `version` behave exactly as on `fury` (see
+Subcommand inventory: `cook`, `package`, `convert`, `info`, `merge`,
+`exec`, `exec-script`, `kraut`, `render-mesh`, `migrate-cluster-lod`, `help`, `version`. `convert`,
+`info`, `merge`, `exec`, `kraut`, and `version` behave exactly as on `fury` (see
 the sections above); `exec` additionally accepts a `.pak` scene (mount,
 load the boot entry). `render-mesh` is the exception to "headless": it
 needs a GL context and opens a short-lived hidden window.

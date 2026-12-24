@@ -17,15 +17,17 @@ cd examples
 ./fury FeatureGame.lua hdr=1
 ```
 
-FeatureGame loads `Projects/feature/feature.bin`: tanks, Fox and james skeletal
-animation, fire and smoke particles, directional CSM/point/spot lighting, PBR,
+FeatureGame loads `Projects/city/city.bin`: the merged Kenney city on an
+island, mini and cube-human skeletal animation, node-animated cube pets,
+fire and smoke particles, directional CSM and shadowed street lights, PBR,
 and a small RmlUi overlay. Both HDR modes use the same scene and camera. The
 `FEATUREGAME_HDR=0|1` environment variable is an alternative to the argument.
 
 Rebuild the scene from canonical sources with:
 
 ```bash
-./fury exec Projects/samples/fox/Fox.gltf Projects/feature/setup_feature_scene.lua
+./fury merge Projects/city/city.merge.json Projects/city/city_static.bin
+./fury exec Projects/city/city_static.bin Projects/city/setup_city_scene.lua
 ```
 
 ## IslandGame
@@ -64,16 +66,48 @@ It provides open, covered, seam, thin-wall, and static/dynamic receiver cameras,
 plus probe on/off and noon/sunset scenarios. See `Projects/sponza_gi/README.md`
 for scene generation, headless bake, captures, memory statistics, and packaging.
 
+## City
+
+```bash
+./fury merge Projects/city/city.merge.json Projects/city/city_static.bin
+./fury exec Projects/city/city_static.bin Projects/city/setup_city_scene.lua
+./fury Projects/city/city.bin
+```
+
+City is a self-contained showcase assembled from Kenney CC0 modular kits
+(city-kit roads, commercial, and industrial, mini characters, and cube pets).
+The first command bakes the manifest into `city_static.bin`: one merged
+static mesh per group (Roads, Pavement, BuildingsCommercial,
+BuildingsIndustrial, StreetProps), with materials shared across groups,
+textures copied next to the output, and cluster LOD payloads written for
+every merged mesh. The second command assembles the showcase scene
+`city.bin` on top of it: splat-mapped island terrain with an infinite
+ocean, a static 08:00 SkyAtmosphere with clouds and a shadowed sun, nine
+shadowed street point lights, a factory smoke plume, two mini skinned
+humans, a 45-joint cube human driven by separately imported animation
+files, and node-animated cube pets, all with idle defaults.
+
+Regenerate the merge manifest, island heightfield, and splat textures
+from kit sources with, from the repository root:
+
+```bash
+python examples/Projects/city/generate_city_assets.py --kits /path/to/kits
+```
+
+`--kits` only needs the downloaded Kenney kit folders when refreshing
+the committed `Parts/` copies. `fury merge` is documented in
+`docs/CLI.md`.
+
 ## Editor and retained samples
 
 - `./furye Editor.lua` opens the editor; `./fury Player.lua` is the generic
   player launcher used by play mode.
-- `Projects/outdoor/` retains focused terrain, sky, water, buoyancy, particle,
-  and physics fixtures plus their setup scripts.
+- `Projects/city/` owns the merged city, its source parts, character rigs,
+  island terrain, and smoke particle fragment.
 - `Projects/ocean/ocean_base.bin`, `ocean_infinite.bin`, and `ocean_lake.bin`
   retain the smaller ocean authoring stages.
-- `Projects/samples/` contains the canonical tank, Fox, james, glass, and
-  Sponza source assets. Do not duplicate these models into consuming projects.
+- `Projects/samples/` contains the canonical tank, glass, and Sponza source
+  assets. Do not duplicate these models into consuming projects.
 - `GenLod.lua` attaches generated LOD chains to a loaded scene and optionally
   saves a new scene.
 

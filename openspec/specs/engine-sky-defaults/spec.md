@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Ship the atmosphere shaders and sky textures that `SkyAtmosphere` needs as engine-default files so any project can enable a sky without copying assets out of the outdoor project.
+Ship the atmosphere shaders and sky textures that `SkyAtmosphere` needs as engine-default files so any project can enable a sky without importing project-local sky assets.
 
 ## Requirements
 
@@ -20,13 +20,13 @@ The `Shader::Compile` include resolver keeps relative `#include` paths working: 
 
 ### Requirement: Cloud and moon textures live in `examples/Resource/Texture/Sky/`
 
-The two textures the `SkyAtmosphere` component loads for the cloud field and moon disc (`cloud_noise.png` and `moon.png`) SHALL live at `examples/Resource/Texture/Sky/`. They SHALL be byte-identical copies of the outdoor project's `Terrain/cloud_noise.png` and `moon.png` files.
+The two textures the `SkyAtmosphere` component loads for the cloud field and moon disc (`cloud_noise.png` and `moon.png`) SHALL live at `examples/Resource/Texture/Sky/`. These engine-default files are the maintained canonical copies; projects reference them through `Engine/Texture/Sky/` rather than keeping project-local duplicates.
 
 #### Scenario: project uses engine-default textures via path prefix
 
 - **WHEN** a project's setup script sets `sky:SetCloudNoisePath("Engine/Texture/Sky/cloud_noise.png")` and `sky:SetMoonTexturePath("Engine/Texture/Sky/moon.png")`
 - **THEN** `Scene::ResolveAsset` routes them to `<cwd>/Resource/Texture/Sky/{cloud_noise.png,moon.png}`
-- **AND** the runtime matches the pre-promotion pixel result
+- **AND** the sky loads both textures from the engine-default files
 
 #### Scenario: project overrides via the existing setters
 

@@ -2,7 +2,7 @@
 --
 -- Usage:
 --   ./fury Player.lua <scene.bin>          (what the editor's Play button spawns)
---   ./fury Player.lua Projects/outdoor/outdoor_physics.bin
+--   ./fury Player.lua Projects/city/city.bin
 --
 -- Contract (play-mode spec):
 --   * apply the boot scene's config before Engine.run (startup settings)

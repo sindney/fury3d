@@ -102,7 +102,8 @@ foreach(_FURY_WEB_HOST_SOURCE
 	Gui.cpp
 	KrautConverter.cpp
 	MeshStreamImport.cpp
-	ProbeTracer.cpp)
+	ProbeTracer.cpp
+	StaticMeshMerger.cpp)
 	list(REMOVE_ITEM FURY_WEB_SRC ${PROJECT_SOURCE_DIR}/Fury/${_FURY_WEB_HOST_SOURCE})
 endforeach()
 list(APPEND FURY_WEB_SRC

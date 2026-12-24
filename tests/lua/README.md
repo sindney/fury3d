@@ -14,7 +14,10 @@ lane and display requirements:
 location; they call `Engine.run` and require a display/GPU. `gen_lod.lua` moved
 to `examples/GenLod.lua` and remains headless-safe. The `fury exec` contract is
 documented in `docs/CLI.md`; see `tests/lua/scenes/README.md` for windowed
-harnesses and `tests/README.md` for aggregate commands.
+harnesses and `tests/README.md` for aggregate commands. The city showcase's
+`examples/Projects/city/setup_city_scene.lua` is an authoring script that runs
+against the `fury merge` output; the merge command is documented in
+`docs/CLI.md`.
 
 ## Naming convention
 
@@ -38,7 +41,9 @@ may omit the prefix.
   clone texture identity, and malformed/compatibility cases in isolated dirs.
 - `scene_component_registry.lua` — every registered component type, including
   typed Transform persistence and strict component-field validation.
-- `scene_sample_scenes.lua` — canonical feature and island content guards.
+- `city_scene.lua` — canonical city content, animation, vegetation, particle,
+  and save/reload guards.
+- `scene_sample_scenes.lua` — bundled sample scene content guards.
 - `scene_asset_path_identity.lua` — merged unique-path-identity invariant
   covering both the bundled `ocean_island.bin` (legacy collapse) and a
   synthetic Terrain scene (deliberate duplicate). Replaces the prior
@@ -46,7 +51,7 @@ may omit the prefix.
 - `physics_smoke.lua` — `BodySetup` box drop + rest + save/reload.
 - `terrain_physics.lua` — Terrain heightfield + chunk-meshes-excluded
   invariant.
-- `terrain_sky_scene.lua` — outdoor_terrain.bin Sky + Terrain assertions.
+- `terrain_sky_scene.lua` - city.bin Sky + Terrain assertions.
 - `buoyancy_smoke.lua` — `BuoyancyComponent` flat / wave / save/reload.
 - `ocean_scene_roundtrip.lua` — every `OceanComponent` field round-trip.
 - `ocean_asset_flow.lua` — `OceanWaves` transferred through `MergeInto`.

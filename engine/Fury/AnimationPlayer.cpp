@@ -20,6 +20,7 @@
 #include "Fury/Transform.h"
 #include "Fury/Vector4.h"
 
+#include <algorithm>
 #include <functional>
 
 namespace fury
@@ -80,6 +81,14 @@ namespace fury
 			ar.LeaveArray();
 		}
 
+		std::vector<std::string> playingNames;
+		if (ar.IsSaving())
+		{
+			for (const auto &state : m_States)
+				if (state && state->IsEnabled()) playingNames.push_back(state->GetName());
+		}
+		ar.Transfer("playing", playingNames, ArchiveFieldPolicy::Optional, true);
+
 		if (!ar.IsLoading() || !ar.IsValid()) return;
 		m_States.clear();
 		for (const auto &clipName : clipNames)
@@ -88,6 +97,7 @@ namespace fury
 			{
 				auto state = AnimationState::Create(clipName, clip);
 				state->SetWrapMode(m_DefaultWrapMode);
+				state->SetEnabled(std::find(playingNames.begin(), playingNames.end(), clipName) != playingNames.end());
 				m_States.push_back(state);
 			}
 			else

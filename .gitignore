@@ -36,9 +36,26 @@ compile_commands.json
 # CWD-resolved Resource/ tree sits next to it. Runtime artifacts:
 /examples/Log.txt
 /examples/fury
+/examples/fury.exe
 /examples/furye
+/examples/furye.exe
 /examples/furye-cli
+/examples/furye-cli.exe
 /examples/furye-ui-tests
+/examples/furye-ui-tests.exe
+/examples/KrautCLI.exe
+/examples/KrautPreview.exe
+/examples/tracy-capture.exe
+/examples/tracy-profiler.exe
+/examples/slang.exe
+/examples/slangc.exe
+/examples/slangd.exe
+/examples/slangi.exe
+/examples/*.dll
+/examples/gfx.slang
+/examples/slang.slang
+/examples/slang-standard-module-*/
+/examples/crash_trace.txt
 # Staged MoltenVK payload version marker (copied next to the binaries)
 /examples/.pinned-version
 /examples/ktx
@@ -115,6 +132,8 @@ Desktop.ini
 *.swp
 *.swo
 *~
+__pycache__/
+*.pyc
 
 # ImGui runtime layout state
 imgui.ini
@@ -134,6 +153,8 @@ examples/Projects/samples/*/*.json
 # ... except a scene's sibling config file, which the engine reads.
 !examples/Projects/*/*.config.json
 !examples/Projects/samples/*/*.config.json
+# The city merge manifest is source, not an editor JSON scene shadow.
+!examples/Projects/city/city.merge.json
 
 # Per-user settings file written by game demos (Options panel persistence)
 examples/Projects/*/game_settings.cfg

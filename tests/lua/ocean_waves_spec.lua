@@ -7,7 +7,7 @@
 -- payload agreement at exact texel centers.
 --
 -- Usage:
---   ./fury exec Projects/outdoor/outdoor_water.bin tests/lua/ocean_waves_spec.lua
+--   ./fury exec Projects/city/city.bin tests/lua/ocean_waves_spec.lua
 -- (the exec scene arg is required by the CLI but unused - the script builds
 -- its own scene)
 

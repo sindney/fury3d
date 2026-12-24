@@ -36,6 +36,7 @@ namespace fury
 			m_DynamicMeshes[i] = Mesh::Create("ParticleDynamicMesh:" + m_Name);
 			m_DynamicMeshes[i]->Positions.SetBufferUsage(RHIBufferUsage::DYNAMIC);
 			m_DynamicMeshes[i]->UVs.SetBufferUsage(RHIBufferUsage::DYNAMIC);
+			m_DynamicMeshes[i]->Colors.SetBufferUsage(RHIBufferUsage::DYNAMIC);
 			m_DynamicMeshes[i]->Indices.SetBufferUsage(RHIBufferUsage::DYNAMIC);
 		}
 	}
@@ -164,9 +165,11 @@ namespace fury
 
 		std::vector<float> positions;
 		std::vector<float> uvs;
+		std::vector<float> colors;
 		std::vector<unsigned int> indices;
 		positions.reserve(particles.size() * 4 * 3);
 		uvs.reserve(particles.size() * 4 * 2);
+		colors.reserve(particles.size() * 4 * 4);
 		indices.reserve(particles.size() * 6);
 
 		unsigned int alive = 0;
@@ -189,6 +192,10 @@ namespace fury
 				positions.push_back(p.position.x + (rightL.x * rx + upL.x * ry) * half);
 				positions.push_back(p.position.y + (rightL.y * rx + upL.y * ry) * half);
 				positions.push_back(p.position.z + (rightL.z * rx + upL.z * ry) * half);
+				colors.push_back(p.color.r);
+				colors.push_back(p.color.g);
+				colors.push_back(p.color.b);
+				colors.push_back(p.color.a);
 			}
 
 			uvs.push_back(0.0f); uvs.push_back(0.0f);
@@ -208,9 +215,11 @@ namespace fury
 
 		dynamicMesh->Positions.Data = std::move(positions);
 		dynamicMesh->UVs.Data = std::move(uvs);
+		dynamicMesh->Colors.Data = std::move(colors);
 		dynamicMesh->Indices.Data = std::move(indices);
 		dynamicMesh->Positions.SetDirty();
 		dynamicMesh->UVs.SetDirty();
+		dynamicMesh->Colors.SetDirty();
 		dynamicMesh->Indices.SetDirty();
 		// Mesh-level dirty flag (inherited Buffer::m_Dirty) is what
 		// actually triggers Shader::BindMesh's UpdateBuffer -- without
@@ -340,35 +349,7 @@ namespace fury
 
 	void ParticleRenderer::FinishDraw(const std::shared_ptr<Shader> &shader, const ParticleShadowInfo *shadow)
 	{
-		// v1 single per-emitter tint: average of the first few live
-		// particles' colors (per-particle color is CPU-side only).
-		auto system = m_System.lock();
-		Color tint(0.0f, 0.0f, 0.0f, 0.0f);
-		unsigned int n = 0;
-		if (system)
-		{
-			for (const auto &p : system->GetParticles())
-			{
-				if (!p.alive) continue;
-				tint.r += p.color.r;
-				tint.g += p.color.g;
-				tint.b += p.color.b;
-				tint.a += p.color.a;
-				if (++n >= 16) break;
-			}
-		}
-		if (n > 0)
-		{
-			tint.r /= static_cast<float>(n);
-			tint.g /= static_cast<float>(n);
-			tint.b /= static_cast<float>(n);
-			tint.a /= static_cast<float>(n);
-		}
-		else
-		{
-			tint = Color::White;
-		}
-		shader->BindFloat("u_Tint", tint.r, tint.g, tint.b, tint.a);
+		shader->BindFloat("u_Tint", 1.0f, 1.0f, 1.0f, 1.0f);
 
 		// Shadow binds -- only meaningful on the SHADOW variant picked
 		// in BindForDraw (the plain variant declares no shadow
@@ -441,31 +422,6 @@ namespace fury
 		if (!diffuse)
 			return 0;
 
-		// v1 single per-emitter tint: average of the first few live
-		// particles' colors (per-particle color is CPU-side only).
-		Color tint(0.0f, 0.0f, 0.0f, 0.0f);
-		unsigned int n = 0;
-		for (const auto &p : system->GetParticles())
-		{
-			if (!p.alive) continue;
-			tint.r += p.color.r;
-			tint.g += p.color.g;
-			tint.b += p.color.b;
-			tint.a += p.color.a;
-			if (++n >= 16) break;
-		}
-		if (n > 0)
-		{
-			tint.r /= static_cast<float>(n);
-			tint.g /= static_cast<float>(n);
-			tint.b /= static_cast<float>(n);
-			tint.a /= static_cast<float>(n);
-		}
-		else
-		{
-			tint = Color::White;
-		}
-
 		if (auto owner = m_Owner.lock())
 		{
 			out.worldMatrix = owner->GetWorldMatrix();
@@ -475,7 +431,7 @@ namespace fury
 		}
 		out.mesh = m_DynamicMeshes[parity];
 		out.diffuse = diffuse;
-		out.tint = tint;
+		out.tint = Color::White;
 		out.receiveShadows = system->GetRenderer().receiveShadows;
 		out.blendMode = m_BlendMode;
 		out.aliveCount = alive;

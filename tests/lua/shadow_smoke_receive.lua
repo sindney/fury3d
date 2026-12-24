@@ -3,8 +3,8 @@
 --
 -- Verifies the scene shapes its shadow sources the way the new
 -- shadow-receive pipeline expects (smoke test, not visual):
---   1. outdoor_water has lights (DefaultSun + Fire present) — the
---      canonical 1 dir + N point setup.
+--   1. city.bin has lights (DefaultSun + 9 shadowed street lights) -
+--      the canonical 1 dir + N point setup.
 --   2. Each ParticleRenderer resolves its ParticleSystem (the new
 --      path runs per-renderer in the particle block; must not
 --      have broken name-based system resolution).
@@ -13,16 +13,14 @@
 --      test already covers but we re-prove here from a different
 --      angle.
 --
--- NOTE: the Fire light's enum type as encoded into the bin file
--- can drift from the JSON (`light_type: "point"` in JSON, but
--- the active `.bin` was last re-encoded when DefaultSun only had
--- cast_shadows set, and the Fire point/dir tag may not have been
--- re-cooked). Visual ground-truth verification is the user's job;
--- this smoke test only proves the new code paths don't crash the
--- scene/particle system on load + resolve.
+-- NOTE: point-light enum types as encoded into bin files can drift
+-- from what JSON round-trips suggest (light_type: "point" in JSON vs
+-- the tag last cooked into the .bin). Visual ground-truth
+-- verification is the user's job; this smoke test only proves the new
+-- code paths don't crash the scene/particle system on load + resolve.
 --
 -- Usage (from examples/):
---   ./fury exec Projects/outdoor/outdoor_water.bin /abs/path/shadow_smoke_receive.lua
+--   ./fury exec Projects/city/city.bin /abs/path/shadow_smoke_receive.lua
 
 local function fail(msg)
     io.stderr:write("smoke_shadow_receive: FAIL: " .. msg .. "\n")

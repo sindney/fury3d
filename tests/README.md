@@ -24,6 +24,23 @@ python3 -I tests/run.py list --lane render --filter island
 The runner uses existing binaries and never builds or replaces them. Override
 binary locations with `--fury`, `--furye`, and `--furye-cli` when needed.
 
+## Python dependencies
+
+Most tests are stdlib-only. `foliage_lod_assets` also requires LZ4, NumPy, and
+Pillow. Install the complete test dependency set into an isolated environment
+from the repository root:
+
+```bash
+python -m venv test-artifacts/python-venv
+test-artifacts/python-venv/Scripts/python -m pip install -r tests/requirements.txt
+test-artifacts/python-venv/Scripts/python -I tests/run.py run --lane headless \
+  --fury examples/fury.exe --furye-cli examples/furye-cli.exe \
+  --artifacts test-artifacts/headless
+```
+
+On macOS/Linux, use `test-artifacts/python-venv/bin/python`. The runner invokes
+manifest Python scripts with the same interpreter used to start it.
+
 ## Run lanes
 
 ```bash
@@ -68,17 +85,27 @@ Canonical scenes are checked in. Rebuild them only when authoring content
 changes, from `examples/`:
 
 ```bash
-./fury exec Projects/samples/fox/Fox.gltf Projects/feature/setup_feature_scene.lua
+./fury merge Projects/city/city.merge.json Projects/city/city_static.bin
+./fury exec Projects/city/city_static.bin Projects/city/setup_city_scene.lua
 ./fury exec Projects/ocean/ocean_base.bin Projects/ocean/setup_ocean_island.lua
 ./fury Projects/ocean/populate_island_grass.lua /tmp/ocean_island_grass.bin
 cp /tmp/ocean_island_grass.bin Projects/ocean/ocean_island.bin
 ./fury exec Projects/ocean/ocean_island.bin Projects/ocean/setup_ocean_island_trees.lua
 ```
 
+The city showcase rebuild exercises the merge pipeline headlessly: the
+manifest bakes to the self-contained static scene, then the setup script
+assembles `city.bin` on top of it.
+
+```bash
+./fury merge Projects/city/city.merge.json Projects/city/city_static.bin
+./fury exec Projects/city/city_static.bin Projects/city/setup_city_scene.lua
+```
+
 `GenLod.lua` is a general scene-authoring tool, not a regression guard:
 
 ```bash
-./fury exec Projects/feature/feature.bin GenLod.lua --all /tmp/feature_lod.bin
+./fury exec Projects/city/city.bin GenLod.lua --all /tmp/city_lod.bin
 ```
 
 The Kraut import check requires `/tmp/kraut_gen/PalmTree2.bin`; the runner
@@ -213,7 +240,7 @@ image parity, and frame-30 semantic output. The capture command uses
 
 ## Geometry cluster LOD comparisons
 
-Run the reusable feature-scene comparison from the repository root:
+Run the reusable tank-fixture comparison from the repository root:
 
 ```bash
 python3 -I tests/cluster_lod_render.py --backend metal --artifacts /tmp/cluster-lod-metal
@@ -236,7 +263,7 @@ process. `--gpu-dump` adds on-demand selected, visible, command, triangle,
 batch, argument, and Metal execution-range diagnostics without normal-frame
 readback. See [Geometry cluster LOD](../docs/CLUSTER_LOD.md) for backend contracts and open platform lanes.
 
-Run the real feature scene from an isolated pak with no source assets or host
+Run the tank cluster fixture from an isolated pak with no source assets or host
 DDC on both macOS backends:
 
 ```bash
@@ -244,8 +271,8 @@ PACKAGED_TEST_KEEP=1 OUT_DIR=/tmp/cluster-lod-packaged \
   tests/cluster_lod_packaged.sh
 ```
 
-The harness copies `fury` into an empty runtime directory, packages the feature
-scene and `Player.lua` with Metal and Vulkan shaders, and checks frame-30
+The harness copies `fury` into an empty runtime directory, packages the tank
+fixture and `Player.lua` with Metal and Vulkan shaders, and checks frame-30
 cluster statistics, cooked shader hits, and screenshots. Existing output
 directories are preserved unless `PACKAGED_TEST_REPLACE=1` is set.
 

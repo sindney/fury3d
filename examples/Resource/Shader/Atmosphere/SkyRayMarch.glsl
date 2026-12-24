@@ -59,7 +59,10 @@ void main()
 
 	// geometry pixels are combine's job (aerial perspective lives there)
 	if (!GBufferIsFarDepth(textureLod(gbuffer_depth, out_uv, 0.0).r))
-		discard;
+	{
+		fragment_output = vec4(0.0);
+		return;
+	}
 
 	vec3 up = vec3(0.0, 1.0, 0.0);
 	float mu = dot(ray, up);
