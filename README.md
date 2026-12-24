@@ -61,7 +61,7 @@ Works on Windows and macOS. Designed for study — the editor, importers, and sh
 
 ![James skinned character with the `Show Joints` skeleton overlay (joints labelled) and the Animator component inspector on the right (states, Bind Clip, animate physics).](screenshots/editor_skin.png)
 
-*Skinned mesh + Animator component: skin deformation driven by joint TRS. Ticking `Show Joints` draws the selected mesh's joint hierarchy as labelled bones over the mesh, which is the fastest way to see which part of the deformation is wrong.*
+*Skinned mesh + Animator component: skin deformation driven by joint TRS. The Viewport debug menu's `Show Joints` toggle draws every skinned mesh's joint hierarchy as labelled bones over the mesh, which is the fastest way to see which part of the deformation is wrong.*
 
 ![In-game pause menu (RmlUi) over the running scene: CONTINUE / OPTIONS / EXIT TO MAIN MENU / EXIT TO DESKTOP, with the world dimmed and blurred behind it.](screenshots/game_pause.png)
 

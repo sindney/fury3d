@@ -275,6 +275,33 @@ local function open_scene_at_path(path)
     return true
 end
 
+-- Suffixes imported roots whose names the active root already uses (same-named siblings share a Scene Inspector row ID); returns how many were renamed.
+local function rename_colliding_roots(imported)
+    local active_root = Scene.GetActive():GetRootNode()
+    local imported_root = imported:GetRootNode()
+    if not active_root or not imported_root then return 0 end
+    local taken = {}
+    for i = 0, active_root:GetChildCount() - 1 do
+        taken[active_root:GetChildAt(i):GetName()] = true
+    end
+    local renamed = 0
+    for i = 0, imported_root:GetChildCount() - 1 do
+        local node = imported_root:GetChildAt(i)
+        local base = node:GetName()
+        local name, n = base, 1
+        while taken[name] do
+            name = base .. " (" .. n .. ")"
+            n = n + 1
+        end
+        taken[name] = true
+        if name ~= base then
+            node:SetName(name)
+            renamed = renamed + 1
+        end
+    end
+    return renamed
+end
+
 local function import_scene_at_path(full)
     local imported = Importer.LoadScene(full, current_normal_mode())
     if not imported then
@@ -283,9 +310,11 @@ local function import_scene_at_path(full)
     end
     local function commit(scale)
         if scale then scale_import_roots(imported, scale) end
+        local renamed = rename_colliding_roots(imported)
         local n = Importer.MergeInto(Scene.GetActive(), imported)
         ensure_default_sun(Scene.GetActive())
-        set_status("imported " .. n .. " node(s) from " .. full)
+        set_status("imported " .. n .. " node(s) from " .. full ..
+            (renamed > 0 and (" (" .. renamed .. " renamed)") or ""))
     end
     if is_gltf_family(full) then
         local scale, dim = suggest_unit_scale(imported)

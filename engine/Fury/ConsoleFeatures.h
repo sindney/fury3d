@@ -24,6 +24,8 @@ namespace fury
 		FURY_API bool GetDebugSwitch(PipelineSwitch key);
 		FURY_API void SetEditorGrid(bool value);
 		FURY_API bool GetEditorGrid();
+		FURY_API void SetJointDebug(bool value);
+		FURY_API bool GetJointDebug();
 
 		// Bit per engine LogLevel (EROR, WARN, INFO, DBUG) shown by the editor log panel.
 		FURY_API int LogFilterMask();

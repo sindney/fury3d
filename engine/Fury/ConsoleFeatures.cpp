@@ -31,6 +31,7 @@ namespace fury
 				return true;
 			}();
 			bool s_EditorGrid = true;
+			bool s_JointDebug = false;
 			bool s_GIEnabled = true;
 			bool s_GISkyOcclusion = true;
 			bool s_GISkyOcclusionActive = false;
@@ -188,6 +189,10 @@ namespace fury
 					[](bool& value, std::string&) { value = GetEditorGrid(); return true; },
 					[](const bool& value, std::string&) { SetEditorGrid(value); return true; }, true,
 					"Show the editor reference grid", "debug");
+				AddAccessor<bool>(entries, "r.debug.joints",
+					[](bool& value, std::string&) { value = GetJointDebug(); return true; },
+					[](const bool& value, std::string&) { SetJointDebug(value); return true; }, false,
+					"Draw joint skeletons of skinned meshes in the editor viewport", "debug");
 			}
 
 			bool SetStreamingValue(const std::string& option, const std::string& value, std::string& error)
@@ -597,6 +602,8 @@ namespace fury
 		}
 
 		bool GetEditorGrid() { return s_EditorGrid; }
+		void SetJointDebug(bool value) { s_JointDebug = value; }
+		bool GetJointDebug() { return s_JointDebug; }
 		int LogFilterMask() { return s_LogFilterMask; }
 		std::string LogFilterText(int mask) { return FormatLogFilter(mask & kLogFilterAll); }
 		bool GIEnabled() { return s_GIEnabled; }

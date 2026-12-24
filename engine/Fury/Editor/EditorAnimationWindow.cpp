@@ -4,6 +4,7 @@
 #include "Fury/AnimationPlayer.h"
 #include "Fury/AnimationState.h"
 #include "Fury/Camera.h"
+#include "Fury/ConsoleFeatures.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/EditorAssetPicker.h"
 #include "Fury/Editor/EditorIcons.h"
@@ -28,13 +29,6 @@
 
 namespace fury {
 namespace Editor {
-
-// Joint-skeleton debug overlay. Toggled via the Animator inspector;
-// when enabled, draws a line from each joint to its parent plus a
-// small marker at each joint's world position. Helps diagnose
-// mangled-skinning issues by showing where the runtime TRS is sending
-// the joints versus the bind pose.
-bool g_ShowJoints = false;
 
 // ImSequencer track model wrapping an AnimationClip. One track per
 // channel; each track spans the channel's full keyframe tick range.
@@ -438,9 +432,6 @@ void RenderAnimationWindow(bool* pOpen)
 	ImGui::End();
 }
 
-bool IsJointDebugEnabled() { return g_ShowJoints; }
-void SetJointDebugEnabled(bool enabled) { g_ShowJoints = enabled; }
-
 // Project a world-space point through the current camera. Returns
 // false if the point is behind the camera or off-screen.
 static bool ProjectToScreen(const Vector4 &world, const Matrix4 &viewProj,
@@ -469,7 +460,7 @@ static bool ProjectToScreen(const Vector4 &world, const Matrix4 &viewProj,
 // position and a small dot at the joint's own world position.
 void RenderJointDebugOverlay(const ImVec2 &origin, const ImVec2 &size)
 {
-	if (!g_ShowJoints) return;
+	if (!ConsoleFeatures::GetJointDebug()) return;
 	if (!Scene::Active) return;
 	auto em = Scene::Active->GetEntityManager();
 	if (!em) return;
