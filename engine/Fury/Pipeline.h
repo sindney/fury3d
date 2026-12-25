@@ -13,6 +13,7 @@
 #include "Fury/Vector4.h"
 #include "Fury/BoxBounds.h"
 #include "Fury/Frustum.h"
+#include "Fury/ShadowAtlasTypes.h"
 
 namespace fury
 {
@@ -163,6 +164,8 @@ namespace fury
 		// section per shadow-casting light.
 		std::unordered_map<SceneNode*, std::shared_ptr<Texture>> m_LastShadowTextures;
 
+		std::unordered_map<SceneNode*, ShadowTileState> m_LastShadowTiles;
+
 		// end debug
 
 	public:
@@ -239,6 +242,10 @@ namespace fury
 		// AFTER Pipeline::Execute and before the next Execute.
 		std::shared_ptr<Texture> GetLastShadowTexture(const SceneNode &lightNode) const;
 
+		ShadowTileState GetLastShadowTileState(const SceneNode &lightNode) const;
+
+		ShadowTileRect GetLastShadowTileRect(const SceneNode &lightNode) const;
+
 		// Enumerate every Pass / Texture entity registered with the pipeline
 		// (GPU-dump render graph; read-only consumers).
 		void ForEachPass(const std::function<bool(const std::shared_ptr<Pass> &)> &func);
@@ -248,7 +255,8 @@ namespace fury
 		// Game thread: refresh the per-light shadow cache from a render
 		// result (render-threaded mode produces these on the GL thread).
 		void UpdateShadowTextureCache(
-			const std::unordered_map<std::uint64_t, std::shared_ptr<Texture>> &byLightKey);
+			const std::unordered_map<std::uint64_t, std::shared_ptr<Texture>> &byLightKey,
+			const std::unordered_map<std::uint64_t, ShadowTileState> &tilesByLightKey = {});
 
 		std::shared_ptr<SceneNode> GetCurrentCamera() const;
 
@@ -285,6 +293,10 @@ namespace fury
 		std::pair<std::shared_ptr<Texture>, Matrix4> DrawPointLightShadowMap(FramePacket &packet, int lightIndex);
 
 		std::pair<std::shared_ptr<Texture>, Matrix4> DrawSpotLightShadowMap(FramePacket &packet, int lightIndex);
+
+		Matrix4 DrawPointLightShadowAtlasTile(FramePacket &packet, int lightIndex);
+
+		Matrix4 DrawSpotLightShadowAtlasTile(FramePacket &packet, int lightIndex);
 
 		// end shaodw mapping
 

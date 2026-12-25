@@ -31,6 +31,9 @@ namespace fury
 		// Per-instance shadow-casting flag. See GetCastShadows() below.
 		bool m_CastShadows = true;
 
+		// Camera cull distance in cm; 0 = never cull.
+		float m_CullDistance = 0.0f;
+
 		std::weak_ptr<Mesh> m_Mesh;
 
 		// Cached active LOD index, updated by UpdateActiveLod() from
@@ -88,6 +91,12 @@ namespace fury
 
 		void SetCastShadows(bool state);
 
+		// Camera cull distance in cm; 0 = never cull, negative treated as 0.
+		// Shadow casting is unaffected.
+		float GetCullDistance() const { return m_CullDistance; }
+
+		void SetCullDistance(float cm) { m_CullDistance = cm < 0.0f ? 0.0f : cm; }
+
 		// Index of the mesh that should be drawn this frame. Updated
 		// by UpdateActiveLod() at the top of the per-instance draw
 		// path; defaults to 0 when the bound mesh has no LOD chain.
@@ -132,6 +141,8 @@ namespace fury
 		// them to the owning node. Returns false for a static mesh or a
 		// mesh with no skinned topology.
 		bool UpdateSkinnedBounds();
+
+		friend class InstancedMeshRender;
 
 	protected:
 

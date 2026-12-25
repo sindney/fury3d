@@ -45,6 +45,8 @@ namespace fury
 		Vector4 lightPos;
 		float lightRadius = 1.0f;
 		Matrix4 matrix;
+		Vector4 shadowRect;
+		bool atlas = false;
 		// Spot (type=4): world forward + (halfInner, halfOuter) rad.
 		Vector4 lightDir = Vector4(0, -1, 0, 0);
 		float coneHalfInner = 0.0f;

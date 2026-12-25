@@ -7,13 +7,13 @@
 > the docgen scanner intentionally skips sections it cannot
 > introspect and emits an `unable to introspect` marker.
 
-Source: `D:\git\fury3d\engine\Fury\LuaBindings.cpp`
+Source: `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp`
 
 ---
 
 ## `Vector4` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:186`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:191`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -24,7 +24,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:186`._
 
 ## `Quaternion` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:214`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:219`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -32,13 +32,13 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:214`._
 
 ## `MathUtil` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:226`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:231`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:226 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:231 -->
 
 ## `SceneManager` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:305`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:310`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -46,25 +46,25 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:305`._
 
 ## `Serializable` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:310`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:315`._
 
 _No members registered._
 
 ## `Entity` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:314`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:319`._
 
 _No members registered._
 
 ## `OcTree` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:325`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:330`._
 
 _No members registered._
 
 ## `Scene` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:344`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:349`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -96,19 +96,19 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:344`._
 
 ## `Component` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:701`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:706`._
 
 _No members registered._
 
 ## `Transform` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:706`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:711`._
 
 _No members registered._
 
 ## `Camera` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:714`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:719`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -127,7 +127,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:714`._
 
 ## `Color` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:731`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:736`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -135,13 +135,13 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:731`._
 
 ## `LightType` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:743`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:748`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:743 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:748 -->
 
 ## `Light` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:748`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:753`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -156,11 +156,13 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:748`._
 | `SetRadius` | function | SetRadius |
 | `SetCastShadows` | function | SetCastShadows |
 | `GetCastShadows` | function | GetCastShadows |
+| `GetCullDistance` | function | GetCullDistance |
+| `SetCullDistance` | function | SetCullDistance |
 | `CalculateAABB` | function | CalculateAABB |
 
 ## `SkyAtmosphere` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:765`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:772`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -244,7 +246,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:765`._
 
 ## `Terrain` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:847`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:854`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -266,7 +268,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:847`._
 
 ## `Heightmap` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:874`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:881`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -284,7 +286,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:874`._
 
 ## `ProbeVolumeAsset` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:889`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:896`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -302,7 +304,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:889`._
 
 ## `AdaptiveProbeVolume` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:909`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:916`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -338,13 +340,13 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:909`._
 
 ## `ProbeBaker` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:944`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:952`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:944 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:952 -->
 
 ## `ProbeBakeJob` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:958`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:966`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -359,7 +361,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:958`._
 
 ## `OceanWaves` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1019`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1028`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -377,7 +379,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1019`._
 
 ## `OceanComponent` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1054`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1063`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -452,7 +454,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1054`._
 
 ## `BuoyancyComponent` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1130`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1139`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -465,7 +467,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1130`._
 
 ## `MeshRender` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1163`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1172`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -483,10 +485,12 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1163`._
 | `UpdateActiveLod` | function | UpdateActiveLod |
 | `GetCastShadows` | function | GetCastShadows |
 | `SetCastShadows` | function | SetCastShadows |
+| `GetCullDistance` | function | GetCullDistance |
+| `SetCullDistance` | function | SetCullDistance |
 
 ## `InstancedMeshRender` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1186`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1197`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -512,7 +516,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1186`._
 
 ## `BoxBounds` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1229`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1240`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -526,19 +530,19 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1229`._
 
 ## `WrapMode` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1244`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1255`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1244 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1255 -->
 
 ## `PlayMode` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1251`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1262`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1251 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1262 -->
 
 ## `AnimationClip` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1256`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1267`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -558,7 +562,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1256`._
 
 ## `AnimationState` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1280`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1291`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -582,7 +586,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1280`._
 
 ## `Joint` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1301`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1312`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -597,7 +601,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1301`._
 
 ## `Animator` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1314`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1325`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -619,7 +623,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1314`._
 
 ## `ParticleSystem` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1351`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1362`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -644,7 +648,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1351`._
 
 ## `ParticleRenderer` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1374`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1385`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -660,13 +664,13 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1374`._
 
 ## `AnimationUtil` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1391`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1402`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1391 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1402 -->
 
 ## `BodySetup` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1399`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1410`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -692,7 +696,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1399`._
 
 ## `PlayerController` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1422`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1433`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -707,7 +711,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1422`._
 
 ## `FreeFlyController` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1433`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1444`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -723,7 +727,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1433`._
 
 ## `CharacterController` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1445`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1456`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -765,7 +769,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1445`._
 
 ## `SceneNode` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1493`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1504`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -782,7 +786,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1493`._
 
 ## `Pipeline` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1650`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1661`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -792,7 +796,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1650`._
 
 ## `DeferredPipeline` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1679`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1690`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -800,7 +804,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1679`._
 
 ## `PostProcessEffect` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1720`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1794`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -809,7 +813,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1720`._
 
 ## `RenderSettings` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1734`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1808`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -819,55 +823,55 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1734`._
 
 ## `Launcher` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1769`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1843`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1769 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1843 -->
 
 ## `PostProcess` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1778`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1852`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1778 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1852 -->
 
 ## `FileUtil` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1798`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1872`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1798 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1872 -->
 
 ## `Importer` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:1907`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1981`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:1907 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:1981 -->
 
 ## `Gui` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2112`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2188`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2112 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2188 -->
 
 ## `GameUI` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2136`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2212`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2136 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2212 -->
 
 ## `Window` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2171`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2247`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2171 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2247 -->
 
 ## `Editor` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2195`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2271`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2195 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2271 -->
 
 ## `RenderUtil` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2653`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2729`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -876,7 +880,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2653`._
 
 ## `InputUtil` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2663`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2739`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -893,7 +897,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2663`._
 
 ## `JoyInputUtil` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2706`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2782`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -906,61 +910,67 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2706`._
 
 ## `JoyInputUtil` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2723`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2799`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2723 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2799 -->
 
 ## `GamepadButton` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2730`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2806`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2730 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2806 -->
 
 ## `Key` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2743`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2819`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2743 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2819 -->
 
 ## `MouseButton` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2796`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2872`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2796 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2872 -->
 
 ## `JoystickAxis` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2803`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2879`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2803 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2879 -->
+
+## `Web` (namespace table)
+
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2890`._
+
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2890 -->
 
 ## `Engine` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2820`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2907`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2820 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2907 -->
 
 ## `Console` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2841`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2928`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2841 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2928 -->
 
 ## `AssetBackend` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2880`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2967`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2880 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2967 -->
 
 ## `Streaming` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:2888`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2975`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:2888 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:2975 -->
 
 ## `SubMesh` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3384`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3481`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -968,7 +978,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3384`._
 
 ## `Mesh` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3405`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3502`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -996,7 +1006,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3405`._
 
 ## `Texture` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3623`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3720`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -1013,7 +1023,7 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3623`._
 
 ## `Material` (usertype)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3642`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3739`._
 
 | Member | Kind | Signature hint |
 |--------|------|----------------|
@@ -1021,18 +1031,18 @@ _Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3642`._
 
 ## `MeshUtil` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3767`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3864`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:3767 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3864 -->
 
 ## `Physics` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3816`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3913`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:3816 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3913 -->
 
 ## `MeshSimplifier` (namespace table)
 
-_Registered at `D:\git\fury3d\engine\Fury\LuaBindings.cpp:3850`._
+_Registered at `/Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3950`._
 
-<!-- docgen: unable to introspect, see D:\git\fury3d\engine\Fury\LuaBindings.cpp:3850 -->
+<!-- docgen: unable to introspect, see /Users/sindney/Documents/git/furyengine/fury3d/engine/Fury/LuaBindings.cpp:3950 -->

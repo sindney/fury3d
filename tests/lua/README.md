@@ -66,6 +66,13 @@ may omit the prefix.
 - `joystick_smoke.lua` — `JoyInputUtil` bindings + `JoystickAxis`.
 - `render_smoke_settings_roundtrip.lua` — `RenderSettings` save/reload.
 - `shadow_smoke_receive.lua` — shadow-receive + particle resolution.
+- `shadow_budget.lua` — local-light budgets and dominant directional selection.
+- `shadow_atlas.lua` — tile caching, forced/scheduled refresh, recreation, and
+  clustered atlas activation on Metal, Vulkan, or WebGPU (OpenGL skips).
+- `render_cull_distance.lua` — Light/MeshRender camera culling with shadow
+  casters preserved, in both per-light and interval-zero atlas modes.
+- `instanced_bounds.lua` — dual-renderer aggregate bounds, detach restoration,
+  and one shadow-caster entry per node.
 - `particle_smoke.lua` — `ParticleSystem` name resolution + save/reload.
 - `skinned_bounds.lua` — a posed skinned mesh's world bounds track the
   joints and never reach the world origin; the mesh asset's stored bounds

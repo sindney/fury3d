@@ -314,6 +314,58 @@
    ]
   },
   {
+   "id": "shadow_budget",
+   "lane": "render",
+   "script": "{tests}/lua/shadow_budget.lua",
+   "display": true,
+   "timeout": 240,
+   "tags": [
+    "shadow",
+    "render"
+   ],
+   "notes": "Windowed guard: local-light shadow budget and dominant directional light on the city.",
+   "requires": [
+    "{examples}/Projects/city/city.bin"
+   ]
+  },
+  {
+   "id": "shadow_atlas",
+   "lane": "render",
+   "script": "{tests}/lua/shadow_atlas.lua",
+   "display": true,
+   "timeout": 240,
+   "tags": [
+    "shadow",
+    "render"
+   ],
+   "notes": "Windowed guard: atlas tile caching, forced and interval refreshes, recreation, and clustered activation on a supported backend."
+  },
+  {
+   "id": "render_cull_distance",
+   "lane": "render",
+   "script": "{tests}/lua/render_cull_distance.lua",
+   "display": true,
+   "timeout": 240,
+   "tags": [
+    "render",
+    "shadow"
+   ],
+   "notes": "Windowed guard: cull distance for lights and mesh renderables on a tiny scene."
+  },
+  {
+   "id": "instanced_bounds",
+   "lane": "render",
+   "script": "{tests}/lua/instanced_bounds.lua",
+   "display": true,
+   "timeout": 240,
+   "tags": [
+    "render",
+    "shadow",
+    "instancing"
+   ],
+   "notes": "Dual-renderer aggregate AABB ownership, detach restoration, and single shadow-caster identity."
+  },
+  {
    "id": "game_ui",
    "lane": "headless",
    "script": "{tests}/lua/game_ui.lua",

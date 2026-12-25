@@ -1359,7 +1359,7 @@ void main()
 				while (renderThreadInst.PollFrameResult(frameResult))
 				{
 					if (Pipeline::Active)
-						Pipeline::Active->UpdateShadowTextureCache(frameResult.shadowTextures);
+						Pipeline::Active->UpdateShadowTextureCache(frameResult.shadowTextures, frameResult.shadowTiles);
 				}
 			}
 

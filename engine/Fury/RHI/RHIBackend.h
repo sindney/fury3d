@@ -63,6 +63,17 @@ namespace fury
 		// 0 = pass, 77 = required backend/features unavailable, 1 = failure.
 		FURY_API int ProbeVisibilitySmoke();
 
+		// Shadow-atlas tile gates on the active device. 0 = pass, 1 = failure.
+		// Viewport: a depth pattern rendered through SetViewport + SetScissor
+		// lands on texel row y + t*h and column x + t*w.
+		FURY_API int ProbeShadowTileViewport();
+		// Clear: a depth-only full-viewport quad clears one tile and leaves
+		// its neighbours untouched.
+		FURY_API int ProbeShadowTileClear();
+		// Gutter: with the widened projection a 2-texel gutter holds caster
+		// depth, so an edge fetch reads the caster and not the cleared default.
+		FURY_API int ProbeShadowTileGutter();
+
 		FURY_API void RequestVisibilityProbe();
 		FURY_API void RunRequestedVisibilityProbe();
 		FURY_API bool VisibilityProbeFailed();

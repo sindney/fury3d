@@ -3,8 +3,8 @@
     "variables": {
         "log.filter": "all",
         "r.debug.buoyancy": "0",
-        "r.debug.custombounds": "0",
         "r.debug.csmcolors": "0",
+        "r.debug.custombounds": "0",
         "r.debug.grid": "1",
         "r.debug.joints": "0",
         "r.debug.lightbounds": "0",

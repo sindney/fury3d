@@ -78,10 +78,27 @@
    ]
   },
   {
+   "name": "clustered_atlas_shader",
+   "path": "Resource/Shader/Lambert/ClusteredLight.glsl",
+   "defines": [
+    "SHADOW_ATLAS",
+    "PBR"
+   ]
+  },
+  {
    "name": "pointlight_shadow_shader",
    "path": "Resource/Shader/Lambert/PointLight.glsl",
    "defines": [
     "SHADOW",
+    "PBR"
+   ]
+  },
+  {
+   "name": "pointlight_atlas_shader",
+   "path": "Resource/Shader/Lambert/PointLight.glsl",
+   "defines": [
+    "SHADOW",
+    "SHADOW_ATLAS",
     "PBR"
    ]
   },
@@ -98,6 +115,15 @@
    "path": "Resource/Shader/Lambert/SpotLight.glsl",
    "defines": [
     "SHADOW",
+    "PBR"
+   ]
+  },
+  {
+   "name": "spotlight_atlas_shader",
+   "path": "Resource/Shader/Lambert/SpotLight.glsl",
+   "defines": [
+    "SHADOW",
+    "SHADOW_ATLAS",
     "PBR"
    ]
   },
@@ -128,6 +154,10 @@
   {
    "name": "depth_shader",
    "path": "Resource/Shader/DrawDepth.glsl"
+  },
+  {
+   "name": "shadow_tile_clear_shader",
+   "path": "Resource/Shader/ShadowTileClear.glsl"
   },
   {
    "name": "leagcy_depth_shader",

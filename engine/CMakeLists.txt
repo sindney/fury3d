@@ -761,6 +761,8 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIBackend.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIProbeVolumeGolden.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIVisibilityProbe.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RHI/RHIShadowTileProbe.cpp
+	${PROJECT_SOURCE_DIR}/Fury/ShadowAtlasPlanner.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLEnumMap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLCommandList.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLInputAssembler.cpp
@@ -1647,6 +1649,14 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/../tests/native/VisibilityRasterTests.cpp)
 	target_include_directories(visibility_raster_tests PRIVATE ${PROJECT_SOURCE_DIR})
 	add_test(NAME visibility_raster_api COMMAND visibility_raster_tests)
+	add_executable(shadow_atlas_planner_tests
+		${PROJECT_SOURCE_DIR}/../tests/native/ShadowAtlasPlannerTests.cpp
+		${PROJECT_SOURCE_DIR}/Fury/ShadowAtlasPlanner.cpp)
+	target_include_directories(shadow_atlas_planner_tests PRIVATE ${PROJECT_SOURCE_DIR})
+	if(MSVC)
+		target_compile_definitions(shadow_atlas_planner_tests PRIVATE FURY_API_EXPORT)
+	endif()
+	add_test(NAME shadow_atlas_planner COMMAND shadow_atlas_planner_tests)
 	add_test(NAME opengl_sh9_smoke COMMAND fury sh9-smoke opengl)
 	set_tests_properties(opengl_sh9_smoke PROPERTIES
 		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
@@ -1661,6 +1671,22 @@ if(BUILD_TESTING)
 	add_test(NAME opengl_probe_volume_smoke COMMAND fury probe-volume-smoke opengl)
 	set_tests_properties(opengl_probe_volume_smoke PROPERTIES
 		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	add_test(NAME opengl_shadow_tile_smoke COMMAND fury shadow-tile-smoke opengl)
+	set_tests_properties(opengl_shadow_tile_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	add_test(NAME vulkan_shadow_tile_smoke COMMAND fury shadow-tile-smoke vulkan)
+	set_tests_properties(vulkan_shadow_tile_smoke PROPERTIES
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	if(OS_MACOSX AND FURY_RHI_METAL)
+		add_test(NAME metal_shadow_tile_smoke COMMAND fury shadow-tile-smoke metal)
+		set_tests_properties(metal_shadow_tile_smoke PROPERTIES
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	endif()
+	if(FURY_RHI_WEBGPU)
+		add_test(NAME webgpu_shadow_tile_smoke COMMAND fury shadow-tile-smoke webgpu)
+		set_tests_properties(webgpu_shadow_tile_smoke PROPERTIES
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+	endif()
 	add_test(NAME vulkan_probe_volume_smoke COMMAND fury probe-volume-smoke vulkan)
 	set_tests_properties(vulkan_probe_volume_smoke PROPERTIES
 		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)

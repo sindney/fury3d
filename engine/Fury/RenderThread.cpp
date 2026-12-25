@@ -214,9 +214,14 @@ namespace fury
 					m_InFlight = nullptr;
 					FrameResult result(packet);
 					for (size_t i = 0; i < packet->lights.size(); ++i)
-						if (packet->shadowResults[i].texture)
-							result.shadowTextures[packet->lights[i].nodeKey] =
-								packet->shadowResults[i].texture;
+					{
+						const auto &sr = packet->shadowResults[i];
+						if (sr.texture)
+							result.shadowTextures[packet->lights[i].nodeKey] = sr.texture;
+						if (sr.hasShadowTile)
+							result.shadowTiles[packet->lights[i].nodeKey] = {
+								sr.shadowRect, sr.shadowExpandedRect, sr.shadowTier, sr.shadowTileAge };
+					}
 					m_Results.push_back(std::move(result));
 				}
 				m_DoneCv.notify_all();
@@ -237,9 +242,14 @@ namespace fury
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			FrameResult result(&packet);
 			for (size_t i = 0; i < packet.lights.size(); ++i)
-				if (packet.shadowResults[i].texture)
-					result.shadowTextures[packet.lights[i].nodeKey] =
-						packet.shadowResults[i].texture;
+			{
+				const auto &sr = packet.shadowResults[i];
+				if (sr.texture)
+					result.shadowTextures[packet.lights[i].nodeKey] = sr.texture;
+				if (sr.hasShadowTile)
+					result.shadowTiles[packet.lights[i].nodeKey] = {
+						sr.shadowRect, sr.shadowExpandedRect, sr.shadowTier, sr.shadowTileAge };
+			}
 			m_Results.push_back(std::move(result));
 		}
 	}

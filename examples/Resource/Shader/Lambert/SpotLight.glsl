@@ -59,7 +59,12 @@ uniform sampler2D gbuffer_diffuse;
 
 #ifdef SHADOW
 uniform mat4 shadow_matrix;
+#ifdef SHADOW_ATLAS
+uniform sampler2D shadow_atlas;
+uniform vec4 shadow_rect;
+#else
 uniform sampler2D shadow_buffer;
+#endif
 #endif
 
 vec3 pos_from_depth(const in vec2 screenUV) 
@@ -150,7 +155,11 @@ void main()
 #endif
 
 #ifdef SHADOW
+#ifdef SHADOW_ATLAS
+	fragment_output *= LocalSpotAtlasShadow(shadow_atlas, shadow_rect, shadow_matrix, vs_surface_pos);
+#else
 	fragment_output *= LocalSpotShadow(shadow_buffer, shadow_matrix, vs_surface_pos);
+#endif
 #endif
 }
 

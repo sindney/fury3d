@@ -349,7 +349,7 @@ namespace fury
 						auto sceneMgr = Scene::Active->GetSceneManager();
 						auto camera = cameraNode->GetComponent<Camera>();
 						RenderQuery::Ptr query = RenderQuery::Create();
-						sceneMgr->GetRenderQuery(camera->GetFrustum(), query);
+						sceneMgr->GetRenderQuery(camera->GetFrustum(), cameraNode->GetWorldPosition(), query);
 
 						IdPassRequest req;
 						req.camera = BuildPacketCamera(cameraNode);

@@ -5,6 +5,7 @@
 #include <array>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <vector>
 #include <initializer_list>
@@ -13,6 +14,7 @@
 #include "Fury/Matrix4.h"
 #include "Fury/ClusterGrid.h"
 #include "Fury/RHI/RHITypes.h"
+#include "Fury/ShadowAtlasPlanner.h"
 
 namespace fury
 {
@@ -22,6 +24,8 @@ namespace fury
 	struct ClusterLodStats;
 
 	class Shader;
+
+	class Scene;
 
 	class Pass;
 
@@ -149,6 +153,56 @@ namespace fury
 		double GetLastProbePassMs() const { return m_LastProbePassMs; }
 		std::uint32_t GetLastProbeFallbackVolumes() const { return m_LastProbeFallbackVolumes; }
 
+		// Outcome of the last gather's local-light shadow budget and
+		// dominant directional selection.
+		struct ShadowBudgetState
+		{
+			struct LightState
+			{
+				std::string name;
+				int type = 0;
+				int tier = -1;
+				std::uint64_t age = 0;
+				bool refreshed = false;
+			};
+
+			int budgetedPoint = 0;
+
+			int budgetedSpot = 0;
+
+			// Shadow-casting local lights that got no budget slot.
+			int unbudgeted = 0;
+
+			int tilesRefreshed = 0;
+
+			int tilesDropped = 0;
+
+			bool atlasMode = false;
+
+			std::vector<LightState> lights;
+
+			// Node name of the directional light that casts shadows.
+			std::string dominantLight;
+		};
+
+		const ShadowBudgetState &GetShadowBudgetState() const { return m_ShadowBudgetState; }
+
+		// What the last camera query and gather produced (game thread).
+		struct FrameGatherStats
+		{
+			int lights = 0;
+
+			int opaqueUnits = 0;
+
+			int transparentUnits = 0;
+		};
+
+		const FrameGatherStats &GetFrameGatherStats() const { return m_FrameGatherStats; }
+
+		// Caster count of a light's shadow plan in the last gathered frame;
+		// -1 when the light was not gathered.
+		int GetLastLightCasterCount(const SceneNode &lightNode) const;
+
 	protected:
 
 		// lightIndex is only used by TRANSPARENT passes: -1 draws the
@@ -172,6 +226,10 @@ namespace fury
 		void AssignClusters(FramePacket &packet);
 
 		void DrawLocalLightShadows(FramePacket &packet);
+
+		bool EnsureShadowAtlas(int size);
+
+		void DrawShadowAtlas(FramePacket &packet);
 
 		void DrawClusteredLights(const std::shared_ptr<Pass> &pass, FramePacket &packet);
 
@@ -223,7 +281,17 @@ namespace fury
 		// shadow plan (caster queries + crop matrices).
 		PacketUnit ResolveUnit(const RenderUnit &unit);
 		void GatherLightShadowPlan(const std::shared_ptr<SceneManager> &sceneManager,
-			const std::shared_ptr<SceneNode> &lightNode, PacketLight &out, FramePacket &packet);
+			const std::shared_ptr<SceneNode> &lightNode, PacketLight &out, FramePacket &packet,
+			const std::vector<std::shared_ptr<SceneNode>> *candidates = nullptr);
+		void PlanShadowAtlas(const std::shared_ptr<SceneManager> &sceneManager,
+			const std::vector<std::shared_ptr<SceneNode>> &lightNodes, FramePacket &packet,
+			std::vector<std::vector<std::shared_ptr<SceneNode>>> &casterCandidates);
+
+		// Game thread: budget the shadow-casting local lights and pick the
+		// one directional light that casts shadows. Lights that lose are
+		// marked non-casting in the packet.
+		void ApplyShadowBudget(FramePacket &packet);
+		void ApplyDominantDirectionalLight(FramePacket &packet);
 
 		// Draw-command cache (render thread): opaque + transparent-base
 		// static draws. Skinned units and per-light additive draws bypass.
@@ -246,6 +314,7 @@ namespace fury
 			Vector4 directionCosOuter;
 			Vector4 colorIntensity;
 			Vector4 params;
+			Vector4 shadowRect;
 		};
 
 		std::shared_ptr<Shader> m_ClusterAssignShader;
@@ -264,7 +333,7 @@ namespace fury
 
 		std::array<std::shared_ptr<Texture>, ClusterGrid::MAX_SPOT_SHADOWS> m_ClusterSpotShadows;
 
-		std::array<Matrix4, ClusterGrid::MAX_SPOT_SHADOWS> m_ClusterSpotShadowMatrices;
+		std::array<Matrix4, 16> m_ClusterSpotShadowMatrices;
 
 		bool m_ClusterResourcesValid = false;
 
@@ -273,6 +342,27 @@ namespace fury
 		double m_LastClusterAssignMs = 0.0;
 		double m_LastProbePassMs = 0.0;
 		std::uint32_t m_LastProbeFallbackVolumes = 0;
+
+		// Game thread: node keys that held a budget slot last frame (sticky
+		// score), the last gather's budget outcome, and the directional
+		// light set the dominance error was last logged for.
+		std::unordered_set<std::uint64_t> m_ShadowBudgetedKeys;
+		ShadowBudgetState m_ShadowBudgetState;
+		std::string m_LastDominantLightState;
+		FrameGatherStats m_FrameGatherStats;
+		std::unordered_map<std::uint64_t, int> m_LastLightCasters;
+
+		ShadowAtlasPlanner m_ShadowAtlasPlanner;
+
+		bool m_ShadowAtlasGatherMode = false;
+
+		const Scene *m_ShadowAtlasScene = nullptr;
+
+		std::shared_ptr<Texture> m_ShadowAtlas;
+
+		int m_ShadowAtlasSize = 0;
+
+		int m_LastShadowStorageMode = -1;
 
 		std::unordered_map<std::uint64_t, DrawCommand> m_DrawCommandCache;
 

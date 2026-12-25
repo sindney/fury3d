@@ -791,17 +791,25 @@ the same vertex stream but different IBOs.
      cubemap for point, CSM cascades for directional).
 3. **Final** — full-screen quad combining `gbuffer_light * gbuffer_diffuse`.
 
-Shadows: standard depth-only pass into a 2D / cubemap / CSM array, then
-sampled in step 2. No PCF beyond the default texture filter.
+Shadows: standard depth-only passes, then sampled in step 2. Directional
+lights use their existing single-map or CSM targets. Local lights have separate
+point and spot budgets (`r.shadow.maxPoint` / `r.shadow.maxSpot`, default 4
+each), ranked by projected influence radius and intensity; lights outside the
+budget still light without shadows. Exactly one directional light casts,
+selected by `r.shadow.dominantLight` or the automatic dominance rule.
 
-> **Future investigation — shared shadow atlas (URP-style):** each casting
-> light currently gets its own full-size temporary map (1024² 2D/cube,
-> CSM array), so N shadowed lights = N separate targets. Unity's URP
-> instead packs all additional-light shadow maps into ONE atlas (spot =
-> 1 tile, point = 6 cube-face tiles, main directional gets its own
-> cascaded map), downscaling per-light resolution with a warning when
-> the atlas overfills. Worth evaluating if shadow-pass target count or
-> memory ever becomes the bottleneck.
+On Metal, Vulkan, and WebGPU, `r.shadow.mega` defaults on and budgeted local
+lights share one `r.shadow.atlasSize` DEPTH24 atlas. A spot owns one tile and a
+point owns a 3x2 block of perspective faces. Tiles have rendered two-texel
+gutters, three resolution tiers, stable allocation, and change-driven or
+interval-based refreshes (`r.shadow.updateInterval`, default 8; 0 refreshes
+every frame). Cached tiles skip caster resolution. OpenGL uses per-light maps
+with the same budgets; `r.shadow.mega 0` selects that fallback on every backend.
+
+`Light` and `MeshRender` also expose `cull_distance` in centimetres (0 = never
+cull). The camera query drops distant lights and meshes, including editor
+picking, but shadow-caster queries intentionally ignore the mesh's camera cull
+distance so an off-view mesh can still cast into a nearby light's map.
 
 ### 9.6 OpenGL surface area
 

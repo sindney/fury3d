@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 
 // Debug-build picker trace machinery: rejection strings cost a
@@ -528,7 +529,8 @@ namespace
 	}
 
 	void DeferredPipeline::GatherLightShadowPlan(const std::shared_ptr<SceneManager> &sceneManager,
-		const std::shared_ptr<SceneNode> &lightNode, PacketLight &out, FramePacket &packet)
+		const std::shared_ptr<SceneNode> &lightNode, PacketLight &out, FramePacket &packet,
+		const std::vector<std::shared_ptr<SceneNode>> *candidates)
 	{
 		auto light = lightNode->GetComponent<Light>();
 		auto camComp = m_CurrentCamera->GetComponent<Camera>();
@@ -542,7 +544,7 @@ namespace
 
 		// Resolves one caster node list into packet casters (instanced
 		// components become indirections into packet.instanced).
-		auto resolveCasters = [&](fury::SceneManager::SceneNodes &nodes,
+		auto resolveCasters = [&](const fury::SceneManager::SceneNodes &nodes,
 			std::vector<PacketCaster> &outList)
 		{
 			for (auto &caster : nodes)
@@ -703,10 +705,16 @@ namespace
 		}
 		else if (out.type == LightType::POINT)
 		{
-			SphereBounds lightSphere(out.worldPos, out.effectiveRadius);
-			fury::SceneManager::SceneNodes casterNodes;
-			sceneManager->GetVisibleShadowCasters(lightSphere, casterNodes);
-			resolveCasters(casterNodes, out.casters);
+			fury::SceneManager::SceneNodes queried;
+			const fury::SceneManager::SceneNodes *casterNodes = candidates;
+			if (casterNodes == nullptr)
+			{
+				SphereBounds lightSphere(out.worldPos, out.effectiveRadius);
+				sceneManager->GetVisibleShadowCasters(lightSphere, queried);
+				casterNodes = &queried;
+			}
+			if (!packet.shadowAtlasMode || out.shadowRefresh)
+				resolveCasters(*casterNodes, out.casters);
 
 			// per-face view matrices (right, left, top, bottom, back, front)
 			static const Vector4 kDirs[6] = {
@@ -724,16 +732,312 @@ namespace
 		}
 		else if (out.type == LightType::SPOT)
 		{
-			Frustum frustum;
-			frustum.Setup(out.outterAngle, 1.0f, 1.0f, out.effectiveRadius);
-			frustum.Transform(lightMatrix.Inverse());
 			out.singleProj.PerspectiveFov(out.outterAngle, 1.0f, 1.0f, out.effectiveRadius);
 			out.singleProj = Matrix4::DepthConvention(out.singleProj);
 
-			fury::SceneManager::SceneNodes casterNodes;
-			sceneManager->GetVisibleRenderables(frustum, casterNodes);
-			resolveCasters(casterNodes, out.casters);
+			fury::SceneManager::SceneNodes queried;
+			const fury::SceneManager::SceneNodes *casterNodes = candidates;
+			if (casterNodes == nullptr)
+			{
+				float queryAngle = out.outterAngle;
+				if (packet.shadowAtlasMode && out.hasShadowTile)
+				{
+					const int size = ShadowTile::FaceSize(ShadowTileKind::SPOT, out.shadowTier);
+					const float widen = static_cast<float>(size + 2 * ShadowTile::kGutter) / size;
+					queryAngle = 2.0f * std::atan(std::tan(out.outterAngle * 0.5f) * widen);
+				}
+				Frustum frustum;
+				frustum.Setup(queryAngle, 1.0f, 1.0f, out.effectiveRadius);
+				frustum.Transform(lightMatrix.Inverse());
+				sceneManager->GetVisibleRenderables(frustum, queried);
+				casterNodes = &queried;
+			}
+			if (!packet.shadowAtlasMode || out.shadowRefresh)
+				resolveCasters(*casterNodes, out.casters);
 		}
+	}
+
+	void DeferredPipeline::ApplyShadowBudget(FramePacket &packet)
+	{
+		m_ShadowBudgetState = ShadowBudgetState();
+		m_ShadowBudgetState.atlasMode = packet.shadowAtlasMode;
+
+		int maxPoint = 4;
+		int maxSpot = 4;
+		if (Scene::Active && Scene::Active->GetRenderSettings())
+		{
+			const auto &rs = *Scene::Active->GetRenderSettings();
+			maxPoint = rs.GetShadowMaxPoint();
+			maxSpot = rs.GetShadowMaxSpot();
+		}
+
+		struct Candidate
+		{
+			unsigned int index;
+			std::uint64_t key;
+			float score;
+		};
+		std::vector<Candidate> points, spots;
+		const float viewportH = static_cast<float>(packet.viewportH);
+		const float focal = packet.camera.fov > 0.0f
+			? viewportH / (2.0f * std::tan(packet.camera.fov * 0.5f)) : viewportH;
+		for (unsigned int i = 0; i < packet.lights.size(); ++i)
+		{
+			PacketLight &light = packet.lights[i];
+			if (!light.castShadows || light.type == LightType::DIRECTIONAL)
+				continue;
+			const Vector4 viewPos = packet.camera.invertWorldMatrix.Multiply(light.worldPos);
+			const float viewDepth = std::max(-viewPos.z, std::max(packet.camera.nearClip, 1e-3f));
+			const float pixels = std::min(light.effectiveRadius / viewDepth * focal, viewportH);
+			float score = pixels * std::max(light.intensity, 1e-3f);
+			if (m_ShadowBudgetedKeys.count(light.nodeKey) != 0)
+				score *= 1.25f;
+			light.shadowScore = score;
+			light.shadowTier = ShadowAtlasPlanner::TierForPixelRadius(pixels, viewportH);
+			(light.type == LightType::POINT ? points : spots).push_back({ i, light.nodeKey, score });
+		}
+		auto byRank = [](const Candidate &a, const Candidate &b) {
+			if (a.score != b.score) return a.score > b.score;
+			return a.key < b.key;
+		};
+		std::sort(points.begin(), points.end(), byRank);
+		std::sort(spots.begin(), spots.end(), byRank);
+
+		std::unordered_set<std::uint64_t> budgeted;
+		auto apply = [&](const std::vector<Candidate> &candidates, int budget, int &budgetedCount) {
+			for (std::size_t i = 0; i < candidates.size(); ++i)
+			{
+				if (static_cast<int>(i) < budget)
+				{
+					budgeted.insert(candidates[i].key);
+					++budgetedCount;
+				}
+				else
+				{
+					packet.lights[candidates[i].index].castShadows = false;
+					++m_ShadowBudgetState.unbudgeted;
+				}
+			}
+		};
+		apply(points, maxPoint, m_ShadowBudgetState.budgetedPoint);
+		apply(spots, maxSpot, m_ShadowBudgetState.budgetedSpot);
+		m_ShadowBudgetedKeys = std::move(budgeted);
+
+		ApplyDominantDirectionalLight(packet);
+	}
+
+	void DeferredPipeline::PlanShadowAtlas(const std::shared_ptr<SceneManager> &sceneManager,
+		const std::vector<std::shared_ptr<SceneNode>> &lightNodes, FramePacket &packet,
+		std::vector<std::vector<std::shared_ptr<SceneNode>>> &casterCandidates)
+	{
+		casterCandidates.clear();
+		casterCandidates.resize(packet.lights.size());
+		std::unordered_map<std::uint64_t, unsigned int> lightIndices;
+		std::vector<ShadowTileRequest> requests;
+		auto hashValue = [](std::uint64_t &hash, std::uint64_t value) {
+			hash ^= value;
+			hash *= 1099511628211ull;
+		};
+		auto hashFloat = [&](std::uint64_t &hash, float value) {
+			std::uint32_t bits;
+			std::memcpy(&bits, &value, sizeof(bits));
+			hashValue(hash, bits);
+		};
+		auto hashMatrix = [&](std::uint64_t &hash, const Matrix4 &matrix) {
+			for (float value : matrix.Raw)
+				hashFloat(hash, value);
+		};
+
+		for (unsigned int i = 0; i < packet.lights.size(); ++i)
+		{
+			PacketLight &light = packet.lights[i];
+			if (!light.castShadows || light.type == LightType::DIRECTIONAL)
+				continue;
+			lightIndices[light.nodeKey] = i;
+			ShadowTileRequest request;
+			request.key = light.nodeKey;
+			request.kind = light.type == LightType::POINT ? ShadowTileKind::POINT : ShadowTileKind::SPOT;
+			request.tier = light.shadowTier;
+			request.score = light.shadowScore;
+			request.stateHash = 1469598103934665603ull;
+			hashValue(request.stateHash, static_cast<std::uint64_t>(light.type));
+			hashMatrix(request.stateHash, light.worldMatrix);
+			hashFloat(request.stateHash, light.effectiveRadius);
+			hashFloat(request.stateHash, light.innerAngle);
+			hashFloat(request.stateHash, light.outterAngle);
+
+			auto &nodes = casterCandidates[i];
+			if (light.type == LightType::POINT)
+			{
+				SphereBounds bounds(light.worldPos, light.effectiveRadius);
+				sceneManager->GetVisibleShadowCasters(bounds, nodes);
+			}
+			else
+			{
+				// Hash a tier-2-sized gutter superset; final tiers only narrow it.
+				const int size = ShadowTile::FaceSize(ShadowTileKind::SPOT, ShadowTile::kMaxTier);
+				const float widen = static_cast<float>(size + 2 * ShadowTile::kGutter) / size;
+				const float queryAngle = std::min(2.0f * std::atan(std::tan(light.outterAngle * 0.5f) * widen),
+					179.0f * MathUtil::DegToRad);
+				Matrix4 lightMatrix;
+				lightMatrix.Rotate(MathUtil::AxisRadToQuat(Vector4::XAxis, MathUtil::DegToRad * 90.0f));
+				lightMatrix = lightMatrix * light.invertWorldMatrix;
+				Frustum frustum;
+				frustum.Setup(queryAngle, 1.0f, 1.0f, light.effectiveRadius);
+				frustum.Transform(lightMatrix.Inverse());
+				sceneManager->GetVisibleRenderables(frustum, nodes);
+			}
+			std::sort(nodes.begin(), nodes.end(), [](const auto &a, const auto &b) {
+				return a.get() < b.get();
+			});
+
+			request.casterHash = 1469598103934665603ull;
+			for (const auto &node : nodes)
+			{
+				hashValue(request.casterHash, reinterpret_cast<std::uintptr_t>(node.get()));
+				hashMatrix(request.casterHash, node->GetWorldMatrix());
+				if (auto instanced = node->GetComponent<InstancedMeshRender>())
+				{
+					hashValue(request.casterHash, reinterpret_cast<std::uintptr_t>(instanced->GetMesh().get()));
+					auto caches = instanced->SnapshotRenderCaches();
+					hashValue(request.casterHash, caches ? caches->version : 0);
+					hashValue(request.casterHash, instanced->GetCastShadows() ? 1 : 0);
+					continue;
+				}
+				auto render = node->GetComponent<MeshRender>();
+				if (!render)
+					continue;
+				auto mesh = PickShadowLodMesh(render->GetMesh());
+				hashValue(request.casterHash, reinterpret_cast<std::uintptr_t>(mesh.get()));
+				request.skinnedCaster = request.skinnedCaster || (mesh && mesh->IsSkinnedMesh());
+			}
+			requests.push_back(request);
+		}
+
+		std::sort(requests.begin(), requests.end(), [](const ShadowTileRequest &a, const ShadowTileRequest &b) {
+			if (a.score != b.score)
+				return a.score > b.score;
+			return a.key < b.key;
+		});
+		m_ShadowAtlasPlanner.Update(requests, packet.frameIndex, packet.shadowUpdateInterval);
+		m_ShadowBudgetState.tilesRefreshed = m_ShadowAtlasPlanner.GetRefreshedCount();
+		m_ShadowBudgetState.tilesDropped = static_cast<int>(m_ShadowAtlasPlanner.GetDropped().size());
+		for (std::uint64_t key : m_ShadowAtlasPlanner.GetDropped())
+		{
+			auto it = lightIndices.find(key);
+			if (it != lightIndices.end())
+				packet.lights[it->second].castShadows = false;
+			m_ShadowBudgetedKeys.erase(key);
+		}
+		for (const ShadowTile &tile : m_ShadowAtlasPlanner.GetTiles())
+		{
+			PacketLight &light = packet.lights[lightIndices[tile.key]];
+			light.hasShadowTile = true;
+			light.shadowExpandedRect = { tile.x, tile.y, tile.width, tile.height };
+			light.shadowRect = { tile.x + ShadowTile::kGutter, tile.y + ShadowTile::kGutter,
+				tile.width - 2 * ShadowTile::kGutter, tile.height - 2 * ShadowTile::kGutter };
+			light.shadowTier = tile.tier;
+			light.shadowRefresh = tile.refresh;
+			light.shadowTileAge = packet.frameIndex - tile.lastRenderedFrame;
+			m_ShadowBudgetState.lights.push_back({ light.name, static_cast<int>(light.type),
+				tile.tier, light.shadowTileAge, tile.refresh });
+		}
+	}
+
+	void DeferredPipeline::ApplyDominantDirectionalLight(FramePacket &packet)
+	{
+		std::string setting;
+		if (Scene::Active && Scene::Active->GetRenderSettings())
+			setting = Scene::Active->GetRenderSettings()->GetShadowDominantLight();
+
+		std::vector<unsigned int> casting;
+		std::vector<std::string> stateParts;
+		std::string state = setting;
+		for (unsigned int i = 0; i < packet.lights.size(); ++i)
+		{
+			const PacketLight &light = packet.lights[i];
+			if (light.type != LightType::DIRECTIONAL || !light.castShadows)
+				continue;
+			casting.push_back(i);
+			stateParts.push_back(light.name + ":" + std::to_string(light.intensity));
+		}
+		// Order-independent dedup key: octree traversal order can vary per frame.
+		std::sort(stateParts.begin(), stateParts.end());
+		for (const std::string &part : stateParts)
+			state += "|" + part;
+
+		int named = -1;
+		int namedCount = 0;
+		if (!setting.empty())
+		{
+			for (unsigned int index : casting)
+			{
+				if (packet.lights[index].name != setting)
+					continue;
+				named = static_cast<int>(index);
+				++namedCount;
+			}
+		}
+
+		int winner = -1;
+		if (namedCount == 1)
+			winner = named;
+		else if (casting.size() == 1)
+			winner = static_cast<int>(casting[0]);
+		else if (!casting.empty())
+		{
+			winner = static_cast<int>(casting[0]);
+			for (unsigned int index : casting)
+				if (packet.lights[index].intensity > packet.lights[winner].intensity)
+					winner = static_cast<int>(index);
+		}
+
+		if (winner >= 0)
+			m_ShadowBudgetState.dominantLight = packet.lights[winner].name;
+		for (unsigned int index : casting)
+			if (static_cast<int>(index) != winner)
+				packet.lights[index].castShadows = false;
+
+		const bool ambiguous = setting.empty() && casting.size() > 1;
+		const bool unresolved = !setting.empty() && namedCount != 1;
+		if (!ambiguous && !unresolved)
+			m_LastDominantLightState.clear();
+		else if (state != m_LastDominantLightState)
+		{
+			m_LastDominantLightState = state;
+			if (unresolved)
+			{
+				std::string reason;
+				if (namedCount > 1)
+					reason = std::to_string(namedCount) + " directional lights share that name";
+				else if (auto root = Scene::Active ? Scene::Active->GetRootNode() : nullptr)
+				{
+					auto node = root->FindChildRecursively(setting);
+					auto light = node ? node->GetComponent<Light>() : nullptr;
+					if (!node)
+						reason = "no node has that name";
+					else if (!light || light->GetType() != LightType::DIRECTIONAL)
+						reason = "that node is not a directional light";
+					else
+						reason = "shadows are disabled on that light";
+				}
+				FURYE << "Shadow: r.shadow.dominantLight names '" << setting << "' but " << reason << "; "
+					<< (winner >= 0 ? "'" + packet.lights[winner].name + "' casts shadows by highest intensity"
+						: std::string("no directional light casts shadows"));
+			}
+			else
+			{
+				FURYE << "Shadow: " << casting.size() << " directional lights cast shadows and r.shadow.dominantLight is empty; '"
+					<< packet.lights[winner].name << "' casts shadows by highest intensity. Set r.shadow.dominantLight to choose one.";
+			}
+		}
+	}
+
+	int DeferredPipeline::GetLastLightCasterCount(const SceneNode &lightNode) const
+	{
+		const auto it = m_LastLightCasters.find(
+			static_cast<std::uint64_t>(reinterpret_cast<uintptr_t>(&lightNode)));
+		return it != m_LastLightCasters.end() ? it->second : -1;
 	}
 
 	void DeferredPipeline::GatherProbeVolumes(FramePacket &packet)
@@ -861,6 +1165,23 @@ namespace
 				packet.csmSplits[i] = packet.camera.nearClip +
 					(packet.camera.farClip - packet.camera.nearClip) * (i + 1) / 4.0f;
 		}
+		bool shadowMega = true;
+		if (Scene::Active && Scene::Active->GetRenderSettings())
+		{
+			const auto &rs = *Scene::Active->GetRenderSettings();
+			shadowMega = rs.IsShadowMega();
+			packet.shadowAtlasSize = rs.GetShadowAtlasSize();
+			packet.shadowUpdateInterval = rs.GetShadowUpdateInterval();
+		}
+		const RHIBackend backend = GRHIDevice ? GRHIDevice->GetBackend() : RHIBackend::OPENGL;
+		const bool atlasBackend = backend == RHIBackend::METAL || backend == RHIBackend::VULKAN
+			|| backend == RHIBackend::WEBGPU;
+		packet.shadowAtlasMode = shadowMega && atlasBackend;
+		if (m_ShadowAtlasScene != Scene::Active.get() || m_ShadowAtlasGatherMode != packet.shadowAtlasMode
+			|| m_ShadowAtlasPlanner.GetAtlasSize() != packet.shadowAtlasSize)
+			m_ShadowAtlasPlanner.Reset(packet.shadowAtlasSize);
+		m_ShadowAtlasScene = Scene::Active.get();
+		m_ShadowAtlasGatherMode = packet.shadowAtlasMode;
 		packet.hdrMode = m_HDRMode;
 		if (const char *enabled = std::getenv("FURY_CLUSTER_LOD"))
 			packet.clusterLodEnabled = enabled[0] != '0';
@@ -898,7 +1219,7 @@ namespace
 		auto query = RenderQuery::Create();
 		{
 			FURY_ZONE_NAMED("Culling");
-			sceneManager->GetRenderQuery(packet.camera.frustum, query);
+			sceneManager->GetRenderQuery(packet.camera.frustum, packet.camera.worldPos, query);
 			query->Sort(packet.camera.worldPos);
 		}
 
@@ -945,6 +1266,8 @@ namespace
 		// lights + shadow plans
 		{
 			FURY_ZONE_NAMED("GatherLights");
+			fury::SceneManager::SceneNodes lightNodes;
+			lightNodes.reserve(query->lightNodes.size());
 			for (const auto &node : query->lightNodes)
 			{
 				auto light = node->GetComponent<Light>();
@@ -969,12 +1292,35 @@ namespace
 				pl.volumeMesh = light->GetMesh();
 				pl.csmMapSize = packet.csmMapSize;
 				pl.csmSplits = packet.csmSplits;
-				if (pl.castShadows)
-					GatherLightShadowPlan(sceneManager, node, pl, packet);
-				if (pl.type != LightType::DIRECTIONAL)
-					packet.localLightIndices.push_back(static_cast<unsigned int>(packet.lights.size()));
 				packet.lights.push_back(std::move(pl));
+				lightNodes.push_back(node);
 			}
+
+			ApplyShadowBudget(packet);
+
+			std::vector<fury::SceneManager::SceneNodes> atlasCandidates;
+			if (packet.shadowAtlasMode)
+				PlanShadowAtlas(sceneManager, lightNodes, packet, atlasCandidates);
+
+			m_LastLightCasters.clear();
+			for (std::size_t i = 0; i < packet.lights.size(); ++i)
+			{
+				auto &pl = packet.lights[i];
+				if (pl.castShadows)
+					GatherLightShadowPlan(sceneManager, lightNodes[i], pl, packet,
+						packet.shadowAtlasMode && pl.type != LightType::DIRECTIONAL ? &atlasCandidates[i] : nullptr);
+				int casters = static_cast<int>(pl.casters.size());
+				for (const auto &split : pl.csmCasters)
+					casters += static_cast<int>(split.size());
+				if (packet.shadowAtlasMode && pl.type != LightType::DIRECTIONAL && !pl.shadowRefresh)
+					casters = -1;
+				m_LastLightCasters[pl.nodeKey] = casters;
+				if (pl.type != LightType::DIRECTIONAL)
+					packet.localLightIndices.push_back(static_cast<unsigned int>(i));
+			}
+			m_FrameGatherStats.lights = static_cast<int>(packet.lights.size());
+			m_FrameGatherStats.opaqueUnits = static_cast<int>(packet.opaqueUnits.size());
+			m_FrameGatherStats.transparentUnits = static_cast<int>(packet.transparentUnits.size());
 		}
 
 		// instanced components (camera-frustum list; shadow-only casters
@@ -1146,10 +1492,11 @@ namespace
 			if (light.type == LightType::POINT) ++pointShadows;
 			else if (light.type == LightType::SPOT) ++spotShadows;
 		}
-		if (pointShadows > ClusterGrid::MAX_POINT_SHADOWS || spotShadows > ClusterGrid::MAX_SPOT_SHADOWS)
+		if (!packet.shadowAtlasMode
+			&& (pointShadows > ClusterGrid::MAX_POINT_SHADOWS || spotShadows > ClusterGrid::MAX_SPOT_SHADOWS))
 			return false;
 		const size_t lightBytes = std::max<size_t>(packet.localLightIndices.size(), 1) * sizeof(ClusterLightUpload);
-		auto clusteredShader = GetShaderByName("clustered_lighting_shader");
+		auto clusteredShader = GetShaderByName(packet.shadowAtlasMode ? "clustered_atlas_shader" : "clustered_lighting_shader");
 		if (m_ClusterResourcesValid && clusteredShader != nullptr && !clusteredShader->GetDirty()
 			&& m_ClusterLightBuffer != nullptr && m_ClusterLightBuffer->GetDesc().Size >= lightBytes)
 			return true;
@@ -1214,6 +1561,7 @@ namespace
 			upload.params = Vector4(std::cos(light.innerAngle * 0.5f), light.falloff, -1.0f,
 				static_cast<float>(light.type));
 			upload.params.w = static_cast<float>(light.type);
+			upload.shadowRect = light.hasShadowTile ? light.shadowRect.ToUV(packet.shadowAtlasSize) : Vector4();
 			if (light.castShadows && light.type == LightType::POINT)
 				upload.params.z = static_cast<float>(pointShadowSlot++);
 			else if (light.castShadows && light.type == LightType::SPOT)
@@ -1245,8 +1593,139 @@ namespace
 				std::chrono::steady_clock::now() - benchStart).count();
 	}
 
+	bool DeferredPipeline::EnsureShadowAtlas(int size)
+	{
+		FURY_RHI_THREAD_GUARD();
+		if (size <= 0)
+			return false;
+		if (m_ShadowAtlas && m_ShadowAtlasSize == size && m_ShadowAtlas->GetRHITexture())
+			return true;
+
+		m_ShadowAtlas = Texture::Create("shadow_atlas");
+		m_ShadowAtlas->SetFilterMode(FilterMode::NEAREST);
+		m_ShadowAtlas->SetWrapMode(WrapMode::CLAMP_TO_EDGE);
+		m_ShadowAtlas->CreateEmpty(size, size, 0, TextureFormat::DEPTH24, TextureType::TEXTURE_2D);
+		m_ShadowAtlasSize = size;
+		if (!m_ShadowAtlas->GetRHITexture())
+			return false;
+
+		m_SharedPass->RemoveAllTextures();
+		m_SharedPass->AddTexture(m_ShadowAtlas, false);
+		m_SharedPass->SetClearMode(ClearMode::DEPTH);
+		m_SharedPass->SetClearColor(Color::White);
+		m_SharedPass->SetDepthWrite(true);
+		auto *cmd = Cmd();
+		cmd->SetDepthState(CompareMode::ALWAYS, true, true);
+		m_SharedPass->Bind(true);
+		m_SharedPass->UnBind();
+		return true;
+	}
+
+	void DeferredPipeline::DrawShadowAtlas(FramePacket &packet)
+	{
+		FURY_ZONE_NAMED("DrawShadowAtlas");
+		for (auto &texture : m_ClusterPointShadows) texture.reset();
+		for (auto &texture : m_ClusterSpotShadows) texture.reset();
+		for (auto &matrix : m_ClusterSpotShadowMatrices) matrix = Matrix4();
+		bool anyRefresh = false;
+		for (unsigned int lightIndex : packet.localLightIndices)
+		{
+			auto &light = packet.lights[lightIndex];
+			if (!light.castShadows || !light.hasShadowTile)
+				continue;
+			auto &result = packet.shadowResults[lightIndex];
+			result.texture = m_ShadowAtlas;
+			result.shadowRect = light.shadowRect;
+			result.shadowExpandedRect = light.shadowExpandedRect;
+			result.shadowTier = light.shadowTier;
+			result.shadowTileAge = light.shadowTileAge;
+			result.hasShadowTile = true;
+			anyRefresh = anyRefresh || light.shadowRefresh;
+			if (light.type == LightType::POINT)
+				result.single = packet.camera.worldMatrix;
+			else if (light.type == LightType::SPOT && !light.shadowRefresh)
+				result.single = DrawSpotLightShadowAtlasTile(packet, lightIndex);
+		}
+		if (!anyRefresh)
+		{
+			int spotSlot = 0;
+			for (unsigned int lightIndex : packet.localLightIndices)
+			{
+				const auto &light = packet.lights[lightIndex];
+				if (light.castShadows && light.type == LightType::SPOT && spotSlot < static_cast<int>(m_ClusterSpotShadowMatrices.size()))
+					m_ClusterSpotShadowMatrices[spotSlot++] = packet.shadowResults[lightIndex].single;
+			}
+			return;
+		}
+
+		auto clearShader = GetShaderByName("shadow_tile_clear_shader");
+		if (clearShader == nullptr)
+		{
+			for (unsigned int lightIndex : packet.localLightIndices)
+			{
+				packet.lights[lightIndex].castShadows = false;
+				packet.shadowResults[lightIndex] = FramePacket::ShadowResult();
+			}
+			return;
+		}
+
+		m_SharedPass->RemoveAllTextures();
+		m_SharedPass->AddTexture(m_ShadowAtlas, false);
+		m_SharedPass->SetBlendMode(BlendMode::REPLACE);
+		m_SharedPass->SetClearMode(ClearMode::NONE);
+		m_SharedPass->SetCompareMode(CompareMode::LESS);
+		m_SharedPass->SetCullMode(CullMode::BACK);
+		m_SharedPass->SetDepthWrite(true);
+		m_SharedPass->Bind(false);
+		auto *cmd = Cmd();
+		cmd->SetDepthBias(0.0f, 0.0f);
+		cmd->SetRasterState(BlendMode::REPLACE, CompareMode::ALWAYS, true, true, CullMode::NONE);
+		clearShader->Bind();
+		auto quad = MeshUtil::GetUnitQuad();
+		clearShader->BindMesh(quad);
+		for (unsigned int lightIndex : packet.localLightIndices)
+		{
+			const auto &light = packet.lights[lightIndex];
+			if (!light.castShadows || !light.hasShadowTile || !light.shadowRefresh)
+				continue;
+			const auto &rect = light.shadowExpandedRect;
+			cmd->SetViewport(rect.x, rect.y, rect.width, rect.height);
+			cmd->SetScissor(true, rect.x, rect.y, rect.width, rect.height);
+			cmd->DrawIndexed(static_cast<unsigned int>(quad->GetIndexCount()));
+			RenderUtil::Instance()->IncreaseDrawCall();
+		}
+		clearShader->UnBind();
+
+		int spotSlot = 0;
+		for (unsigned int lightIndex : packet.localLightIndices)
+		{
+			auto &light = packet.lights[lightIndex];
+			if (!light.castShadows || !light.hasShadowTile)
+				continue;
+			auto &result = packet.shadowResults[lightIndex];
+			if (light.shadowRefresh)
+			{
+				if (light.type == LightType::POINT)
+					result.single = DrawPointLightShadowAtlasTile(packet, lightIndex);
+				else if (light.type == LightType::SPOT)
+					result.single = DrawSpotLightShadowAtlasTile(packet, lightIndex);
+			}
+			if (light.type == LightType::SPOT && spotSlot < static_cast<int>(m_ClusterSpotShadowMatrices.size()))
+				m_ClusterSpotShadowMatrices[spotSlot++] = result.single;
+		}
+		cmd->SetDepthBias(0.0f, 0.0f);
+		cmd->SetScissor(false, 0, 0, m_ShadowAtlasSize, m_ShadowAtlasSize);
+		cmd->SetViewport(0, 0, m_ShadowAtlasSize, m_ShadowAtlasSize);
+		m_SharedPass->UnBind();
+	}
+
 	void DeferredPipeline::DrawLocalLightShadows(FramePacket &packet)
 	{
+		if (packet.shadowAtlasMode)
+		{
+			DrawShadowAtlas(packet);
+			return;
+		}
 		for (auto &texture : m_ClusterPointShadows) texture.reset();
 		for (auto &texture : m_ClusterSpotShadows) texture.reset();
 		for (auto &matrix : m_ClusterSpotShadowMatrices) matrix = Matrix4();
@@ -1279,7 +1758,7 @@ namespace
 
 	void DeferredPipeline::DrawClusteredLights(const std::shared_ptr<Pass> &pass, FramePacket &packet)
 	{
-		auto shader = GetShaderByName("clustered_lighting_shader");
+		auto shader = GetShaderByName(packet.shadowAtlasMode ? "clustered_atlas_shader" : "clustered_lighting_shader");
 		if (shader == nullptr || shader->GetDirty()) return;
 		pass->Bind(false);
 		shader->Bind();
@@ -1296,17 +1775,26 @@ namespace
 		cmd->SetStorageBufferNamed("ClusterLightBuffer", 0, m_ClusterLightBuffer);
 		cmd->SetStorageBufferNamed("ClusterCountBuffer", 1, m_ClusterCountBuffer);
 		cmd->SetStorageBufferNamed("ClusterIndexBuffer", 2, m_ClusterIndexBuffer);
-		for (int i = 0; i < ClusterGrid::MAX_POINT_SHADOWS; ++i)
+		if (packet.shadowAtlasMode)
 		{
-			const std::string name = "u_point_shadow[" + std::to_string(i) + "]";
-			shader->BindTexture(name, m_ClusterPointShadows[i] != nullptr ? m_ClusterPointShadows[i] : GetDummyCubeTexture());
+			shader->BindTexture("u_shadow_atlas", m_ShadowAtlas ? m_ShadowAtlas : GetDummyTexture2D());
+			shader->BindMatrices("u_spot_shadow_matrix", static_cast<int>(m_ClusterSpotShadowMatrices.size()),
+				m_ClusterSpotShadowMatrices.data());
 		}
-		for (int i = 0; i < ClusterGrid::MAX_SPOT_SHADOWS; ++i)
+		else
 		{
-			const std::string name = "u_spot_shadow[" + std::to_string(i) + "]";
-			shader->BindTexture(name, m_ClusterSpotShadows[i] != nullptr ? m_ClusterSpotShadows[i] : GetDummyTexture2D());
+			for (int i = 0; i < ClusterGrid::MAX_POINT_SHADOWS; ++i)
+			{
+				const std::string name = "u_point_shadow[" + std::to_string(i) + "]";
+				shader->BindTexture(name, m_ClusterPointShadows[i] != nullptr ? m_ClusterPointShadows[i] : GetDummyCubeTexture());
+			}
+			for (int i = 0; i < ClusterGrid::MAX_SPOT_SHADOWS; ++i)
+			{
+				const std::string name = "u_spot_shadow[" + std::to_string(i) + "]";
+				shader->BindTexture(name, m_ClusterSpotShadows[i] != nullptr ? m_ClusterSpotShadows[i] : GetDummyTexture2D());
+			}
+			shader->BindMatrices("u_spot_shadow_matrix", ClusterGrid::MAX_SPOT_SHADOWS, m_ClusterSpotShadowMatrices.data());
 		}
-		shader->BindMatrices("u_spot_shadow_matrix", ClusterGrid::MAX_SPOT_SHADOWS, m_ClusterSpotShadowMatrices.data());
 		auto mesh = MeshUtil::GetUnitQuad();
 		shader->BindMesh(mesh);
 		cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
@@ -1455,7 +1943,6 @@ namespace
 		ASSERT_MSG(packet.camera.valid, "FramePacket.camera not valid!");
 
 		const auto benchFrameStart = std::chrono::steady_clock::now();
-		ResolveClusteredLighting(packet);
 
 		// pre
 		m_CurrentShader = nullptr;
@@ -1486,6 +1973,29 @@ namespace
 		// The tracked primitive mode survives DrawDebug's line draws from
 		// the previous frame; every draw below is triangles.
 		cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
+
+		const int storageMode = packet.shadowAtlasMode ? 1 : 0;
+		if (m_LastShadowStorageMode != storageMode)
+		{
+			FURYI << "Shadow storage: " << (packet.shadowAtlasMode ? "atlas" : "per-light");
+			m_LastShadowStorageMode = storageMode;
+		}
+		if (packet.shadowAtlasMode)
+		{
+			if (EnsureShadowAtlas(packet.shadowAtlasSize))
+				DrawShadowAtlas(packet);
+			else
+			{
+				for (unsigned int lightIndex : packet.localLightIndices)
+					packet.lights[lightIndex].castShadows = false;
+			}
+		}
+		else if (m_ShadowAtlas)
+		{
+			m_ShadowAtlas.reset();
+			m_ShadowAtlasSize = 0;
+		}
+		ResolveClusteredLighting(packet);
 
 		unsigned int passCount = static_cast<int>(packet.sortedPasses.size());
 
@@ -1696,6 +2206,8 @@ namespace
 							const auto &pl = packet.lights[lightIndex];
 							const auto &sr = packet.shadowResults[lightIndex];
 							info.texture = sr.texture;
+							info.atlas = packet.shadowAtlasMode && sr.hasShadowTile;
+							info.shadowRect = sr.shadowRect.ToUV(packet.shadowAtlasSize);
 							// Cached matrices map camera-view -> shadow
 							// UV (deferred convention); particles feed
 							// world pos, so append the camera's
@@ -1862,7 +2374,8 @@ namespace
 
 				if (packet.clusteredLighting)
 				{
-					DrawLocalLightShadows(packet);
+					if (!packet.shadowAtlasMode)
+						DrawLocalLightShadows(packet);
 					for (int li = 0; li < (int)packet.lights.size(); ++li)
 						if (packet.lights[li].type == LightType::DIRECTIONAL)
 							DrawDirLight(pass, packet, li);
@@ -2302,7 +2815,9 @@ namespace
 				if (shader->GetTextureFlags() & (unsigned int)ShaderTexture::SHADOW)
 				{
 					int shadowType = 0;
-					Texture::Ptr shadowTex2D, shadowCube, shadowTexCSM;
+					Texture::Ptr shadowTex2D, shadowCube, shadowTexCSM, shadowAtlas;
+					Vector4 shadowRect;
+					int shadowAtlasEnabled = 0;
 					if (pl.castShadows)
 					{
 						const auto &sr = packet.shadowResults[lightIndex];
@@ -2311,7 +2826,14 @@ namespace
 							if (pl.type == LightType::POINT)
 							{
 								shadowType = 1;
-								shadowCube = sr.texture;
+								if (packet.shadowAtlasMode && sr.hasShadowTile)
+								{
+									shadowAtlas = sr.texture;
+									shadowAtlasEnabled = 1;
+									shadowRect = sr.shadowRect.ToUV(packet.shadowAtlasSize);
+								}
+								else
+									shadowCube = sr.texture;
 								shader->BindMatrix("shadow_matrix", &packet.camera.worldMatrix.Raw[0]);
 							}
 							else if (pl.type == LightType::DIRECTIONAL &&
@@ -2338,14 +2860,24 @@ namespace
 							else if (pl.type == LightType::SPOT)
 							{
 								shadowType = 4;
-								shadowTex2D = sr.texture;
+								if (packet.shadowAtlasMode && sr.hasShadowTile)
+								{
+									shadowAtlas = sr.texture;
+									shadowAtlasEnabled = 1;
+									shadowRect = sr.shadowRect.ToUV(packet.shadowAtlasSize);
+								}
+								else
+									shadowTex2D = sr.texture;
 								shader->BindMatrix("shadow_matrix", &sr.single.Raw[0]);
 							}
 						}
 					}
 					shader->BindTexture("shadow_map", shadowTex2D ? shadowTex2D : GetDummyTexture2D());
+					shader->BindTexture("shadow_atlas", shadowAtlas ? shadowAtlas : GetDummyTexture2D());
 					shader->BindTexture("shadow_buffer", shadowCube ? shadowCube : GetDummyCubeTexture());
 					shader->BindTexture("shadow_buffer_csm", shadowTexCSM ? shadowTexCSM : GetDummyTexture2DArray());
+					shader->BindFloat("shadow_rect", shadowRect.x, shadowRect.y, shadowRect.z, shadowRect.w);
+					shader->BindInt("u_shadow_atlas_enabled", shadowAtlasEnabled);
 					shader->BindInt("u_shadow_type", shadowType);
 				}
 			}
@@ -2682,10 +3214,12 @@ namespace
 		auto worldMatrix = pl.worldMatrix;
 
 		Shader::Ptr shader = nullptr;
-		bool castShadows = pl.castShadows;
+		bool castShadows = pl.castShadows && (!packet.shadowAtlasMode || pl.hasShadowTile);
 
 		// find correct shader.
-		shader = GetShaderByName(castShadows ? "pointlight_shadow_shader" : "pointlight_shader");
+		shader = GetShaderByName(castShadows
+			? (packet.shadowAtlasMode ? "pointlight_atlas_shader" : "pointlight_shadow_shader")
+			: "pointlight_shader");
 		if (shader == nullptr)
 		{
 			FURYW << "Shader for light " << pl.name << " not found!";
@@ -2694,7 +3228,7 @@ namespace
 
 		// draw shadowMap if we castShadows.
 		std::pair<Texture::Ptr, Matrix4> shadowData;
-		if (castShadows)
+		if (castShadows && !packet.shadowAtlasMode)
 			shadowData = DrawPointLightShadowMap(packet, lightIndex);
 
 		// ready to draw light volumn
@@ -2726,7 +3260,15 @@ namespace
 		shader->BindCameraData(packet.camera);
 		shader->BindMatrix(Matrix4::WORLD_MATRIX, worldMatrix);
 
-		if (castShadows && shadowData.first != nullptr)
+		if (castShadows && packet.shadowAtlasMode)
+		{
+			const auto &result = packet.shadowResults[lightIndex];
+			shader->BindTexture("shadow_atlas", result.texture ? result.texture : GetDummyTexture2D());
+			const Vector4 rect = pl.shadowRect.ToUV(packet.shadowAtlasSize);
+			shader->BindFloat("shadow_rect", rect.x, rect.y, rect.z, rect.w);
+			shader->BindMatrix("shadow_matrix", &result.single.Raw[0]);
+		}
+		else if (castShadows && shadowData.first != nullptr)
 		{
 			shader->BindTexture("shadow_buffer", shadowData.first);
 			shader->BindMatrix("shadow_matrix", &shadowData.second.Raw[0]);
@@ -2753,7 +3295,7 @@ namespace
 
 		// collect used shadow buffer (released at end of ExecutePacket --
 		// the transparent pass samples it for shadow-receiving)
-		if (castShadows)
+		if (castShadows && !packet.shadowAtlasMode)
 		{
 			packet.frameShadowTemps.push_back(shadowData.first);
 			packet.shadowResults[lightIndex].texture = shadowData.first;
@@ -2879,10 +3421,12 @@ namespace
 		auto worldMatrix = pl.worldMatrix;
 
 		Shader::Ptr shader = nullptr;
-		bool castShadows = pl.castShadows;
+		bool castShadows = pl.castShadows && (!packet.shadowAtlasMode || pl.hasShadowTile);
 
 		// find correct shader.
-		shader = GetShaderByName(castShadows ? "spotlight_shadow_shader" : "spotlight_shader");
+		shader = GetShaderByName(castShadows
+			? (packet.shadowAtlasMode ? "spotlight_atlas_shader" : "spotlight_shadow_shader")
+			: "spotlight_shader");
 		if (shader == nullptr)
 		{
 			FURYW << "Shader for light " << pl.name << " not found!";
@@ -2891,7 +3435,7 @@ namespace
 
 		// draw shadowMap if we castShadows.
 		std::pair<Texture::Ptr, Matrix4> shadowData;
-		if (castShadows)
+		if (castShadows && !packet.shadowAtlasMode)
 			shadowData = DrawSpotLightShadowMap(packet, lightIndex);
 
 		// ready to draw light volumn
@@ -2931,7 +3475,15 @@ namespace
 		shader->BindCameraData(packet.camera);
 		shader->BindMatrix(Matrix4::WORLD_MATRIX, worldMatrix);
 
-		if (castShadows && shadowData.first != nullptr)
+		if (castShadows && packet.shadowAtlasMode)
+		{
+			const auto &result = packet.shadowResults[lightIndex];
+			shader->BindTexture("shadow_atlas", result.texture ? result.texture : GetDummyTexture2D());
+			const Vector4 rect = pl.shadowRect.ToUV(packet.shadowAtlasSize);
+			shader->BindFloat("shadow_rect", rect.x, rect.y, rect.z, rect.w);
+			shader->BindMatrix("shadow_matrix", &result.single.Raw[0]);
+		}
+		else if (castShadows && shadowData.first != nullptr)
 		{
 			shader->BindTexture("shadow_buffer", shadowData.first);
 			shader->BindMatrix("shadow_matrix", &shadowData.second.Raw[0]);
@@ -2959,7 +3511,7 @@ namespace
 		// collect used shadow buffer (released at end of ExecutePacket);
 		// cache the spot view->shadow UV matrix for the transparent
 		// pass + particle block.
-		if (castShadows && shadowData.first != nullptr)
+		if (castShadows && !packet.shadowAtlasMode && shadowData.first != nullptr)
 		{
 			packet.frameShadowTemps.push_back(shadowData.first);
 			auto &sr = packet.shadowResults[lightIndex];

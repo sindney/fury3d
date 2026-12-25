@@ -2,6 +2,7 @@
 #include "Fury/AssetStreamingRuntime.h"
 #include "Fury/Archive.h"
 #include "Fury/Log.h"
+#include "Fury/InstancedMeshRender.h"
 #include "Fury/Mesh.h"
 #include "Fury/MeshRender.h"
 #include "Fury/Material.h"
@@ -70,6 +71,9 @@ namespace fury
 
 		ar.TransferNamed("cast_shadows", m_CastShadows,
 			ArchiveFieldPolicy::Optional, true);
+		ar.TransferNamed("cull_distance", m_CullDistance,
+			ArchiveFieldPolicy::Optional, true);
+		if (m_CullDistance < 0.0f) m_CullDistance = 0.0f;
 
 		std::vector<std::string> materialNames;
 		if (ar.IsSaving())
@@ -110,6 +114,7 @@ namespace fury
 	Component::Ptr MeshRender::Clone() const
 	{
 		auto clone = MeshRender::Create(nullptr, m_Mesh.lock());
+		clone->m_CullDistance = m_CullDistance;
 		unsigned int materialCount = static_cast<int>(m_Materials.size());
 
 		for (unsigned int i = 0; i < materialCount; i++)
@@ -186,6 +191,8 @@ namespace fury
 	void MeshRender::OnAttaching(const std::shared_ptr<SceneNode> &node)
 	{
 		Component::OnAttaching(node);
+		if (node->GetComponent<InstancedMeshRender>())
+			return;
 		auto mesh = m_Mesh.lock();
 		if (!mesh)
 			return;
@@ -222,7 +229,10 @@ namespace fury
 			m_TransformSignalKey = 0;
 		}
 		m_HasSkinnedBounds = false;
-		node->SetModelAABB(BoxBounds());
+		if (auto instanced = node->GetComponent<InstancedMeshRender>())
+			instanced->RefreshOwnerAABB();
+		else
+			node->SetModelAABB(BoxBounds());
 	}
 
 	bool MeshRender::UpdateSkinnedBounds()

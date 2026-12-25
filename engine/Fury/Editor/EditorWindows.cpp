@@ -1,5 +1,6 @@
 #if WITH_EDITOR
 
+#include <cstring>
 #include <map>
 
 #include "Fury/BufferManager.h"
@@ -244,6 +245,16 @@ namespace {
 		if (!EditorUi::DragIntRow(label, &value, 1.0f, vmin, vmax, "%d")) return false;
 		return WriteSceneConfig(scene, name, std::to_string(value));
 	}
+
+	bool ConfigTextRow(Scene& scene, const char* name, const char* label, const char* hint = nullptr)
+	{
+		const bool pending = IsPendingRestart(name);
+		char value[256] = {};
+		std::strncpy(value, SceneConfigValue(scene, name).c_str(), sizeof(value) - 1);
+		PendingRestartScope scope(pending);
+		if (!EditorUi::InputTextRow(label, value, sizeof(value), pending ? kRestartHint : hint)) return false;
+		return WriteSceneConfig(scene, name, value);
+	}
 }
 
 // Modal for startup-read-only scene values the running editor cannot
@@ -375,6 +386,23 @@ void RenderSettingsWindow(bool* open) {
 
 				ConfigFloatRow(*scene, "r.csm.far", "Shadow Far (0 = camera far)", 100.0f, 0.0f, 500000.0f);
 				ConfigSliderRow(*scene, "r.csm.splitBlend", "CSM Split Blend", 0.0f, 1.0f, "%.2f (lin/log)");
+
+				ConfigIntRow(*scene, "r.shadow.maxPoint", "Point Shadow Budget", 0, 16);
+				ConfigIntRow(*scene, "r.shadow.maxSpot", "Spot Shadow Budget", 0, 16);
+				ConfigTextRow(*scene, "r.shadow.dominantLight", "Dominant Light",
+					"Node name of the directional light that casts shadows; empty selects by intensity");
+				ConfigCheckboxRow(*scene, "r.shadow.mega", "Shadow Atlas");
+
+				static const char* kAtlasSizes[] = { "1024", "2048", "4096" };
+				static const int kAtlasValues[] = { 1024, 2048, 4096 };
+				const int atlasSize = std::atoi(SceneConfigValue(*scene, "r.shadow.atlasSize").c_str());
+				int atlasCurrent = 2;
+				for (int i = 0; i < 3; i++)
+					if (kAtlasValues[i] == atlasSize) atlasCurrent = i;
+				if (EditorUi::ComboRow("Shadow Atlas Size", &atlasCurrent, kAtlasSizes, 3))
+					WriteSceneConfig(*scene, "r.shadow.atlasSize", std::to_string(kAtlasValues[atlasCurrent]));
+
+				ConfigIntRow(*scene, "r.shadow.updateInterval", "Tile Refresh Interval (frames)", 0, 64);
 			}
 			ImGui::Spacing();
 			if (!ImGui::CollapsingHeader("Postprocess", sectionFlags)) break;
@@ -939,6 +967,34 @@ void RenderProfilerShadowSection() {
 		return;
 	}
 
+	if (auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(Pipeline::Active)) {
+		const auto &budget = deferred->GetShadowBudgetState();
+		ImGui::Text("Shadow budget: %d point, %d spot; %d not budgeted",
+			budget.budgetedPoint, budget.budgetedSpot, budget.unbudgeted);
+		if (budget.atlasMode) {
+			ImGui::Text("Atlas: %d refreshed, %d dropped", budget.tilesRefreshed, budget.tilesDropped);
+			if (!budget.lights.empty() && ImGui::BeginTable("ShadowAtlasBudget", 4, ImGuiTableFlags_RowBg)) {
+				ImGui::TableSetupColumn("Light");
+				ImGui::TableSetupColumn("Tier");
+				ImGui::TableSetupColumn("Age");
+				ImGui::TableSetupColumn("Refresh");
+				ImGui::TableHeadersRow();
+				for (const auto &entry : budget.lights) {
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::Text("%s %s", ShadowLightTypeName(static_cast<LightType>(entry.type)), entry.name.c_str());
+					ImGui::TableSetColumnIndex(1);
+					ImGui::Text("%d", entry.tier);
+					ImGui::TableSetColumnIndex(2);
+					ImGui::Text("%llu", static_cast<unsigned long long>(entry.age));
+					ImGui::TableSetColumnIndex(3);
+					ImGui::TextUnformatted(entry.refreshed ? "yes" : "no");
+				}
+				ImGui::EndTable();
+			}
+		}
+	}
+
 	ImGui::Separator();
 	//    We walk SceneNode directly (instead of RenderQuery::lightNodes)
 	//    because RenderQuery is frustum-culled; off-screen lights that
@@ -1014,6 +1070,30 @@ void RenderProfilerShadowSection() {
 		auto shadowTex = Pipeline::Active->GetLastShadowTexture(*lightNode);
 		if (!shadowTex) {
 			ImGui::TextDisabled("(no shadow map this frame)");
+			ImGui::Separator();
+			return;
+		}
+
+		const ShadowTileState tile = Pipeline::Active->GetLastShadowTileState(*lightNode);
+		if (tile.rect.Valid() && light->GetType() != LightType::DIRECTIONAL) {
+			static bool wholeAtlas = false;
+			ImGui::Checkbox("Whole Atlas", &wholeAtlas);
+			Editor::QueueOverlayJob([shadowTex]() {});
+			const float atlasW = static_cast<float>(shadowTex->GetWidth());
+			const float atlasH = static_cast<float>(shadowTex->GetHeight());
+			if (wholeAtlas) {
+				ImGui::Image((ImTextureID)(intptr_t)shadowTex->GetID(), ImVec2(256, 256),
+					ImVec2(0, 1), ImVec2(1, 0));
+			} else {
+				const float x0 = tile.rect.x / atlasW;
+				const float y0 = tile.rect.y / atlasH;
+				const float x1 = (tile.rect.x + tile.rect.width) / atlasW;
+				const float y1 = (tile.rect.y + tile.rect.height) / atlasH;
+				const ImVec2 size = light->GetType() == LightType::POINT
+					? ImVec2(384, 256) : ImVec2(256, 256);
+				ImGui::Image((ImTextureID)(intptr_t)shadowTex->GetID(), size,
+					ImVec2(x0, y1), ImVec2(x1, y0));
+			}
 			ImGui::Separator();
 			return;
 		}

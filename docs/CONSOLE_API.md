@@ -13,8 +13,8 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `console.list` | command | console | none |  | `[filter] [group]` | runtime | List console variables and commands |
 | `help` | command | console | none |  | `<name>` | runtime | Show console variable or command help |
 | `r.debug.buoyancy` | variable | debug | bool | 0 | `` | runtime | Draw buoyancy float points |
-| `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
 | `r.debug.csmcolors` | variable | debug | bool | 0 | `` | runtime | Color CSM cascades |
+| `r.debug.custombounds` | variable | debug | bool | 0 | `` | runtime | Draw custom bounds |
 | `r.debug.grid` | variable | debug | bool | 1 | `` | runtime | Show the editor reference grid |
 | `r.debug.joints` | variable | debug | bool | 0 | `` | runtime | Draw joint skeletons of skinned meshes in the editor viewport |
 | `r.debug.lightbounds` | variable | debug | bool | 0 | `` | runtime | Draw light bounds |
@@ -47,6 +47,12 @@ Use `name` to get a variable, `name value` to set it, and `name ?` or `help name
 | `r.csm.mapsize` | variable | shadow | int | 2048 | `` | runtime | Cascade depth map resolution |
 | `r.csm.split` | variable | shadow | int | 4 | `` | runtime | Active cascade count |
 | `r.csm.splitblend` | variable | shadow | float | 0.699999988 | `` | runtime | Blend linear and logarithmic cascade splits |
+| `r.shadow.atlassize` | variable | shadow | int | 4096 | `` | runtime | Shadow atlas edge in texels |
+| `r.shadow.dominantlight` | variable | shadow | string |  | `` | runtime | Node name of the directional light that casts shadows; empty selects by intensity |
+| `r.shadow.maxpoint` | variable | shadow | int | 4 | `` | runtime | Shadow-casting point lights per frame |
+| `r.shadow.maxspot` | variable | shadow | int | 4 | `` | runtime | Shadow-casting spot lights per frame |
+| `r.shadow.mega` | variable | shadow | bool | 1 | `` | runtime | Render local-light shadows into one atlas |
+| `r.shadow.updateinterval` | variable | shadow | int | 8 | `` | runtime | Frames between scheduled shadow tile refreshes; 0 refreshes every frame |
 | `stat engine` | command | stat | none |  | `` | runtime | Engine live metrics |
 | `stat memory` | command | stat | none |  | `` | runtime | Memory live metrics |
 | `stat pak` | command | stat | none |  | `` | runtime | Pak live metrics |

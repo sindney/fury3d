@@ -28,6 +28,7 @@
 #include "Fury/Matrix4.h"
 #include "Fury/ParticleModules.h"
 #include "Fury/ProbePlacement.h"
+#include "Fury/ShadowAtlasTypes.h"
 #include "Fury/SkyAtmosphere.h"
 #include "Fury/Vector4.h"
 
@@ -145,6 +146,8 @@ namespace fury
 	// rebuilt by the component on dirty and shared immutably afterwards.
 	struct InstancedRenderCaches
 	{
+		std::uint64_t version = 0;
+
 		std::vector<Matrix4> worlds;   // per-instance world matrices
 
 		std::vector<BoxBounds> aabbs;  // per-instance world AABBs
@@ -232,6 +235,20 @@ namespace fury
 		int csmMapSize = 1024;
 
 		std::array<Matrix4, 6> cubeViews;    // point: per-face view matrices
+
+		float shadowScore = 0.0f;
+
+		ShadowTileRect shadowRect;
+
+		ShadowTileRect shadowExpandedRect;
+
+		int shadowTier = -1;
+
+		std::uint64_t shadowTileAge = 0;
+
+		bool hasShadowTile = false;
+
+		bool shadowRefresh = false;
 	};
 
 	// Baked CPU-billboard particle batch. The component double-buffers its
@@ -463,6 +480,12 @@ namespace fury
 
 		int csmMapSize = 1024;
 
+		bool shadowAtlasMode = false;
+
+		int shadowAtlasSize = 4096;
+
+		int shadowUpdateInterval = 8;
+
 		float engineTime = 0.0f;   // WIND u_time
 
 		int windowW = 0;
@@ -505,6 +528,16 @@ namespace fury
 			std::vector<Matrix4> csm;
 
 			Vector4 shadowFar;
+
+			ShadowTileRect shadowRect;
+
+			ShadowTileRect shadowExpandedRect;
+
+			int shadowTier = -1;
+
+			std::uint64_t shadowTileAge = 0;
+
+			bool hasShadowTile = false;
 		};
 
 		std::vector<ShadowResult> shadowResults;

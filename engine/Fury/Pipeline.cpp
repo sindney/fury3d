@@ -40,6 +40,7 @@
 #include "Fury/RenderQuery.h"
 #include "Fury/SceneManager.h"
 #include "Fury/SceneNode.h"
+#include "Fury/ShadowAtlasPlanner.h"
 #include "Fury/OcTree.h"
 #include "Fury/PhysicsWorld.h"
 #include "Fury/Shader.h"
@@ -142,7 +143,8 @@ namespace fury
 						continue;
 					}
 					// Declares #version 430; backends without storage buffers cannot compile it.
-					if (!InstancedMeshStreamer::Get().SSBOAvailable() && name == "clustered_lighting_shader")
+					if (!InstancedMeshStreamer::Get().SSBOAvailable()
+						&& (name == "clustered_lighting_shader" || name == "clustered_atlas_shader"))
 					{
 						FURYD << "Pipeline: skipping clustered lighting shader '" << name << "' (no SSBO support)";
 						ar.LeaveObject();
@@ -442,6 +444,17 @@ namespace fury
 		if (it == m_LastShadowTextures.end())
 			return nullptr;
 		return it->second;
+	}
+
+	ShadowTileState Pipeline::GetLastShadowTileState(const SceneNode &lightNode) const
+	{
+		auto it = m_LastShadowTiles.find(const_cast<SceneNode*>(&lightNode));
+		return it != m_LastShadowTiles.end() ? it->second : ShadowTileState();
+	}
+
+	ShadowTileRect Pipeline::GetLastShadowTileRect(const SceneNode &lightNode) const
+	{
+		return GetLastShadowTileState(lightNode).rect;
 	}
 
 	std::shared_ptr<SceneNode> Pipeline::GetCurrentCamera() const
@@ -783,6 +796,15 @@ namespace fury
 			});
 			return Matrix4::GetDepthZeroToOne() ? zeroToOne : glForm;
 		}
+
+		Matrix4 WidenShadowProjection(const Matrix4 &nominal, int sampledSize, int gutter)
+		{
+			const float scale = static_cast<float>(sampledSize) / (sampledSize + 2 * gutter);
+			Matrix4 widen;
+			widen.Raw[0] = scale;
+			widen.Raw[5] = scale;
+			return widen * nominal;
+		}
 	}
 
 	std::pair<std::shared_ptr<Texture>, std::vector<Matrix4>> Pipeline::DrawCascadedShadowMap(FramePacket &packet, int lightIndex)
@@ -1093,14 +1115,146 @@ namespace fury
 		return std::make_pair(depth_buffer, ShadowOffsetMatrix(m_OffsetMatrix) * projMatrix * lightMatrix * packet.camera.worldMatrix);
 	}
 
+	Matrix4 Pipeline::DrawPointLightShadowAtlasTile(FramePacket &packet, int lightIndex)
+	{
+		FURY_ZONE;
+		auto &plight = packet.lights[lightIndex];
+		if (!plight.shadowRefresh)
+			return packet.camera.worldMatrix;
+		auto depth_shader = GetShaderByName("cube_depth_shader");
+		if (depth_shader == nullptr)
+			return packet.camera.worldMatrix;
+		auto *cmd = GRHIDevice ? GRHIDevice->GetCommandList() : nullptr;
+		if (cmd == nullptr)
+			return packet.camera.worldMatrix;
+
+		const float radius = plight.effectiveRadius;
+		const Vector4 lightPos = plight.worldPos;
+		const int faceSize = plight.shadowExpandedRect.width / 3 - 2 * ShadowTile::kGutter;
+		Matrix4 projMatrix;
+		projMatrix.PerspectiveFov(MathUtil::DegToRad * 90.0f, 1.0f, 1.0f, radius);
+		projMatrix = Matrix4::DepthConvention(projMatrix);
+		projMatrix = WidenShadowProjection(projMatrix, faceSize, ShadowTile::kGutter);
+
+		cmd->SetDepthState(CompareMode::LESS, true, true);
+		cmd->SetCullMode(CullMode::BACK);
+		depth_shader->Bind();
+		depth_shader->BindMatrix(Matrix4::PROJECTION_MATRIX, &projMatrix.Raw[0]);
+		depth_shader->BindFloat("light_far", radius);
+		depth_shader->BindFloat("light_pos", lightPos.x, lightPos.y, lightPos.z);
+		ShadowDepthShaders depthShaders = FetchShadowDepthShaders(this, "cube_depth");
+		Shader *boundShader = depth_shader.get();
+		auto bindCubeShader = [&](const std::shared_ptr<Shader> &shader) {
+			if (!shader || boundShader == shader.get())
+				return;
+			if (boundShader)
+				boundShader->UnBind();
+			shader->Bind();
+			shader->BindMatrix(Matrix4::PROJECTION_MATRIX, &projMatrix.Raw[0]);
+			shader->BindFloat("light_far", radius);
+			shader->BindFloat("light_pos", lightPos.x, lightPos.y, lightPos.z);
+			boundShader = shader.get();
+		};
+
+		for (int face = 0; face < 6; ++face)
+		{
+			const int pitch = faceSize + 2 * ShadowTile::kGutter;
+			const int x = plight.shadowExpandedRect.x + (face % 3) * pitch;
+			const int y = plight.shadowExpandedRect.y + (face / 3) * pitch;
+			cmd->SetViewport(x, y, pitch, pitch);
+			cmd->SetScissor(true, x, y, pitch, pitch);
+			const auto &view = plight.cubeViews[face];
+			for (auto &caster : plight.casters)
+			{
+				if (caster.instancedIndex >= 0)
+				{
+					if (packet.instanced[caster.instancedIndex].castShadows)
+						DrawInstancedShadowCaster(packet.instanced[caster.instancedIndex], depthShaders, bindCubeShader,
+							[&](const std::shared_ptr<Shader> &shader) {
+								shader->BindMatrix(Matrix4::INVERT_VIEW_MATRIX, &view.Raw[0]);
+							}, packet.engineTime, packet.windParams);
+					continue;
+				}
+				int draws = DrawShadowCasterGeometry(caster, depthShaders, bindCubeShader,
+					[&](const std::shared_ptr<Shader> &shader) {
+						shader->BindMatrix(Matrix4::INVERT_VIEW_MATRIX, &view.Raw[0]);
+					}, packet.engineTime, packet.windParams);
+				for (int d = 0; d < draws; ++d)
+					RenderUtil::Instance()->IncreaseDrawCall();
+			}
+		}
+		if (boundShader)
+			boundShader->UnBind();
+		return packet.camera.worldMatrix;
+	}
+
+	Matrix4 Pipeline::DrawSpotLightShadowAtlasTile(FramePacket &packet, int lightIndex)
+	{
+		FURY_ZONE;
+		auto &plight = packet.lights[lightIndex];
+		const Matrix4 matrix = ShadowOffsetMatrix(m_OffsetMatrix) * plight.singleProj
+			* plight.lightMatrix * packet.camera.worldMatrix;
+		if (!plight.shadowRefresh)
+			return matrix;
+		auto *cmd = GRHIDevice ? GRHIDevice->GetCommandList() : nullptr;
+		if (cmd == nullptr)
+			return matrix;
+
+		const int size = plight.shadowRect.width;
+		const Matrix4 projMatrix = WidenShadowProjection(plight.singleProj, size, ShadowTile::kGutter);
+		cmd->SetViewport(plight.shadowExpandedRect.x, plight.shadowExpandedRect.y,
+			plight.shadowExpandedRect.width, plight.shadowExpandedRect.height);
+		cmd->SetScissor(true, plight.shadowExpandedRect.x, plight.shadowExpandedRect.y,
+			plight.shadowExpandedRect.width, plight.shadowExpandedRect.height);
+		cmd->SetDepthState(CompareMode::LESS, true, true);
+		cmd->SetCullMode(CullMode::BACK);
+		cmd->SetDepthBias(1.0f, 1024.0f);
+
+		ShadowDepthShaders depthShaders = FetchShadowDepthShaders(this, "leagcy_depth");
+		Shader *boundShader = nullptr;
+		auto bindDepthShader = [&](const std::shared_ptr<Shader> &shader) {
+			if (!shader || boundShader == shader.get())
+				return;
+			if (boundShader)
+				boundShader->UnBind();
+			shader->Bind();
+			shader->BindMatrix(Matrix4::INVERT_VIEW_MATRIX, &plight.lightMatrix.Raw[0]);
+			shader->BindMatrix(Matrix4::PROJECTION_MATRIX, &projMatrix.Raw[0]);
+			boundShader = shader.get();
+		};
+		for (auto &caster : plight.casters)
+		{
+			if (caster.instancedIndex >= 0)
+			{
+				if (packet.instanced[caster.instancedIndex].castShadows)
+					DrawInstancedShadowCaster(packet.instanced[caster.instancedIndex], depthShaders, bindDepthShader,
+						[](const std::shared_ptr<Shader> &) {}, packet.engineTime, packet.windParams);
+				continue;
+			}
+			int draws = DrawShadowCasterGeometry(caster, depthShaders, bindDepthShader,
+				[](const std::shared_ptr<Shader> &) {}, packet.engineTime, packet.windParams);
+			for (int d = 0; d < draws; ++d)
+				RenderUtil::Instance()->IncreaseDrawCall();
+		}
+		cmd->SetDepthBias(0.0f, 0.0f);
+		if (boundShader)
+			boundShader->UnBind();
+		return matrix;
+	}
+
 	void Pipeline::UpdateShadowTextureCache(
-		const std::unordered_map<std::uint64_t, std::shared_ptr<Texture>> &byLightKey)
+		const std::unordered_map<std::uint64_t, std::shared_ptr<Texture>> &byLightKey,
+		const std::unordered_map<std::uint64_t, ShadowTileState> &tilesByLightKey)
 	{
 		// Per-frame map: a light that stopped casting shadows drops out
 		// instead of leaving a stale pooled texture behind.
 		m_LastShadowTextures.clear();
 		for (const auto &kv : byLightKey)
 			m_LastShadowTextures[reinterpret_cast<SceneNode *>(
+				static_cast<uintptr_t>(kv.first))] = kv.second;
+		m_LastShadowTiles.clear();
+		for (const auto &kv : tilesByLightKey)
+			m_LastShadowTiles[reinterpret_cast<SceneNode *>(
 				static_cast<uintptr_t>(kv.first))] = kv.second;
 	}
 

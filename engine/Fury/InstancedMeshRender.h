@@ -163,6 +163,8 @@ namespace fury
 		// LOD tier the shadow matrices belong to.
 		unsigned int GetShadowLodTier() const;
 
+		friend class MeshRender;
+
 	protected:
 
 		virtual void OnAttaching(const std::shared_ptr<SceneNode> &node) override;

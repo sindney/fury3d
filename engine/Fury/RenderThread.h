@@ -28,6 +28,7 @@ namespace fury
 		FramePacket *packet = nullptr;
 		// Light nodeKey -> this frame's shadow texture (editor debug views).
 		std::unordered_map<std::uint64_t, std::shared_ptr<Texture>> shadowTextures;
+		std::unordered_map<std::uint64_t, ShadowTileState> shadowTiles;
 	};
 
 	// Executed on the GL thread for each submitted packet (owns the

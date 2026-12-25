@@ -38,6 +38,9 @@ namespace fury
 
 		bool m_CastShadows = false;
 
+		// Camera cull distance in cm; 0 = never cull.
+		float m_CullDistance = 0.0f;
+
 		BoxBounds m_AABB;
 
 		std::shared_ptr<Mesh> m_Mesh;
@@ -86,6 +89,11 @@ namespace fury
 		void SetCastShadows(bool cast);
 
 		bool GetCastShadows() const;
+
+		// Camera cull distance in cm; 0 = never cull, negative treated as 0.
+		float GetCullDistance() const { return m_CullDistance; }
+
+		void SetCullDistance(float cm) { m_CullDistance = cm < 0.0f ? 0.0f : cm; }
 
 		BoxBounds GetAABB() const;
 

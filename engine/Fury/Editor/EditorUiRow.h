@@ -308,6 +308,14 @@ namespace EditorUi
 		return changed;
 	}
 
+	inline bool InputTextRow(const char* label, char* buffer, size_t bufferSize, const char* hint = nullptr)
+	{
+		const Row row = RowFor(label);
+		const bool changed = ImGui::InputText(row.label(), buffer, bufferSize);
+		HintTooltip(hint);
+		return changed;
+	}
+
 	inline bool ComboRow(const char* label, int* current, const char* items,
 						 const char* hint = nullptr)
 	{
