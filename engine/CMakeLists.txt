@@ -560,6 +560,10 @@ set(FURY_BRANDING_DIR "${PROJECT_SOURCE_DIR}/../tools/branding")
 execute_process(
 	COMMAND ${CMAKE_COMMAND}
 		"-DICON_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon.png"
+		"-DICON16_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon-16.png"
+		"-DICON24_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon-24.png"
+		"-DICON32_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon-32.png"
+		"-DICON48_PNG=${FURY_BRANDING_DIR}/fury3d-mark-icon-48.png"
 		"-DLOGO_PNG=${FURY_BRANDING_DIR}/fury3d-logo-splash.png"
 		"-DOUT=${PROJECT_BINARY_DIR}/Fury/BrandingData.h"
 		-P ${PROJECT_SOURCE_DIR}/Tools/embed_branding.cmake
@@ -568,7 +572,9 @@ if(NOT FURY_BRANDING_RESULT EQUAL 0)
 	message(FATAL_ERROR "Failed to embed the brand images")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	${FURY_BRANDING_DIR}/fury3d-mark-icon.png ${FURY_BRANDING_DIR}/fury3d-logo-splash.png)
+	${FURY_BRANDING_DIR}/fury3d-mark-icon.png ${FURY_BRANDING_DIR}/fury3d-mark-icon-16.png
+	${FURY_BRANDING_DIR}/fury3d-mark-icon-24.png ${FURY_BRANDING_DIR}/fury3d-mark-icon-32.png
+	${FURY_BRANDING_DIR}/fury3d-mark-icon-48.png ${FURY_BRANDING_DIR}/fury3d-logo-splash.png)
 
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
 

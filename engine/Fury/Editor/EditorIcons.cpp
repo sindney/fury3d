@@ -28,6 +28,7 @@ namespace fury
 			namespace
 			{
 				constexpr float kIconScale = 1.25f;   // icon edge relative to the font size
+				constexpr float kToolbarIconScale = 1.5f; // icon edge in toolbar buttons
 				constexpr float kIconGap = 5.0f;     // icon-to-label gap inside buttons
 				constexpr int kSupersample = 4;
 				constexpr float kFlattenStep = 0.25f; // curve subdivision length, viewBox units
@@ -825,7 +826,8 @@ namespace fury
 				}
 
 				// Mirrors ImGui::ButtonEx with an icon in front of an optional label.
-				bool ButtonImpl(EIcon icon, const char* label, bool with_label, bool small, bool active, const char* tooltip)
+				bool ButtonImpl(EIcon icon, const char* label, bool with_label, bool small, bool active, const char* tooltip,
+								float icon_scale = 1.0f, bool square = false)
 				{
 					ImGuiWindow* window = ImGui::GetCurrentWindow();
 					if (window->SkipItems) return false;
@@ -833,12 +835,13 @@ namespace fury
 					ImGuiContext& g = *GImGui;
 					const ImGuiStyle& style = g.Style;
 					const ImGuiID id = window->GetID(label);
-					const float icon_size = Size();
+					const float icon_size = Size() * icon_scale;
 					const ImVec2 label_size = with_label ? ImGui::CalcTextSize(label, nullptr, true) : ImVec2(0.0f, 0.0f);
 					const float content_w = with_label ? icon_size + kIconGap + label_size.x : icon_size;
 					const float content_h = ImMax(icon_size, label_size.y);
 					const float padding_y = small ? 0.0f : style.FramePadding.y;
-					const ImVec2 size(content_w + style.FramePadding.x * 2.0f, content_h + padding_y * 2.0f);
+					ImVec2 size(content_w + style.FramePadding.x * 2.0f, content_h + padding_y * 2.0f);
+					if (square) size = ImVec2(ImMax(size.x, size.y), ImMax(size.x, size.y));
 
 					const ImVec2 pos = window->DC.CursorPos;
 					const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
@@ -992,6 +995,17 @@ namespace fury
 			bool IconToggleButton(EIcon icon, const char* id, bool active, const char* tooltip)
 			{
 				return ButtonImpl(icon, id, false, false, active, tooltip);
+			}
+
+			bool ToolbarButton(EIcon icon, const char* id, const char* tooltip, bool active)
+			{
+				return ButtonImpl(icon, id, false, false, active, tooltip, kToolbarIconScale, true);
+			}
+
+			float ToolbarButtonHeight()
+			{
+				const ImGuiStyle& style = ImGui::GetStyle();
+				return Size() * kToolbarIconScale + ImMax(style.FramePadding.x, style.FramePadding.y) * 2.0f;
 			}
 
 			const char* Title(const char* title, EIcon icon)

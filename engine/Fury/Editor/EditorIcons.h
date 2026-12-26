@@ -45,6 +45,13 @@ namespace fury
 			// Width IconButton occupies.
 			float IconButtonWidth();
 
+			// Square icon-only button drawn larger than IconButton, for
+			// toolbars. Stays highlighted while `active`.
+			bool ToolbarButton(EIcon icon, const char* id, const char* tooltip = nullptr, bool active = false);
+
+			// Edge length ToolbarButton occupies.
+			float ToolbarButtonHeight();
+
 			// Icon-only button that stays highlighted while `active`.
 			bool IconToggleButton(EIcon icon, const char* id, bool active, const char* tooltip = nullptr);
 

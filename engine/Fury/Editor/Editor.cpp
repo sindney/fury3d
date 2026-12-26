@@ -186,6 +186,8 @@ bool g_CurrentSceneIsNative = false;
 namespace {
 bool s_FirstFrame = true;
 bool s_RequestRebuildLayout = false;
+bool g_FocusSettings = false;
+bool g_FocusProfiler = false;
 ImGuiID s_DockspaceID = 0;
 
 // Ini file the early manual readers scan. The UI test host redirects it
@@ -581,6 +583,18 @@ void TriggerOpen() {
 	}
 }
 
+// File -> Settings and the toolbar buttons open the window and bring it
+// to the front; the Window menu toggles visibility.
+void OpenSettings() {
+	g_ShowSettings = true;
+	g_FocusSettings = true;
+}
+
+void OpenProfiler() {
+	g_ShowProfiler = true;
+	g_FocusProfiler = true;
+}
+
 // Spawn `fury` detached (no pipe capture, no wait): POSIX posix_spawn with
 // SIGCHLD ignored so the child auto-reaps; Windows CreateProcess with the
 // handle closed. The editor stays interactive; closing the fury window
@@ -809,7 +823,6 @@ void RenderMenuBar() {
 	const bool has_scene = (Scene::Active != nullptr);
 	g_CaptureButtonVisible = false;
 	g_CaptureButtonRect = ImRect();
-	g_PlayButtonRect = ImRect();
 	UpdateCaptureDialog();
 	auto* capture = GpuCapture::Client();
 	const bool captureArmed = capture && capture->IsArmed() && capture->Compatible();
@@ -843,7 +856,7 @@ void RenderMenuBar() {
 		ImGui::Separator();
 
 		if (Icons::MenuItem(EIcon::Settings, "Settings###file:settings")) {
-			g_ShowSettings = !g_ShowSettings;
+			OpenSettings();
 		}
 
 		ImGui::Separator();
@@ -933,15 +946,11 @@ void RenderMenuBar() {
 			status = "[imported] " + base;
 		}
 
-		// Play button sits right-aligned with the status: save-to-temp +
-		// launch fury on the temp scene (see TriggerPlay).
-		const char* play_label = "Play";
-		const float play_w = Icons::ButtonWidth(play_label);
 		const std::string captureLabel = captureArmed && !capture->CanCapture() ? "Capturing..." : "GPU";
 		const float capture_w = show_capture ? Icons::ButtonWidth(captureLabel.c_str()) + 8.0f : 0.0f;
 		const float text_w = ImGui::CalcTextSize(status.c_str()).x;
 		const float avail = ImGui::GetContentRegionAvail().x;
-		const float total_w = play_w + capture_w + 8.0f + text_w + 8.0f;
+		const float total_w = capture_w + text_w + 8.0f;
 		if (avail > total_w) {
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - total_w));
 		}
@@ -970,18 +979,6 @@ void RenderMenuBar() {
 			g_CaptureButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 			ImGui::SameLine(0.0f, 8.0f);
 		}
-
-		const bool can_play = (Scene::Active != nullptr);
-		if (!can_play) ImGui::BeginDisabled();
-		if (Icons::SmallButton(EIcon::Play, play_label)) {
-			TriggerPlay();
-		}
-		g_PlayButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-		if (!can_play) ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("Play in fury (F5) - saves the scene to a temp file first");
-		}
-		ImGui::SameLine(0.0f, 8.0f);
 
 		ImGui::TextDisabled("%s", status.c_str());
 		if (!g_CurrentScenePath.empty() && ImGui::IsItemHovered()) {
@@ -1022,6 +1019,79 @@ void HandleShortcuts() {
 	}
 }
 } // namespace
+
+// Viewport toolbar: gizmo modes, then the menu actions reached for
+// most often, as square icon buttons. RenderMainToolbar and the debug
+// views combo share one line at the top of the Viewport window.
+void RenderMainToolbar() {
+	const bool has_scene = (Scene::Active != nullptr);
+	g_PlayButtonRect = ImRect();
+
+	auto button = [](EIcon icon, const char* id, const char* tooltip, bool enabled, bool active) -> bool {
+		ImGui::BeginDisabled(!enabled);
+		const bool pressed = Icons::ToolbarButton(icon, id, tooltip, active);
+		ImGui::EndDisabled();
+		if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", tooltip);
+		return pressed;
+	};
+
+	// Inside a group the layout is horizontal, so Separator() draws the
+	// vertical rule between the gizmo modes and the main actions.
+	ImGui::BeginGroup();
+
+	// --- Left: gizmo mode ----------------------------------------
+	// (Snap toggle lives in Settings -> Editor next to the snap step sizes.)
+	bool changed = false;
+	if (button(EIcon::Drag, "Translate", "Translate", true, g_GizmoOp == ImGuizmo::TRANSLATE)) {
+		g_GizmoOp = ImGuizmo::TRANSLATE;
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (button(EIcon::RefreshDouble, "Rotate", "Rotate", true, g_GizmoOp == ImGuizmo::ROTATE)) {
+		g_GizmoOp = ImGuizmo::ROTATE;
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (button(EIcon::ScaleFrameReduce, "Scale", "Scale", true, g_GizmoOp == ImGuizmo::SCALE)) {
+		g_GizmoOp = ImGuizmo::SCALE;
+		changed = true;
+	}
+	if (changed) ImGui::MarkIniSettingsDirty();
+
+	ImGui::SameLine();
+	ImGui::Separator();
+	ImGui::SameLine();
+
+	// --- Main actions: the File-menu entry points, plus Settings and
+	// Profiler (open and focus; the Window menu toggles them) ---
+	if (button(EIcon::FloppyDisk, "##toolbar_save", "Save", has_scene, false)) {
+		TriggerSave();
+	}
+	ImGui::SameLine();
+	if (button(EIcon::Folder, "##toolbar_import", "Import", true, false)) {
+		TriggerImport();
+	}
+	ImGui::SameLine();
+	if (button(EIcon::Settings, "##toolbar_settings", "Settings", true, false)) {
+		OpenSettings();
+	}
+	ImGui::SameLine();
+	if (button(EIcon::StatsReport, "##toolbar_profiler", "Profiler", true, false)) {
+		OpenProfiler();
+	}
+	ImGui::SameLine();
+	if (button(EIcon::UploadDataWindow, "##toolbar_package", "Package", has_scene && !g_CurrentScenePath.empty(), false)) {
+		EditorPackageDialog::Open(g_CurrentScenePath);
+	}
+	ImGui::SameLine();
+	if (button(EIcon::Play, "##toolbar_play", "Play", has_scene, false)) {
+		TriggerPlay();
+	}
+	g_PlayButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+
+	ImGui::EndGroup();
+}
 
 // --------------------------------------------------------------
 // Public API
@@ -1075,8 +1145,17 @@ void Tick() {
 	// (The "Import Scene" modal was likewise retired in favor of
 	// TriggerImport -> SceneIO.on_import("").)
 
-	if (g_ShowSettings) RenderSettingsWindow(&g_ShowSettings);
-	if (g_ShowProfiler) RenderProfilerWindow(&g_ShowProfiler);
+	// A window asked to open is also brought to the front.
+	auto renderWindow = [](bool* open, bool& focus, void (*render)(bool*)) {
+		if (!*open) return;
+		if (focus) {
+			ImGui::SetNextWindowFocus();
+			focus = false;
+		}
+		render(open);
+	};
+	renderWindow(&g_ShowSettings, g_FocusSettings, RenderSettingsWindow);
+	renderWindow(&g_ShowProfiler, g_FocusProfiler, RenderProfilerWindow);
 	if (g_ShowSceneInspector) RenderSceneInspectorWindow(&g_ShowSceneInspector);
 	if (g_ShowNodeProperties) RenderNodePropertiesWindow(&g_ShowNodeProperties);
 	if (g_ShowConsole) RenderConsoleWindow(&g_ShowConsole);

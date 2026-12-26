@@ -208,6 +208,12 @@ namespace fury
 		}
 		SDL_StartTextInput();
 #if !PLATFORM_EMSCRIPTEN
+#if PLATFORM_WINDOWS
+		SDL_SysWMinfo wmInfo;
+		SDL_VERSION(&wmInfo.version);
+		if (SDL_GetWindowWMInfo(m_Impl->Window, &wmInfo) == SDL_TRUE)
+			ApplyWin32BrandIcon(wmInfo.info.win.window);
+#else
 		const BrandIconPixels icon = GetBrandIconPixels();
 		if (icon.Data != nullptr)
 		{
@@ -220,6 +226,7 @@ namespace fury
 				SDL_FreeSurface(surface);
 			}
 		}
+#endif
 		ApplyMacOSDockBrandIcon();
 #endif
 		return true;

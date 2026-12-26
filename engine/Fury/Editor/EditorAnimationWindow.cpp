@@ -23,8 +23,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace fury {
@@ -454,10 +456,11 @@ static bool ProjectToScreen(const Vector4 &world, const Matrix4 &viewProj,
 	return true;
 }
 
-// Draw the joint hierarchy of every skinned mesh in the active scene
-// as a line/marker overlay on top of the viewport. Walks each mesh's
-// joint list; for every joint, draws a line to its parent's world
-// position and a small dot at the joint's own world position.
+// Draw the joint hierarchy of every animated character in the active
+// scene as a line/marker overlay on top of the viewport. Skinned meshes
+// contribute their joint tree (every joint mirrors a SceneNode);
+// node-animated characters (rigid parts, no skin) contribute the nodes
+// their clips drive. A node shared by several meshes is drawn once.
 void RenderJointDebugOverlay(const ImVec2 &origin, const ImVec2 &size)
 {
 	if (!ConsoleFeatures::GetJointDebug()) return;
@@ -479,73 +482,97 @@ void RenderJointDebugOverlay(const ImVec2 &origin, const ImVec2 &size)
 	// stays BEHIND docked editor panels. The foreground draw list would
 	// render on top of every window, including the panels.
 	ImDrawList *drawList = ImGui::GetWindowDrawList();
-	int walkCount = 0;
-	em->ForEach<Mesh>([&](const std::shared_ptr<Mesh> &mesh) -> bool {
-		if (!mesh) return true;
-		auto root = mesh->GetRootJoint();
-		if (!root) return true;
 
-		// Collect every joint's world position by index (the mesh's
-		// flat list) so a parent is found by joint identity rather
-		// than by name -- two joints may share a name. Joint world
-		// positions come from each joint's linked SceneNode (wired at
-		// import and re-linked on scene load) -- the scene graph already
-		// includes ancestors like the skeleton root's parent.
-		const unsigned int jCount = mesh->GetJointCount();
-		std::vector<Vector4> worldByIndex(jCount);
-		std::vector<bool> hasWorld(jCount, false);
-		std::unordered_map<const Joint *, unsigned int> indexByJoint;
-		for (unsigned int i = 0; i < jCount; ++i) {
-			auto j = mesh->GetJointAt(i);
-			if (!j) continue;
-			indexByJoint[j.get()] = i;
-			auto jn = j->GetSceneNode();
-			if (!jn) continue;
-			const Matrix4 &w = jn->GetWorldMatrix();
-			worldByIndex[i] = Vector4(w.Raw[12], w.Raw[13], w.Raw[14], 1.0f);
-			hasWorld[i] = true;
-		}
-		for (unsigned int i = 0; i < jCount; ++i) {
-			auto j = mesh->GetJointAt(i);
-			if (!j || !hasWorld[i]) continue;
-			++walkCount;
-			// A joint with no parent inside this mesh -- the skeleton
-			// root -- has no bone to draw. Connecting it to the world
-			// origin would make unrelated skeletons look joined.
-			Vector4 parentWorld;
-			bool hasParent = false;
-			auto parent = j->GetParent();
-			if (parent) {
-				auto it = indexByJoint.find(parent.get());
-				if (it != indexByJoint.end() && hasWorld[it->second]) {
-					parentWorld = worldByIndex[it->second];
-					hasParent = true;
-				}
-			}
-			ImVec2 pSelf, pParent;
-			float dSelf = 0.0f, dParent = 0.0f;
-			bool okSelf = ProjectToScreen(worldByIndex[i], viewProj, origin, size, pSelf, dSelf);
-			bool okParent = hasParent &&
-				ProjectToScreen(parentWorld, viewProj, origin, size, pParent, dParent);
-
-			ImU32 colDot = IM_COL32(255, 80, 80, 255);
-			if (okSelf && okParent) {
+	// A dot at the joint's world position, a bone to its parent when it
+	// has one, and the joint's name.
+	auto drawJoint = [&](const SceneNode &node, const SceneNode *parent) {
+		const Matrix4 &self = node.GetWorldMatrix();
+		ImVec2 pSelf, pParent;
+		float dSelf = 0.0f, dParent = 0.0f;
+		if (!ProjectToScreen(Vector4(self.Raw[12], self.Raw[13], self.Raw[14], 1.0f), viewProj, origin, size, pSelf, dSelf))
+			return;
+		if (parent != nullptr)
+		{
+			const Matrix4 &p = parent->GetWorldMatrix();
+			if (ProjectToScreen(Vector4(p.Raw[12], p.Raw[13], p.Raw[14], 1.0f), viewProj, origin, size, pParent, dParent))
+			{
 				float depthBlend = std::clamp(1.0f - 0.5f * (dSelf + dParent) * 0.5f, 0.3f, 1.0f);
 				ImU32 bone = IM_COL32(static_cast<int>(255 * depthBlend),
 									  static_cast<int>(200 * depthBlend),
 									  static_cast<int>(60 * depthBlend), 200);
 				drawList->AddLine(pParent, pSelf, bone, 2.0f);
 			}
-			if (okSelf) {
-				drawList->AddCircleFilled(pSelf, 4.0f, colDot, 12);
-				if (walkCount <= 6) {
-					drawList->AddText(ImVec2(pSelf.x + 6, pSelf.y - 6),
-									  IM_COL32(255, 255, 255, 220), j->GetName().c_str());
-				}
+		}
+		drawList->AddCircleFilled(pSelf, 4.0f, IM_COL32(255, 80, 80, 255), 12);
+		drawList->AddText(ImVec2(pSelf.x + 6, pSelf.y - 6),
+						  IM_COL32(255, 255, 255, 220), node.GetName().c_str());
+	};
+
+	std::unordered_set<const SceneNode *> drawn;
+	em->ForEach<Mesh>([&](const std::shared_ptr<Mesh> &mesh) -> bool {
+		if (!mesh || !mesh->GetRootJoint()) return true;
+
+		// A parent is found by joint identity rather than by name --
+		// two joints may share a name.
+		const unsigned int jCount = mesh->GetJointCount();
+		std::unordered_map<const Joint *, unsigned int> indexByJoint;
+		for (unsigned int i = 0; i < jCount; ++i) {
+			auto j = mesh->GetJointAt(i);
+			if (j) indexByJoint[j.get()] = i;
+		}
+		for (unsigned int i = 0; i < jCount; ++i) {
+			auto j = mesh->GetJointAt(i);
+			auto jn = j ? j->GetSceneNode() : nullptr;
+			if (!jn || !drawn.insert(jn.get()).second) continue;
+			// A joint with no parent inside this mesh -- the skeleton
+			// root -- has no bone to draw.
+			const SceneNode *parent = nullptr;
+			if (auto pj = j->GetParent()) {
+				auto it = indexByJoint.find(pj.get());
+				if (it != indexByJoint.end())
+					if (auto pn = mesh->GetJointAt(it->second)->GetSceneNode())
+						parent = pn.get();
 			}
+			drawJoint(*jn, parent);
 		}
 		return true;
 	});
+
+	// Node-animated characters: the joints are the nodes the animator's
+	// clips drive, and a bone runs to the nearest driven ancestor.
+	std::function<void(const std::shared_ptr<SceneNode> &)> walk =
+		[&](const std::shared_ptr<SceneNode> &node)
+	{
+		if (!node) return;
+		if (auto animator = node->GetComponent<Animator>())
+		{
+			std::unordered_set<const SceneNode *> driven;
+			for (unsigned int s = 0; s < animator->GetStateCount(); ++s)
+			{
+				auto state = animator->GetStateAt(s);
+				auto clip = state ? state->GetClip() : nullptr;
+				if (!clip) continue;
+				for (int c = 0; c < clip->GetChannelCount(); ++c)
+				{
+					auto channel = clip->GetChannelAt(c);
+					if (!channel) continue;
+					if (auto target = node->FindChildRecursively(channel->name))
+						driven.insert(target.get());
+				}
+			}
+			for (const SceneNode *target : driven)
+			{
+				if (drawn.count(target)) continue;
+				const SceneNode *parent = nullptr;
+				for (auto p = target->GetParent(); p; p = p->GetParent())
+					if (driven.count(p.get())) { parent = p.get(); break; }
+				drawJoint(*target, parent);
+			}
+		}
+		for (unsigned int i = 0; i < node->GetChildCount(); ++i)
+			walk(node->GetChildAt(i));
+	};
+	walk(Scene::Active->GetRootNode());
 }
 
 } // namespace Editor

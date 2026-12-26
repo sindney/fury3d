@@ -210,11 +210,15 @@ def png_bytes(image, size):
     return buffer.getvalue()
 
 
-def write_ico(path, icon):
+def write_ico(path, icon, small_icon):
     entries = []
     images = []
-    for size in (16, 24, 32, 48, 64, 128, 256):
-        data = png_bytes(icon, (size, size))
+    # Frames up to 48 px come from the small-size mark: the regular
+    # mark's strokes drop below one pixel at those sizes.
+    frames = [(size, small_icon) for size in (16, 24, 32, 48)]
+    frames += [(size, icon) for size in (64, 128, 256)]
+    for size, source in frames:
+        data = png_bytes(source, (size, size))
         dim = 0 if size == 256 else size
         entries.append(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), 0))
         images.append(data)
@@ -242,9 +246,12 @@ def main():
     logo = render_svg(HERE / "fury3d-logo-transparent-on-dark.svg", 512)
     mark = render_svg(HERE / "fury3d-mark-transparent.svg", 1024)
     icon = make_icon_png(mark)
+    small_icon = make_icon_png(render_svg(HERE / "fury3d-mark-small.svg", 1024))
     (HERE / "fury3d-logo-splash.png").write_bytes(png_bytes(logo, (512, 512)))
     (HERE / "fury3d-mark-icon.png").write_bytes(png_bytes(icon, (256, 256)))
-    write_ico(HERE / "fury3d.ico", icon)
+    for size in (16, 24, 32, 48):
+        (HERE / f"fury3d-mark-icon-{size}.png").write_bytes(png_bytes(small_icon, (size, size)))
+    write_ico(HERE / "fury3d.ico", icon, small_icon)
     write_icns(HERE / "fury3d.icns", icon)
     print("Generated Fury3D platform branding assets in", HERE)
 

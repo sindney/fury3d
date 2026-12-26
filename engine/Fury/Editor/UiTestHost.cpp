@@ -1312,8 +1312,7 @@ namespace fury
 					"\",\"stop_file\":\"" + escape((session / "stop").string()) + "\"");
 				ctx->Yield(3);
 				IM_CHECK(Editor::g_CaptureButtonVisible);
-				IM_CHECK(Editor::g_CaptureButtonRect.Min.x < Editor::g_PlayButtonRect.Min.x);
-				IM_CHECK(Editor::g_CaptureButtonRect.Min.y == Editor::g_PlayButtonRect.Min.y);
+				IM_CHECK(Editor::g_CaptureButtonRect.Min.y < Editor::g_PlayButtonRect.Min.y);
 				clickRect(Editor::g_CaptureButtonRect);
 				IM_CHECK(!GpuCapture::Client()->CanCapture());
 				clickRect(Editor::g_CaptureButtonRect);

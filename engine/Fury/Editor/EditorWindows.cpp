@@ -101,6 +101,9 @@ extern bool g_ViewportVisible;
 void RenderGizmo(const ImVec2& central_rect_min, const ImVec2& central_rect_size);
 void RenderLodBucketOverlay(const ImVec2& origin, const ImVec2& size);
 
+// Defined in Editor.cpp.
+void RenderMainToolbar();
+
 // Gizmo state lives in EditorGizmo.cpp; the viewport toolbar
 // edits it directly (moved out of the Node Properties window).
 extern ImGuizmo::OPERATION g_GizmoOp;
@@ -2938,32 +2941,10 @@ void RenderContentBrowserWindow(bool* open) {
 // captured content rect (g_ViewportContentMin/Size) is what the
 // gizmo and picking use for viewport-space coordinates.
 // ----------------------------------------------------------------
-// Viewport top toolbar: gizmo controls flush-left, the Debug
-// Overlays combo flush-right. Consumes one line of the window's
-// content region -- RenderViewportWindow captures the scene rect
-// AFTER this runs, so gizmo / picking coordinates stay correct.
-void RenderViewportToolbar() {
-	// --- Left: gizmo mode ----------------------------------------
-	// (Snap toggle lives in Settings -> Editor next to the snap step
-	// sizes; the toolbar stays minimal.)
-	bool changed = false;
-	if (Icons::IconToggleButton(EIcon::Drag, "Translate", g_GizmoOp == ImGuizmo::TRANSLATE, "Translate")) {
-		g_GizmoOp = ImGuizmo::TRANSLATE;
-		changed = true;
-	}
-	ImGui::SameLine();
-	if (Icons::IconToggleButton(EIcon::RefreshDouble, "Rotate", g_GizmoOp == ImGuizmo::ROTATE, "Rotate")) {
-		g_GizmoOp = ImGuizmo::ROTATE;
-		changed = true;
-	}
-	ImGui::SameLine();
-	if (Icons::IconToggleButton(EIcon::ScaleFrameReduce, "Scale", g_GizmoOp == ImGuizmo::SCALE, "Scale")) {
-		g_GizmoOp = ImGuizmo::SCALE;
-		changed = true;
-	}
-	if (changed) ImGui::MarkIniSettingsDirty();
-
-	// --- Right: one Debug droplist hosts every debug view ----------
+// Debug views combo, flush-right on the viewport toolbar's line
+// (RenderMainToolbar draws the rest of that line).
+void RenderDebugViewsCombo() {
+	// One Debug droplist hosts every debug view.
 	// Overlay rows are multi-select. The Ocean + PostProcess submenus
 	// are single-select debug views: Ocean drives every OceanComponent's
 	// debugView in the scene; PostProcess replaces the viewport image
@@ -3028,8 +3009,7 @@ void RenderViewportToolbar() {
 		if (auto volume = giNodes.front()->GetComponent<AdaptiveProbeVolume>())
 			gi_debug = std::clamp(static_cast<int>(volume->GetDebugMode()), 0, 9);
 
-	// Right-align the droplist on the SAME line (see the historical
-	// note above about measuring before SameLine).
+	// Right-align the droplist on the SAME line as the toolbar buttons.
 	const float combo_w = 200.0f;
 	ImGui::SameLine();
 	const float remaining = ImGui::GetContentRegionAvail().x;
@@ -3110,8 +3090,14 @@ void RenderViewportToolbar() {
 	// HeightLargest: the popup fits all rows (no scrollbar when there is
 	// room); every row uses DontClosePopups so the droplist only closes on
 	// an outside click - debug sessions toggle several views at a time.
+	// The closed combo is as tall as the toolbar buttons; its popup
+	// rows keep the theme's frame padding.
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+		ImVec2(ImGui::GetStyle().FramePadding.x, (Icons::ToolbarButtonHeight() - ImGui::GetFontSize()) * 0.5f));
 	ImGui::SetNextItemWidth(combo_w);
-	if (ImGui::BeginCombo("##debug_views", preview.c_str(), ImGuiComboFlags_HeightLargest)) {
+	const bool combo_open = ImGui::BeginCombo("##debug_views", preview.c_str(), ImGuiComboFlags_HeightLargest);
+	ImGui::PopStyleVar();
+	if (combo_open) {
 		for (int i = 0; i < kOverlayRows; ++i) {
 			if (ImGui::Selectable(overlayItems[i], overlayState[i],
 								  ImGuiSelectableFlags_DontClosePopups)) {
@@ -3270,9 +3256,12 @@ void RenderViewportWindow(bool* open) {
 		return;
 	}
 
-	// Top toolbar (gizmo + debug overlays) -- consumes one line, so
-	// the scene rect captured below already excludes the bar.
-	RenderViewportToolbar();
+	// Top toolbar (gizmo modes, main actions, debug views) --
+	// consumes one line, so the scene rect captured below already
+	// excludes the bar.
+	RenderMainToolbar();
+	RenderDebugViewsCombo();
+	ImGui::Separator();
 
 	const ImVec2 avail = ImGui::GetContentRegionAvail();
 	const ImVec2 pos = ImGui::GetCursorScreenPos();

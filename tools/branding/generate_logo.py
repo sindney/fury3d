@@ -4,11 +4,6 @@
 import argparse
 from pathlib import Path
 
-from fontTools.misc.transform import Transform
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTCollection, TTFont
-
 ORANGE = '#FF5A1F'
 OUTER = 'M104 82L220 152L256 142L292 152L408 82L414 254L434 340L366 420L290 450L222 450L146 420L78 340L98 254Z'
 EARS = 'M104 82L174 224L220 152M408 82L338 224L292 152'
@@ -32,6 +27,10 @@ def load_font(path, index):
 
 
 def build_wordmark(font):
+    from fontTools.misc.transform import Transform
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+
     glyph_set = font.getGlyphSet()
     cmap = font.getBestCmap()
     scale = 94 / font['head'].unitsPerEm
@@ -59,6 +58,19 @@ def wireframe():
   </g>'''
 
 
+# Small-size cut: the full mark's strokes drop below one pixel at icon
+# sizes, so the outline is four times heavier and the eyes and nose are
+# solid. The inner ear lines and mouth are dropped; they only add noise.
+def small_wireframe():
+    return f'''<g fill="none" stroke="{ORANGE}" stroke-linecap="round" stroke-linejoin="round">
+    <path d="{OUTER}" stroke-width="36"/>
+  </g>
+  <g fill="{ORANGE}">
+    <path d="{EYES}"/>
+    <path d="{NOSE}"/>
+  </g>'''
+
+
 def background_rect(background_name, baked):
     if not baked:
         return ''
@@ -72,6 +84,15 @@ def make_mark(background_name=None, baked=False):
   <title id="title">Fury3D cat mark {treatment}</title>
   <desc id="desc">An orange angular wireframe cat face with pointed ears, angry eyes, and a simple nose and mouth.</desc>
 {background_rect(background_name, baked)}  {wireframe()}
+</svg>
+'''
+
+
+def make_small_mark():
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Fury3D cat mark for small sizes</title>
+  <desc id="desc">An orange angular cat face with a heavy outline and solid angry eyes and nose, drawn to stay legible at icon sizes.</desc>
+  {small_wireframe()}
 </svg>
 '''
 
@@ -96,6 +117,7 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     wordmark, word_x = build_wordmark(load_font(args.font, args.font_index))
     write(args.output_dir / 'fury3d-mark-transparent.svg', make_mark())
+    write(args.output_dir / 'fury3d-mark-small.svg', make_small_mark())
     for name, text_color in [('dark', '#FFFFFF'), ('light', '#000000')]:
         write(args.output_dir / f'fury3d-mark-on-{name}.svg', make_mark(name, True))
         write(args.output_dir / f'fury3d-logo-on-{name}.svg', make_lockup(name, text_color, wordmark, word_x, True))

@@ -294,9 +294,13 @@ namespace fury
 			m_Impl->GLWindow->setVerticalSyncEnabled(false);
 			(void)m_Impl->GLWindow->setActive(true);
 		}
+#if PLATFORM_WINDOWS
+		ApplyWin32BrandIcon(static_cast<void*>(window->getNativeHandle()));
+#else
 		const BrandIconPixels icon = GetBrandIconPixels();
 		if (icon.Data != nullptr)
 			window->setIcon(sf::Vector2u(icon.Width, icon.Height), icon.Data);
+#endif
 		ApplyMacOSDockBrandIcon();
 		return true;
 	}
