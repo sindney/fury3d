@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 
 // Debug-build picker trace machinery: rejection strings cost a
@@ -429,6 +430,47 @@ namespace
 	void DeferredPipeline::LogClusterDiagnostics(std::uint64_t frameIndex, const FramePacket &packet) const
 	{
 		m_GeometryClusters->LogDiagnostics(frameIndex, packet);
+		if (!packet.clusterAssignmentValid || m_ClusterCountBuffer == nullptr || m_ClusterLightBuffer == nullptr)
+			return;
+
+		RHIBufferReadbackRequest request;
+		request.Buffer = m_ClusterCountBuffer;
+		request.Size = m_ClusterCountBuffer->GetDesc().Size;
+		RHIBufferReadbackResult countResult;
+		if (!GRHIDevice->ReadbackBuffer(request, countResult) || countResult.Bytes.size() != request.Size)
+		{
+			FURYW << "Cluster lighting count readback failed";
+			return;
+		}
+		std::vector<std::uint32_t> counts(ClusterGrid::COUNT);
+		std::memcpy(counts.data(), countResult.Bytes.data(), request.Size);
+		std::uint32_t total = 0;
+		std::uint32_t nonzero = 0;
+		std::uint32_t maximum = 0;
+		for (std::uint32_t count : counts)
+		{
+			total += count;
+			nonzero += count != 0 ? 1 : 0;
+			maximum = std::max(maximum, count);
+		}
+
+		request.Buffer = m_ClusterLightBuffer;
+		request.Size = std::min<std::size_t>(m_ClusterLightBuffer->GetDesc().Size, sizeof(ClusterLightUpload));
+		RHIBufferReadbackResult lightResult;
+		if (!GRHIDevice->ReadbackBuffer(request, lightResult) || lightResult.Bytes.size() != request.Size)
+		{
+			FURYW << "Cluster lighting data readback failed";
+			return;
+		}
+		ClusterLightUpload light = {};
+		std::memcpy(&light, lightResult.Bytes.data(), sizeof(light));
+		FURYI << "Cluster lighting diagnostics frame=" << frameIndex
+			<< " nonzero=" << nonzero << " total=" << total << " max=" << maximum
+			<< " lightPos=" << light.positionRange.x << "," << light.positionRange.y << ","
+			<< light.positionRange.z << " range=" << light.positionRange.w
+			<< " color=" << light.colorIntensity.x << "," << light.colorIntensity.y << ","
+			<< light.colorIntensity.z << " intensity=" << light.colorIntensity.w
+			<< " params=" << light.params.x << "," << light.params.y << "," << light.params.z << "," << light.params.w;
 	}
 
 	void DeferredPipeline::ReadClusterLodStats(ClusterLodStats &out) const
@@ -1453,6 +1495,7 @@ namespace
 	{
 		FURY_ZONE_NAMED("ExecutePacket");
 		ASSERT_MSG(packet.camera.valid, "FramePacket.camera not valid!");
+		InstancedMeshStreamer::Get().BeginFrame(packet.frameIndex);
 
 		const auto benchFrameStart = std::chrono::steady_clock::now();
 		ResolveClusteredLighting(packet);
@@ -2129,6 +2172,7 @@ namespace
 			++m_CacheHits;
 		}
 
+		if (cmd.shader->GetDirty()) return;
 		ReplayDrawCommand(cmd, pass, &unit.worldMatrix, packet);
 
 #if WITH_DBG_OVERLAY
@@ -2149,13 +2193,11 @@ namespace
 		m_CurrentMesh = mesh;
 		if (meshChanged)
 			cmd.shader->BindMesh(mesh);
+		if (mesh->GetDirty()) return;
 
 		auto *rhi = Cmd();
 		if (rhi == nullptr)
 			return;
-
-		if (cmd.cullOff)
-			rhi->SetCullMode(CullMode::NONE);
 
 		if (mesh->GetSubMeshCount() > 0)
 		{
@@ -2163,12 +2205,17 @@ namespace
 			if (subMesh == nullptr)
 				return;
 			cmd.shader->BindSubMesh(mesh, drawSubMesh);
+			if (subMesh->GetDirty() || subMesh->Indices.GetDirty()
+				|| subMesh->Indices.GetRHIBuffer() == nullptr) return;
+			if (cmd.cullOff) rhi->SetCullMode(CullMode::NONE);
 			rhi->DrawIndexed(static_cast<unsigned int>(subMesh->GetIndexCount()), subMesh->GetFirstIndex());
 
 			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->GetIndexCount()));
 		}
 		else
 		{
+			if (mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
+			if (cmd.cullOff) rhi->SetCullMode(CullMode::NONE);
 			rhi->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
@@ -2236,6 +2283,7 @@ namespace
 			FURYW << "Failed to draw unit " << unit.nodeKey << ", shader not found!";
 			return;
 		}
+		if (shader->GetDirty()) return;
 
 		bool materialChanged = material != m_CurrentMateral;
 		m_CurrentMateral = material;
@@ -2369,6 +2417,7 @@ namespace
 			else
 				shader->BindMesh(mesh);
 		}
+		if (mesh->GetDirty()) return;
 
 		// Per-instance LOD debug tint. When the LOD_DEBUG_COLORS switch is
 		// on, push the active LOD's deterministic color onto the shader so
@@ -2395,8 +2444,6 @@ namespace
 		// unit only; restored right after the draw so the pass's cull
 		// mode still governs the next unit.
 		const bool cullOff = material->GetTwoSided() || billboard;
-		if (cullOff)
-			cmd->SetCullMode(CullMode::NONE);
 
 		if (mesh->GetSubMeshCount() > 0)
 		{
@@ -2404,12 +2451,17 @@ namespace
 			if (subMesh == nullptr)
 				return;
 			shader->BindSubMesh(mesh, drawSubMesh);
+			if (subMesh->GetDirty() || subMesh->Indices.GetDirty()
+				|| subMesh->Indices.GetRHIBuffer() == nullptr) return;
+			if (cullOff) cmd->SetCullMode(CullMode::NONE);
 			cmd->DrawIndexed(static_cast<unsigned int>(subMesh->GetIndexCount()), subMesh->GetFirstIndex());
 
 			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(subMesh->GetIndexCount()));
 		}
 		else
 		{
+			if (mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
+			if (cullOff) cmd->SetCullMode(CullMode::NONE);
 			cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
 
 			RenderUtil::Instance()->IncreaseTriangleCount(static_cast<unsigned int>(mesh->GetIndexCount()));
@@ -2440,8 +2492,7 @@ namespace
 		const bool wind = material->GetWindEnabled();
 
 		auto shader = shaders.Pick(skinned, alphaTest, wind);
-		if (shader == nullptr)
-			return;
+		if (shader == nullptr || shader->GetDirty()) return;
 
 		auto *cmd = Cmd();
 		if (cmd == nullptr)
@@ -2464,6 +2515,7 @@ namespace
 			shader->BindMesh(mesh, unit.skinPalette.data(), static_cast<int>(unit.skinPalette.size()));
 		else
 			shader->BindMesh(mesh);
+		if (mesh->GetDirty() || mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
 
 		const bool cullOff = material->GetTwoSided();
 		if (cullOff)
@@ -2691,6 +2743,10 @@ namespace
 			FURYW << "Shader for light " << pl.name << " not found!";
 			return;
 		}
+		if (shader->GetDirty()) return;
+		if (mesh == nullptr) return;
+		if (mesh->GetDirty()) mesh->UpdateBuffer();
+		if (mesh->GetDirty() || mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
 
 		// draw shadowMap if we castShadows.
 		std::pair<Texture::Ptr, Matrix4> shadowData;
@@ -2780,6 +2836,10 @@ namespace
 			FURYW << "Shader for light " << pl.name << " not found!";
 			return;
 		}
+		if (shader->GetDirty()) return;
+		if (mesh == nullptr) return;
+		if (mesh->GetDirty()) mesh->UpdateBuffer();
+		if (mesh->GetDirty() || mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
 
 		// draw shadowMap if we castShadows.
 		std::pair<Texture::Ptr, std::vector<Matrix4>> cascadedShadowData;
@@ -2888,6 +2948,10 @@ namespace
 			FURYW << "Shader for light " << pl.name << " not found!";
 			return;
 		}
+		if (shader->GetDirty()) return;
+		if (mesh == nullptr) return;
+		if (mesh->GetDirty()) mesh->UpdateBuffer();
+		if (mesh->GetDirty() || mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
 
 		// draw shadowMap if we castShadows.
 		std::pair<Texture::Ptr, Matrix4> shadowData;
@@ -3044,11 +3108,13 @@ namespace
 		auto shader = m_CurrentShader;
 		auto mesh = MeshUtil::GetUnitQuad();
 
-		if (shader == nullptr)
+		if (shader == nullptr || shader->GetDirty())
 		{
 			FURYW << "Failed to draw full screen quad, shader not found!";
 			return;
 		}
+		if (mesh->GetDirty()) mesh->UpdateBuffer();
+		if (mesh->GetDirty() || mesh->Indices.GetDirty() || mesh->Indices.GetRHIBuffer() == nullptr) return;
 
 		auto *cmd = Cmd();
 		if (cmd == nullptr)

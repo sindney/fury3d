@@ -116,6 +116,11 @@ namespace fury
 			}
 			else
 			{
+				if (GRHIDevice != nullptr && GRHIDevice->GetBackend() == RHIBackend::D3D12)
+				{
+					FURYE << "D3D12 requires its native ImGui renderer";
+					return false;
+				}
 				m_Renderer = UiRenderer::OpenGL3;
 				// 3.3 core matches the GL context the engine already requests.
 				if (!ImGui_ImplOpenGL3_Init("#version 330 core"))

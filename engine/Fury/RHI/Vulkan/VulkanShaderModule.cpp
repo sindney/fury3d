@@ -217,8 +217,8 @@ namespace fury
 
 			// Idempotent backstop: enforce the stage-separated set contract.
 			std::string setError;
-			if (!RewriteVulkanDescriptorSets(compiled.vertex.spirv, 0, "vertex", setError)
-				|| !RewriteVulkanDescriptorSets(compiled.fragment.spirv, 1, "fragment", setError))
+			if (!RewriteShaderDescriptorSets(compiled.vertex.spirv, 0, "vertex", setError)
+				|| !RewriteShaderDescriptorSets(compiled.fragment.spirv, 1, "fragment", setError))
 			{
 				FURYE << name << ": " << setError;
 				return nullptr;
@@ -251,8 +251,8 @@ namespace fury
 			std::vector<unsigned char> vertSpv = vertex.Data;
 			std::vector<unsigned char> fragSpv = fragment.Data;
 			std::string setError;
-			if (!RewriteVulkanDescriptorSets(vertSpv, 0, "vertex", setError)
-				|| !RewriteVulkanDescriptorSets(fragSpv, 1, "fragment", setError))
+			if (!RewriteShaderDescriptorSets(vertSpv, 0, "vertex", setError)
+				|| !RewriteShaderDescriptorSets(fragSpv, 1, "fragment", setError))
 			{
 				FURYE << name << ": " << setError;
 				return nullptr;
@@ -325,7 +325,7 @@ namespace fury
 
 		// Idempotent backstop: enforce the compute set-0 contract.
 		std::string setError;
-		if (!RewriteVulkanDescriptorSets(computeSpv, 0, "compute", setError))
+		if (!RewriteShaderDescriptorSets(computeSpv, 0, "compute", setError))
 		{
 			FURYE << name << ": " << setError;
 			return nullptr;

@@ -832,6 +832,7 @@ namespace fury
 			for (int i = 0; i < numSplit; i++)
 			{
 				m_SharedPass->SetArrayTextureLayer(i);
+				m_SharedPass->Clear(ClearMode::COLOR_DEPTH_STENCIL, Color::White);
 
 				auto &casters = plight.csmCasters[i];
 				for (auto &caster : casters)

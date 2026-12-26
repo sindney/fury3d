@@ -23,6 +23,7 @@
 #include "Fury/DeferredPipeline.h"
 #include "Fury/Editor/Editor.h"
 #include "Fury/Editor/Editor3DPreview.h"
+#include "Fury/Editor/EditorAssetWindows.h"
 #include "Fury/Editor/EditorRenderJobs.h"
 #include "Fury/Editor/EditorSceneNodePicker.h"
 #include "Fury/EntityManager.h"
@@ -1087,6 +1088,13 @@ namespace fury
 				ctx->Yield(2);
 				IM_CHECK(tileVisible());
 
+				auto thumbnailMesh = Scene::Active->GetEntityManager()->Get<Mesh>(kMeshPath);
+				IM_CHECK(thumbnailMesh != nullptr);
+				(void)Editor::GetMeshThumbnail(thumbnailMesh);
+				ctx->Yield(6);
+				IM_CHECK(Editor::GetMeshThumbnail(thumbnailMesh) != 0);
+				ctx->CaptureScreenshotWindow("//Content Browser", ImGuiCaptureFlags_HideMouseCursor);
+
 				// Double-click opens the mesh editor on the expected asset.
 				// ##cb_thumb overlaps ##cb_tile, so drive the thumb button.
 				// Scroll it into view first (double-click needs hover).
@@ -1428,6 +1436,14 @@ namespace fury
 				ctx->ItemClick("hier:RootNode/hier:UiTestSubject");
 				ctx->Yield(2);
 				IM_CHECK(Editor::GetSelectedSceneNode() == reloaded.get());
+
+				auto reloadedMesh = Scene::Active->GetEntityManager()->Get<Mesh>(kMeshPath);
+				IM_CHECK(reloadedMesh != nullptr);
+				(void)Editor::GetMeshThumbnail(reloadedMesh);
+				ctx->Yield(2);
+				(void)Editor::GetMeshThumbnail(reloadedMesh);
+				ctx->Yield(6);
+				IM_CHECK(Editor::GetMeshThumbnail(reloadedMesh) != 0);
 			}
 
 			void TestAdaptiveProbeVolume(ImGuiTestContext *ctx)

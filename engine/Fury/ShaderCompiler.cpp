@@ -16,7 +16,13 @@
 
 #include "Fury/WgslCompiler.h"
 
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+#include "Fury/RHI/D3D12/D3D12ShaderCompiler.h"
+#include "Fury/RHI/D3D12/D3D12ShaderReflection.h"
+#endif
+
 #include "SPIRV-Cross/spirv_msl.hpp"
+#include "SPIRV-Cross/spirv_cross.hpp"
 
 namespace fury
 {
@@ -199,14 +205,14 @@ namespace fury
 			return out;
 		}
 
-		bool CompileStage(slang::IGlobalSession *global, const ShaderCompileInput &in, const std::string &source,
-			const char *stageDefine, const char *stageName, const char *entryName,
-			ShaderStageCompile &out, std::string &error)
+		bool CompileStageSpirv(slang::IGlobalSession *global, const ShaderCompileInput &in, const std::string &source,
+			const char *stageDefine, const char *stageName, std::vector<unsigned char> &spirvOut,
+			std::unordered_map<std::string, UniformDefault> &defaults, std::string &error)
 		{
 			const bool clusterBaseInstance = std::find_if(in.defines.begin(), in.defines.end(),
 				[](const auto &define) { return define.first == "CLUSTER_BASE_INSTANCE"; }) != in.defines.end();
 			std::string defaultError;
-			const auto defaults = ParseUniformDefaults(source, defaultError);
+			defaults = ParseUniformDefaults(source, defaultError);
 			if (!defaultError.empty())
 			{
 				error = in.name + ": " + defaultError;
@@ -238,7 +244,9 @@ namespace fury
 			request->setMatrixLayoutMode(SLANG_MATRIX_LAYOUT_ROW_MAJOR);
 			for (const auto &path : in.searchPaths)
 				request->addSearchPath(path.c_str());
-			const std::string stageSource = InjectDefines(source, stageDefine, in.defines);
+			std::string stageSource = InjectDefines(source, stageDefine, in.defines);
+			if (in.emitD3d12 && !in.emitMsl && !in.emitWgsl && clusterBaseInstance)
+				stageSource = InjectDefines(stageSource, "D3D12_ROOT_INSTANCE", {});
 			const int unit = request->addTranslationUnit(SLANG_SOURCE_LANGUAGE_GLSL, Sanitize(in.name).c_str());
 			request->addTranslationUnitSourceString(unit, (stem + ".glsl").c_str(), stageSource.c_str());
 			const SlangStage stage = std::strcmp(stageName, "vertex") == 0 ? SLANG_STAGE_VERTEX
@@ -308,12 +316,25 @@ namespace fury
 					wi += wc;
 				}
 			}
-			out.spirv = spirv;
+			spirvOut = std::move(spirv);
+			return true;
+		}
+
+		bool CompileStageMsl(slang::IGlobalSession *global, const ShaderCompileInput &in, const std::string &source,
+			const char *stageDefine, const char *stageName, const char *entryName,
+			ShaderStageCompile &out, std::string &error,
+			const std::vector<std::string> *consumedOutputNames = nullptr)
+		{
+			const bool clusterBaseInstance = std::find_if(in.defines.begin(), in.defines.end(),
+				[](const auto &define) { return define.first == "CLUSTER_BASE_INSTANCE"; }) != in.defines.end();
+			std::unordered_map<std::string, UniformDefault> defaults;
+			if (!CompileStageSpirv(global, in, source, stageDefine, stageName, out.spirv, defaults, error))
+				return false;
 
 			try
 			{
 				CompilerMSLEx compiler(
-					reinterpret_cast<const uint32_t *>(spirv.data()), spirv.size() / 4);
+					reinterpret_cast<const uint32_t *>(out.spirv.data()), out.spirv.size() / 4);
 
 				// Normalize the emitted entry to the engine's convention.
 				for (const auto &ep : compiler.get_entry_points_and_stages())
@@ -403,9 +424,279 @@ namespace fury
 				return false;
 			}
 
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+			if (in.emitD3d12)
+			{
+				D3D12ShaderStageRequest request;
+				request.shader = in.name;
+				request.stage = stageName;
+				request.entryPoint = entryName;
+				request.shaderModel = in.d3d12ShaderModel;
+				request.registerSpace = std::strcmp(stageName, "fragment") == 0 ? 1 : 0;
+				request.spirv = out.spirv;
+				request.indirectRootConstant = clusterBaseInstance;
+				request.pruneUnconsumedOutputs = consumedOutputNames != nullptr;
+				if (consumedOutputNames != nullptr)
+					request.consumedOutputNames = *consumedOutputNames;
+				request.permutation = stageDefine;
+				for (const auto &define : in.defines)
+					request.permutation += "," + define.first + "=" + define.second;
+				D3D12ShaderStageOutput compiled;
+				if (!CompileSpirvToD3d12(request, compiled, error))
+					return false;
+				out.hlsl = std::move(compiled.hlsl);
+				out.dxil = std::move(compiled.dxil);
+				if (std::strcmp(stageName, "vertex") == 0)
+				{
+					request.entryPoint = "main_offscreen";
+					request.flipClipY = true;
+					D3D12ShaderStageOutput offscreen;
+					if (!CompileSpirvToD3d12(request, offscreen, error))
+						return false;
+					out.hlslOffscreen = std::move(offscreen.hlsl);
+					out.dxilOffscreen = std::move(offscreen.dxil);
+				}
+			}
+#else
+			if (in.emitD3d12)
+			{
+				error = in.name + ": built without DXC (FURY_WITH_DXC=OFF)";
+				return false;
+			}
+#endif
+
 			return true;
 		}
-		class SlangShaderCompiler final : public IShaderCompiler
+
+		bool CompileStageGeneric(slang::IGlobalSession *global, const ShaderCompileInput &in, const std::string &source,
+			const char *stageDefine, const char *stageName, ShaderSpirvStage &out, std::string &error)
+		{
+			std::unordered_map<std::string, UniformDefault> defaults;
+			if (!CompileStageSpirv(global, in, source, stageDefine, stageName, out.spirv, defaults, error))
+				return false;
+			for (const auto &entry : defaults)
+				out.sourceDefaults.push_back({ entry.first, DefaultBytes(entry.second) });
+			std::sort(out.sourceDefaults.begin(), out.sourceDefaults.end(),
+				[](const ShaderSourceDefault &a, const ShaderSourceDefault &b) { return a.name < b.name; });
+
+			try
+			{
+				spirv_cross::Compiler compiler(
+					reinterpret_cast<const uint32_t *>(out.spirv.data()), out.spirv.size() / 4);
+				auto resources = compiler.get_shader_resources();
+				if (resources.uniform_buffers.size() > 1)
+				{
+					error = in.name + ": expected at most one globals UBO (" + stageDefine + ")";
+					return false;
+				}
+				if (!resources.uniform_buffers.empty())
+				{
+					const auto &block = resources.uniform_buffers[0];
+					out.globalsBlockName = compiler.get_name(block.id);
+					if (out.globalsBlockName != "globalParams")
+					{
+						error = in.name + ": unexpected uniform block '" + out.globalsBlockName + "'";
+						return false;
+					}
+					out.globalsBlockIndex = static_cast<int>(compiler.get_decoration(block.id, spv::DecorationBinding));
+					const auto &type = compiler.get_type(block.base_type_id);
+					out.globalsBlockSize = compiler.get_declared_struct_size(type);
+					const size_t memberCount = type.member_types.size();
+					out.globals.reserve(memberCount);
+					for (size_t i = 0; i < memberCount; ++i)
+					{
+						ShaderStageCompile::Member member;
+						member.name = compiler.get_member_name(block.base_type_id, static_cast<uint32_t>(i));
+						member.offset = compiler.type_struct_member_offset(type, static_cast<uint32_t>(i));
+						member.size = compiler.get_declared_struct_member_size(type, static_cast<uint32_t>(i));
+						if (member.offset + member.size > out.globalsBlockSize)
+						{
+							error = in.name + ": globals member '" + member.name + "' exceeds the SPIR-V block";
+							return false;
+						}
+						const auto defaultIt = defaults.find(member.name);
+						if (defaultIt != defaults.end())
+						{
+							member.defaultValue = DefaultBytes(defaultIt->second);
+							if (member.defaultValue.size() > member.size)
+							{
+								error = in.name + ": default for '" + member.name + "' exceeds its reflected size";
+								return false;
+							}
+						}
+						out.globals.push_back(std::move(member));
+					}
+				}
+
+				for (const auto &input : resources.stage_inputs)
+				{
+					ShaderStageCompile::StageInput si;
+					si.name = compiler.get_name(input.id);
+					si.location = static_cast<int>(compiler.get_decoration(input.id, spv::DecorationLocation));
+					out.stageInputs.push_back(std::move(si));
+				}
+				for (const auto &buffer : resources.storage_buffers)
+				{
+					ShaderStageCompile::StorageBuffer storage;
+					storage.name = compiler.get_name(buffer.id);
+					storage.binding = static_cast<int>(compiler.get_decoration(buffer.id, spv::DecorationBinding));
+					out.storageBuffers.push_back(std::move(storage));
+				}
+			}
+			catch (const std::exception &e)
+			{
+				error = in.name + ": SPIRV-Cross failed (" + stageDefine + "): " + e.what();
+				return false;
+			}
+			return true;
+		}
+		#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+			bool FinalFragmentInputSemantics(const ShaderCompileInput &in, const ShaderStageCompile &fragment,
+				std::vector<std::string> &out, std::string &error)
+			{
+				D3D12StageSidecarInput input;
+				input.dxil = fragment.dxil.data();
+				input.dxilSize = fragment.dxil.size();
+				input.stage = D3D12_SIDECAR_STAGE_FRAGMENT;
+				input.profile = D3d12ShaderProfile("fragment", in.d3d12ShaderModel);
+				input.entryPoint = "fragmentMain";
+				input.expectedSpace = 1;
+				input.enforceStageSpace = true;
+				D3D12ShaderStageSidecar reflected;
+				if (!ReflectD3D12StageSidecar(input, reflected, error))
+				{
+					error = in.name + ": final fragment interface reflection failed: " + error;
+					return false;
+				}
+				for (const auto &semantic : reflected.inputs)
+					if (semantic.systemValueType == 0)
+						out.push_back(semantic.name);
+				std::sort(out.begin(), out.end());
+				out.erase(std::unique(out.begin(), out.end()), out.end());
+				return true;
+			}
+
+			bool ValidateD3d12StageLinkage(const D3D12ShaderSidecar &sidecar, std::string &error)
+		{
+			const D3D12ShaderStageSidecar *vertex = nullptr;
+			const D3D12ShaderStageSidecar *fragment = nullptr;
+			for (const auto &stage : sidecar.stages)
+			{
+				if (stage.stage == D3D12_SIDECAR_STAGE_VERTEX) vertex = &stage;
+				else if (stage.stage == D3D12_SIDECAR_STAGE_FRAGMENT) fragment = &stage;
+			}
+			if (vertex == nullptr || fragment == nullptr) return true;
+			for (const auto &input : fragment->inputs)
+			{
+				if (input.systemValueType != 0) continue;
+				const D3D12SidecarSemantic *output = nullptr;
+				for (const auto &candidate : vertex->outputs)
+					if (candidate.name == input.name && candidate.index == input.index)
+					{
+						output = &candidate;
+						break;
+					}
+				if (output != nullptr && output->reg == input.reg && output->componentType == input.componentType
+					&& (input.mask & ~output->mask) == 0)
+					continue;
+				error = sidecar.shaderName + " permutation=" + sidecar.permutation + ": VS/PS linkage mismatch for "
+					+ input.name + std::to_string(input.index);
+				if (output == nullptr) error += ": vertex output is missing";
+				else error += ": vertex register=" + std::to_string(output->reg) + ", fragment register=" + std::to_string(input.reg);
+				return false;
+			}
+			return true;
+		}
+
+		bool BuildD3d12Reflection(const ShaderCompileInput &in, ShaderModuleCompile &out, std::string &error)
+			{
+				const bool indirect = std::find_if(in.defines.begin(), in.defines.end(),
+					[](const auto &define) { return define.first == "CLUSTER_BASE_INSTANCE"; }) != in.defines.end();
+				D3D12SidecarMergeInput merge;
+				merge.shaderName = in.name;
+				for (const auto &define : in.defines)
+					merge.permutation += (merge.permutation.empty() ? "" : ",") + define.first + "=" + define.second;
+				merge.dxcRevision = FURY_DXC_VERSION;
+				if (indirect)
+					merge.rootConstants = MakeD3D12IndirectRootConstantContract(0, 0, D3D12_SIDECAR_STAGE_VERTEX);
+
+				auto reflectOne = [&](const ShaderStageCompile &stage, const char *name, const char *entry,
+					uint32_t visibility, uint32_t space)
+				{
+					D3D12StageSidecarInput input;
+					input.dxil = stage.dxil.data();
+					input.dxilSize = stage.dxil.size();
+					input.stage = visibility;
+					input.profile = D3d12ShaderProfile(name, in.d3d12ShaderModel);
+					input.entryPoint = entry;
+					input.expectedSpace = space;
+					input.enforceStageSpace = true;
+					input.strictConstantBuffers = !(indirect && visibility == D3D12_SIDECAR_STAGE_VERTEX);
+					input.globals.present = stage.globalsBlockIndex >= 0;
+					input.globals.bindPoint = stage.globalsBlockIndex >= 0
+						? ((indirect && visibility == D3D12_SIDECAR_STAGE_VERTEX && stage.globalsBlockIndex == 0)
+							? 1u : static_cast<uint32_t>(stage.globalsBlockIndex)) : 0;
+					input.globals.space = space;
+					for (const auto &member : stage.globals)
+						if (!member.defaultValue.empty())
+							input.sourceDefaults.push_back({ member.name, member.defaultValue });
+					for (const auto &buffer : stage.storageBuffers)
+						input.storageHints.push_back({ buffer.name, buffer.binding });
+					D3D12ShaderStageSidecar reflected;
+					if (!ReflectD3D12StageSidecar(input, reflected, error))
+					{
+						error = in.name + ": " + error;
+						return false;
+					}
+					if (indirect && visibility == D3D12_SIDECAR_STAGE_VERTEX)
+					{
+						bool hasRoot = false;
+						for (const auto &resource : reflected.resources)
+							if (resource.ns == 'b' && resource.bindPoint == 0 && resource.space == 0
+								&& resource.name.find("RootConstant") != std::string::npos)
+								hasRoot = true;
+						input.strictConstantBuffers = true;
+						if (hasRoot)
+							input.rootConstants = merge.rootConstants;
+						else
+							merge.rootConstants.enabled = false;
+						reflected = {};
+						if (!ReflectD3D12StageSidecar(input, reflected, error))
+						{
+							error = in.name + ": " + error;
+							return false;
+						}
+					}
+					merge.stages.push_back(std::move(reflected));
+					return true;
+				};
+
+				D3D12ShaderSidecar merged;
+				if (!in.computeSource.empty())
+				{
+					if (!reflectOne(out.compute, "compute", "computeMain", D3D12_SIDECAR_STAGE_COMPUTE, 0)
+						|| !MergeD3D12StageSidecars(merge, merged, error))
+					{
+						if (error.empty()) error = in.name + ": D3D12 sidecar merge failed";
+						return false;
+					}
+				}
+				else
+				{
+					if (!reflectOne(out.vertex, "vertex", "vertexMain", D3D12_SIDECAR_STAGE_VERTEX, 0)
+						|| !reflectOne(out.fragment, "fragment", "fragmentMain", D3D12_SIDECAR_STAGE_FRAGMENT, 1)
+						|| !MergeD3D12StageSidecars(merge, merged, error)
+						|| !ValidateD3d12StageLinkage(merged, error))
+					{
+						if (error.empty()) error = in.name + ": D3D12 sidecar merge failed";
+						return false;
+					}
+				}
+				out.d3d12Reflection = SerializeD3D12Sidecar(merged);
+				return true;
+			}
+#endif
+			class SlangShaderCompiler final : public IShaderCompiler
 		{
 		public:
 			SlangShaderCompiler()
@@ -433,14 +724,31 @@ namespace fury
 						out.error = in.name + ": compute shaders are not supported on WebGPU";
 						return false;
 					}
-					if (!CompileStage(m_Global.get(), in, in.computeSource, "COMPUTE_SHADER", "compute", "computeMain", out.compute, out.error))
+					if (!CompileStageMsl(m_Global.get(), in, in.computeSource, "COMPUTE_SHADER", "compute", "computeMain", out.compute, out.error))
 						return false;
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+					if (in.emitD3d12 && !BuildD3d12Reflection(in, out, out.error))
+						return false;
+#else
+					if (in.emitD3d12)
+					{
+						out.error = in.name + ": built without DXC (FURY_WITH_DXC=OFF)";
+						return false;
+					}
+#endif
 					out.ok = true;
 					return true;
 				}
-				if (!CompileStage(m_Global.get(), in, in.vertexSource, "VERTEX_SHADER", "vertex", "vertexMain", out.vertex, out.error))
+				if (!CompileStageMsl(m_Global.get(), in, in.fragmentSource, "FRAGMENT_SHADER", "fragment", "fragmentMain", out.fragment, out.error))
 					return false;
-				if (!CompileStage(m_Global.get(), in, in.fragmentSource, "FRAGMENT_SHADER", "fragment", "fragmentMain", out.fragment, out.error))
+				std::vector<std::string> consumedOutputNames;
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+				if (in.emitD3d12 && !FinalFragmentInputSemantics(in, out.fragment, consumedOutputNames, out.error))
+					return false;
+#endif
+				const std::vector<std::string> *consumedOutputPtr = in.emitD3d12 ? &consumedOutputNames : nullptr;
+				if (!CompileStageMsl(m_Global.get(), in, in.vertexSource, "VERTEX_SHADER", "vertex", "vertexMain", out.vertex, out.error,
+					consumedOutputPtr))
 					return false;
 				if (in.emitWgsl)
 				{
@@ -448,6 +756,16 @@ namespace fury
 						|| !CompileSpirvToWgsl(in.name.c_str(), "fragment", 1, 2, out.fragment, out.error))
 						return false;
 				}
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+				if (in.emitD3d12 && !BuildD3d12Reflection(in, out, out.error))
+					return false;
+#else
+				if (in.emitD3d12)
+				{
+					out.error = in.name + ": built without DXC (FURY_WITH_DXC=OFF)";
+					return false;
+				}
+#endif
 				out.ok = true;
 				return true;
 			}
@@ -466,6 +784,38 @@ namespace fury
 	bool CompileGlslToMSL(const ShaderCompileInput &in, ShaderModuleCompile &out)
 	{
 		return GetShaderCompiler().Compile(in, out);
+	}
+
+	bool CompileGlslToSpirv(const ShaderCompileInput &in, ShaderSpirvCompile &out)
+	{
+		std::lock_guard<std::mutex> lock(s_CompileMutex);
+		static slang::IGlobalSession *global = []()
+		{
+			SlangGlobalSessionDesc desc = {};
+			desc.enableGLSL = true;
+			slang::IGlobalSession *g = nullptr;
+			if (SLANG_FAILED(slang_createGlobalSession2(&desc, &g)))
+				return static_cast<slang::IGlobalSession *>(nullptr);
+			return g;
+		}();
+		if (global == nullptr)
+		{
+			out.error = in.name + ": cannot initialize Slang";
+			return false;
+		}
+		if (!in.computeSource.empty())
+		{
+			if (!CompileStageGeneric(global, in, in.computeSource, "COMPUTE_SHADER", "compute", out.compute, out.error))
+				return false;
+			out.ok = true;
+			return true;
+		}
+		if (!CompileStageGeneric(global, in, in.vertexSource, "VERTEX_SHADER", "vertex", out.vertex, out.error))
+			return false;
+		if (!CompileStageGeneric(global, in, in.fragmentSource, "FRAGMENT_SHADER", "fragment", out.fragment, out.error))
+			return false;
+		out.ok = true;
+		return true;
 	}
 }
 
@@ -493,6 +843,12 @@ namespace fury
 	}
 
 	bool CompileGlslToMSL(const ShaderCompileInput &in, ShaderModuleCompile &out)
+	{
+		out.error = in.name + ": built without Slang (FURY_WITH_SLANG=OFF)";
+		return false;
+	}
+
+	bool CompileGlslToSpirv(const ShaderCompileInput &in, ShaderSpirvCompile &out)
 	{
 		out.error = in.name + ": built without Slang (FURY_WITH_SLANG=OFF)";
 		return false;

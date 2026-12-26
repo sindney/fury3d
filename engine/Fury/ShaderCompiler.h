@@ -76,6 +76,14 @@ namespace fury
 
 		std::vector<unsigned char> spirv;
 
+		std::vector<unsigned char> dxil;
+
+		std::vector<unsigned char> dxilOffscreen;
+
+		std::string hlsl;
+
+		std::string hlslOffscreen;
+
 		// MSL argument name of the globals constant block ("globalParams");
 		// empty when the stage has no loose uniforms.
 		std::string globalsBlockName;
@@ -134,6 +142,49 @@ namespace fury
 		ShaderStageCompile fragment;
 
 		ShaderStageCompile compute;
+
+		std::vector<unsigned char> d3d12Reflection;
+	};
+
+	struct ShaderSourceDefault
+	{
+		std::string name;
+
+		std::vector<unsigned char> bytes;
+	};
+
+	// Target-neutral front-end output for one stage: corrected Slang SPIR-V
+	// plus generic SPIR-V member layout and parsed GLSL initializers.
+	struct ShaderSpirvStage
+	{
+		std::vector<unsigned char> spirv;
+
+		std::string globalsBlockName;
+
+		int globalsBlockIndex = -1;
+
+		size_t globalsBlockSize = 0;
+
+		std::vector<ShaderStageCompile::Member> globals;
+
+		std::vector<ShaderStageCompile::StageInput> stageInputs;
+
+		std::vector<ShaderStageCompile::StorageBuffer> storageBuffers;
+
+		std::vector<ShaderSourceDefault> sourceDefaults;
+	};
+
+	struct ShaderSpirvCompile
+	{
+		bool ok = false;
+
+		std::string error;
+
+		ShaderSpirvStage vertex;
+
+		ShaderSpirvStage fragment;
+
+		ShaderSpirvStage compute;
 	};
 
 	struct ShaderCompileInput
@@ -161,6 +212,10 @@ namespace fury
 		bool emitMsl = true;
 
 		bool emitWgsl = false;
+
+		bool emitD3d12 = false;
+
+		uint32_t d3d12ShaderModel = 60;
 	};
 
 	// Pluggable GLSL cross-compiler interface. Outputs include SPIR-V, MSL,
@@ -177,6 +232,9 @@ namespace fury
 	// GLSL -> (Slang front-end) -> SPIR-V -> (SPIRV-Cross) -> MSL + reflection.
 	// One compilation may run on any thread; calls are serialized internally.
 	FURY_API bool CompileGlslToMSL(const ShaderCompileInput &in, ShaderModuleCompile &out);
+
+	// GLSL -> corrected Slang SPIR-V 1.3 + generic SPIR-V layout and source defaults, without MSL.
+	FURY_API bool CompileGlslToSpirv(const ShaderCompileInput &in, ShaderSpirvCompile &out);
 }
 
 #endif // _FURY_SHADER_COMPILER_H_

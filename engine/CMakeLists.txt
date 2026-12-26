@@ -140,7 +140,13 @@ endif()
 # RHI backends. OpenGL is always built (the fallback); the others are optional.
 option(FURY_RHI_VULKAN "Build the Vulkan RHI backend." ON)
 option(FURY_RHI_WEBGPU "Build the native Dawn WebGPU RHI backend." OFF)
+if(OS_WINDOWS)
+	option(FURY_RHI_D3D12 "Build the D3D12 RHI backend." ON)
+else()
+	set(FURY_RHI_D3D12 OFF)
+endif()
 option(FURY_WITH_TINT "Build host Tint libraries for WGSL shader cooking." OFF)
+option(FURY_WITH_DXC "Fetch and stage pinned DXC for host DXIL compilation." OFF)
 if(APPLE)
 	option(FURY_RHI_METAL "Build the Metal RHI backend." ON)
 else()
@@ -240,6 +246,35 @@ if(FURY_WITH_SLANG)
 		VERSION "${FURY_SLANG_VERSION}"
 		URL "https://github.com/shader-slang/slang/releases/download/${FURY_SLANG_VERSION}/${FURY_SLANG_ARCHIVE_NAME}"
 		ARCHIVE "${FURY_SLANG_ARCHIVE_TYPE}")
+endif()
+
+if(FURY_WITH_DXC)
+	if(NOT OS_WINDOWS)
+		message(FATAL_ERROR "FURY_WITH_DXC is only supported on Windows")
+	endif()
+	set(FURY_DXC_VERSION "v1.10.2611")
+	set(FURY_DXC_ARCHIVE_NAME "dxc_2026_11_26.zip")
+	set(FURY_DXC_HASH "c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113")
+	set(FURY_DXC_PLATFORM_DIR "windows-x86_64")
+	set(FURY_DXC_DIR "${PROJECT_SOURCE_DIR}/ThirdParty/dxc/${FURY_DXC_PLATFORM_DIR}")
+	include("${PROJECT_SOURCE_DIR}/../tools/cmake/FetchPinnedArchive.cmake")
+	fetch_pinned_archive(
+		DEST_DIR "${FURY_DXC_DIR}"
+		VERSION "${FURY_DXC_VERSION}"
+		URL "https://github.com/microsoft/DirectXShaderCompiler/releases/download/${FURY_DXC_VERSION}/${FURY_DXC_ARCHIVE_NAME}"
+		ARCHIVE ZIP
+		HASH "${FURY_DXC_HASH}")
+	foreach(_FURY_DXC_FILE
+		inc/dxcapi.h
+		lib/x64/dxcompiler.lib
+		bin/x64/dxcompiler.dll
+		bin/x64/dxil.dll)
+		if(NOT EXISTS "${FURY_DXC_DIR}/${_FURY_DXC_FILE}")
+			message(FATAL_ERROR "Pinned DXC payload missing ${_FURY_DXC_FILE} in ${FURY_DXC_DIR}")
+		endif()
+	endforeach()
+	include_directories(SYSTEM "${FURY_DXC_DIR}/inc")
+	add_compile_definitions(FURY_WITH_DXC=1 FURY_DXC_VERSION="${FURY_DXC_VERSION}")
 endif()
 
 if(FURY_RHI_WEBGPU OR FURY_WITH_TINT)
@@ -473,12 +508,11 @@ set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${PROJECT_SOURCE_DIR}/ThirdParty/RmlUi)
 
 # SPIRV-Cross: vendored submodule via add_subdirectory (SFML/Jolt precedent).
-# Static core+glsl+msl only: Slang's SPIR-V crosses to MSL and reflects
-# globals-block members through it (see Fury/ShaderCompiler.cpp).
+# Static core+glsl+msl (+hlsl with FURY_WITH_DXC) for Slang SPIR-V lowering.
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_GLSL ON CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(SPIRV_CROSS_ENABLE_HLSL ${FURY_WITH_DXC} CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_MSL ON CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
@@ -573,6 +607,9 @@ if(OS_MACOSX AND FURY_RHI_METAL)
 	set(IMGUI_METAL_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_metal.mm)
 	set_source_files_properties(${IMGUI_METAL_SRC} PROPERTIES COMPILE_DEFINITIONS "IMGUI_IMPL_METAL_CPP")
 	list(APPEND IMGUI_SRC ${IMGUI_METAL_SRC})
+endif()
+if(OS_WINDOWS AND FURY_RHI_D3D12)
+	list(APPEND IMGUI_SRC ${PROJECT_SOURCE_DIR}/ThirdParty/ImGui/backends/imgui_impl_dx12.cpp)
 endif()
 
 include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ThirdParty/LZ4)
@@ -768,6 +805,7 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/GLShaderModule.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/OpenGL/RHIOpenGLDevice.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Vulkan/RHIVulkanDevice.cpp
+	${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12IndirectConversion.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalCommandList.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalEnumMap.cpp
 	${PROJECT_SOURCE_DIR}/Fury/RHI/Metal/MetalIndirectEncoder.cpp
@@ -782,6 +820,12 @@ if(FURY_WITH_TINT)
 	else()
 		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
 	endif()
+endif()
+if(OS_WINDOWS AND FURY_WITH_DXC)
+	list(APPEND FURY_CORE_SRC
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Dxc.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ShaderCompiler.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ShaderReflection.cpp)
 endif()
 
 if(FURY_WINDOW_BACKEND_SDL)
@@ -808,6 +852,31 @@ if(FURY_RHI_VULKAN)
 		list(APPEND _FURY_VULKAN_DEFINES VK_USE_PLATFORM_MACOS_MVK)
 	endif()
 	set_source_files_properties(${_FURY_VULKAN_SRC} PROPERTIES COMPILE_DEFINITIONS "${_FURY_VULKAN_DEFINES}")
+endif()
+
+if(OS_WINDOWS AND FURY_RHI_D3D12)
+	list(APPEND FURY_CORE_SRC
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12EnumMap.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Resources.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Textures.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12RenderTargets.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12DescriptorArena.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ImGui.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12MipGeneration.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ShaderModules.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Pipelines.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12UploadArena.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12UniformState.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12CommandList.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Indirect.cpp
+		${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/RHID3D12Device.cpp)
+	set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/RHID3D12Device.cpp
+		PROPERTIES COMPILE_DEFINITIONS FURY_D3D12_SHADER_CACHE=1)
+	if(NOT FURY_WITH_DXC)
+		list(APPEND FURY_CORE_SRC ${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ShaderReflection.cpp)
+		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12ShaderReflection.cpp
+			PROPERTIES COMPILE_DEFINITIONS FURY_D3D12_REFLECTION_HOST=0)
+	endif()
 endif()
 
 if(FURY_RHI_WEBGPU)
@@ -938,6 +1007,9 @@ if(FURY_WITH_SLANG)
 		set(FURY_SLANG_LINK_LIBRARY "${FURY_SLANG_DIR}/lib/libslang.so")
 	endif()
 	list(APPEND FURY_PLATFORM_LIBS "${FURY_SLANG_LINK_LIBRARY}" spirv-cross-msl spirv-cross-glsl spirv-cross-core)
+	if(FURY_WITH_DXC)
+		list(APPEND FURY_PLATFORM_LIBS spirv-cross-hlsl "${FURY_DXC_DIR}/lib/x64/dxcompiler.lib" ole32)
+	endif()
 endif()
 if(FURY_WITH_TRACY)
 	# Tracy needs winsock2 (ws2_32) and dial-up box (dbghelp) on Windows.
@@ -1014,9 +1086,9 @@ endif()
 #   - Slang compiler + modules (see ThirdParty/slang/README.md): the vendored
 #     package layout is staged under <exe dir>/slang/ so libslang and its GLSL
 #     modules resolve at runtime.
-if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN) OR FURY_RHI_WEBGPU OR FURY_GFXRECON_STAGE)
+if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLANG AND EXISTS "${FURY_SLANG_DIR}/bin") OR (OS_MACOSX AND FURY_RHI_VULKAN) OR FURY_RHI_WEBGPU OR FURY_GFXRECON_STAGE OR (OS_WINDOWS AND FURY_WITH_DXC))
 	add_custom_target(fury_stage_tools
-		COMMENT "Staging ktx, slang, MoltenVK, Dawn, and gfxrecon next to the engine binaries")
+		COMMENT "Staging ktx, slang, MoltenVK, Dawn, gfxrecon, and DXC next to the engine binaries")
 	if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}")
 		add_custom_command(TARGET fury_stage_tools POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -1074,6 +1146,15 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 				"${FURY_RUNTIME_OUTPUT_DIR}/gfxrecon-gui"
 			VERBATIM)
 	endif()
+	if(OS_WINDOWS AND FURY_WITH_DXC)
+		foreach(_FURY_DXC_DLL dxcompiler.dll dxil.dll)
+			add_custom_command(TARGET fury_stage_tools POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different
+					"${FURY_DXC_DIR}/bin/x64/${_FURY_DXC_DLL}"
+					"${FURY_RUNTIME_OUTPUT_DIR}/${_FURY_DXC_DLL}"
+				VERBATIM)
+		endforeach()
+	endif()
 endif()
 
 # Helper: configure a fury* target with the standard post-build steps
@@ -1097,6 +1178,7 @@ function(fury_add_target NAME)
 		FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
 		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
 		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+		FURY_RHI_D3D12=$<BOOL:${FURY_RHI_D3D12}>
 		FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
 		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
@@ -1242,6 +1324,7 @@ if(BUILD_SHARED_LIBS)
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
 		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+		FURY_RHI_D3D12=$<BOOL:${FURY_RHI_D3D12}>
 			FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
 		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
@@ -1260,6 +1343,7 @@ if(BUILD_SHARED_LIBS)
 			FURY_RHI_VULKAN=$<BOOL:${FURY_RHI_VULKAN}>
 			FURY_RHI_METAL=$<BOOL:${FURY_RHI_METAL}>
 		FURY_RHI_WEBGPU=$<BOOL:${FURY_RHI_WEBGPU}>
+		FURY_RHI_D3D12=$<BOOL:${FURY_RHI_D3D12}>
 			FURY_WITH_TINT=$<BOOL:${FURY_WITH_TINT}>
 		FURY_WITH_SLANG=$<BOOL:${FURY_WITH_SLANG}>
 		FURY_WINDOW_BACKEND_SDL=$<BOOL:${FURY_WINDOW_BACKEND_SDL}>)
@@ -1671,6 +1755,15 @@ if(BUILD_TESTING)
 	add_test(NAME vulkan_indirect_split_smoke COMMAND fury vulkan-indirect-smoke)
 	set_tests_properties(vulkan_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
 		ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
+	if(OS_WINDOWS AND FURY_RHI_D3D12)
+		add_test(NAME d3d12_indirect_smoke COMMAND fury d3d12-indirect-smoke)
+		set_tests_properties(d3d12_indirect_smoke PROPERTIES SKIP_RETURN_CODE 77
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples)
+		add_test(NAME d3d12_indirect_split_smoke COMMAND fury d3d12-indirect-smoke)
+		set_tests_properties(d3d12_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples
+			ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
+	endif()
 	if(OS_MACOSX AND FURY_RHI_METAL)
 		add_test(NAME metal_probe_volume_smoke COMMAND fury probe-volume-smoke metal)
 		set_tests_properties(metal_probe_volume_smoke PROPERTIES
@@ -1682,6 +1775,94 @@ if(BUILD_TESTING)
 		add_test(NAME metal_indirect_split_smoke COMMAND fury metal-indirect-smoke)
 		set_tests_properties(metal_indirect_split_smoke PROPERTIES SKIP_RETURN_CODE 77
 			ENVIRONMENT "FURY_INDIRECT_SMOKE_CAPACITY=16385")
+	endif()
+
+	if(OS_WINDOWS AND FURY_WITH_DXC)
+		add_executable(dxc_host_probe
+			${PROJECT_SOURCE_DIR}/../tests/native/DxcHostProbe.cpp)
+		target_include_directories(dxc_host_probe SYSTEM PRIVATE
+			"${FURY_DXC_DIR}/inc")
+		target_link_libraries(dxc_host_probe PRIVATE
+			"${FURY_DXC_DIR}/lib/x64/dxcompiler.lib" ole32)
+		set_target_properties(dxc_host_probe PROPERTIES
+			RUNTIME_OUTPUT_DIRECTORY "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_DEBUG "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_RELEASE "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${FURY_RUNTIME_OUTPUT_DIR}")
+		if(TARGET fury_stage_tools)
+			add_dependencies(dxc_host_probe fury_stage_tools)
+		endif()
+		add_test(NAME dxc_host_probe COMMAND dxc_host_probe)
+	endif()
+
+	if(OS_WINDOWS AND FURY_WITH_DXC)
+		add_executable(shader_cache_d3d12_tests
+			${PROJECT_SOURCE_DIR}/../tests/native/ShaderCacheD3D12Tests.cpp
+			${PROJECT_SOURCE_DIR}/../tests/native/FileUtilLoadStringShim.cpp
+			${PROJECT_SOURCE_DIR}/Fury/ShaderCache.cpp
+			${PROJECT_SOURCE_DIR}/Fury/DdcStore.cpp
+			${PROJECT_SOURCE_DIR}/Fury/HashUtil.cpp
+			${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp
+			${PROJECT_SOURCE_DIR}/Fury/AssetBackend.cpp
+			${PROJECT_SOURCE_DIR}/Fury/AssetLoader.cpp
+			${PROJECT_SOURCE_DIR}/Fury/FileUtilPath.cpp
+			${PROJECT_SOURCE_DIR}/Fury/PakFile.cpp
+			${PROJECT_SOURCE_DIR}/Fury/MeshStreamPayload.cpp
+			${PROJECT_SOURCE_DIR}/Fury/TexturePayload.cpp
+			${PROJECT_SOURCE_DIR}/Fury/Ktx2Loader.cpp
+			${PROJECT_SOURCE_DIR}/Fury/EnumUtil.cpp
+			${PROJECT_SOURCE_DIR}/Fury/ThreadUtil.cpp
+			${LZ4_SRC} ${SHA1_SRC})
+		target_include_directories(shader_cache_d3d12_tests PRIVATE
+			${PROJECT_SOURCE_DIR}
+			${PROJECT_SOURCE_DIR}/ThirdParty
+			${PROJECT_SOURCE_DIR}/ThirdParty/STB
+			${PROJECT_SOURCE_DIR}/ThirdParty/LZ4
+			${PROJECT_SOURCE_DIR}/ThirdParty/rapidjson/include)
+		target_compile_features(shader_cache_d3d12_tests PRIVATE cxx_std_20)
+		target_compile_definitions(shader_cache_d3d12_tests PRIVATE FURY_STATIC)
+		target_link_libraries(shader_cache_d3d12_tests PRIVATE Threads::Threads)
+		add_test(NAME shader_cache_d3d12_tests COMMAND shader_cache_d3d12_tests)
+
+		add_executable(d3d12_dxc_tests
+			${PROJECT_SOURCE_DIR}/../tests/native/D3D12DxcTests.cpp
+			${PROJECT_SOURCE_DIR}/Fury/RHI/D3D12/D3D12Dxc.cpp)
+		target_include_directories(d3d12_dxc_tests PRIVATE ${PROJECT_SOURCE_DIR})
+		target_link_libraries(d3d12_dxc_tests PRIVATE
+			"${FURY_DXC_DIR}/lib/x64/dxcompiler.lib" ole32 d3d12 dxgi dxguid)
+		set_target_properties(d3d12_dxc_tests PROPERTIES
+			RUNTIME_OUTPUT_DIRECTORY "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_DEBUG "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_RELEASE "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${FURY_RUNTIME_OUTPUT_DIR}"
+			RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${FURY_RUNTIME_OUTPUT_DIR}")
+		if(TARGET fury_stage_tools)
+			add_dependencies(d3d12_dxc_tests fury_stage_tools)
+		endif()
+		add_test(NAME d3d12_dxc_tests COMMAND d3d12_dxc_tests)
+
+		include("${PROJECT_SOURCE_DIR}/../tests/native/d3d12_shader_reflection_tests.cmake")
+	endif()
+
+	if(OS_WINDOWS AND FURY_RHI_D3D12)
+		# Use fury_add_target with full engine sources but without examples/main.cpp's main().
+		set(_FURY_D3D12_CS_LAUNCHER ${FURY_LAUNCHER_SRC})
+		set(FURY_LAUNCHER_SRC "")
+		fury_add_target(d3d12_command_state_tests ${FURY_COMMON_SRC}
+			${PROJECT_SOURCE_DIR}/../tests/native/D3D12CommandStateTests.cpp)
+		set(FURY_LAUNCHER_SRC "${_FURY_D3D12_CS_LAUNCHER}")
+		unset(_FURY_D3D12_CS_LAUNCHER)
+		target_compile_definitions(d3d12_command_state_tests PRIVATE WITH_EDITOR=0
+			FURY_D3D12_COMMAND_EXAMPLES="${PROJECT_SOURCE_DIR}/../examples")
+		if(MSVC)
+			target_compile_options(d3d12_command_state_tests PRIVATE /fp:precise)
+		endif()
+		target_link_libraries(d3d12_command_state_tests PRIVATE d3d12 dxgi dxguid)
+		add_test(NAME d3d12_command_state_tests COMMAND d3d12_command_state_tests)
+		set_tests_properties(d3d12_command_state_tests PROPERTIES
+			WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/../examples
+			TIMEOUT 300)
 	endif()
 endif()
 

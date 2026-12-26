@@ -11,9 +11,10 @@ from fontTools.ttLib import TTCollection, TTFont
 
 ORANGE = '#FF5A1F'
 OUTER = 'M104 82L220 152L256 142L292 152L408 82L414 254L434 340L366 420L290 450L222 450L146 420L78 340L98 254Z'
-FACETS = 'M104 82L174 224L220 152M408 82L338 224L292 152M220 152L256 238L292 152M256 142L256 340M154 304L146 420L256 364L366 420L358 304M256 364L256 450M256 386L236 398M256 386L276 398'
+EARS = 'M104 82L174 224L220 152M408 82L338 224L292 152'
 EYES = 'M140 258L232 282L210 320L154 304ZM372 258L280 282L302 320L358 304Z'
 NOSE = 'M236 340L276 340L256 364Z'
+MOUTH = 'M256 364L256 384L236 396M256 384L276 396'
 
 
 def parse_args():
@@ -50,9 +51,10 @@ def build_wordmark(font):
 
 def wireframe():
     return f'''<g fill="none" stroke="{ORANGE}" stroke-linecap="round" stroke-linejoin="round">
-    <path d="{FACETS}" stroke-width="5.5"/>
+    <path d="{EARS}" stroke-width="5.5"/>
     <path d="{EYES}" stroke-width="7"/>
     <path d="{NOSE}" stroke-width="6"/>
+    <path d="{MOUTH}" stroke-width="6"/>
     <path d="{OUTER}" stroke-width="8"/>
   </g>'''
 
@@ -68,7 +70,7 @@ def make_mark(background_name=None, baked=False):
     treatment = f'for {background_name} backgrounds' if background_name else 'with a transparent background'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
   <title id="title">Fury3D cat mark {treatment}</title>
-  <desc id="desc">An orange angular wireframe cat face with pointed ears, angry eyes, and sparse geometric facets.</desc>
+  <desc id="desc">An orange angular wireframe cat face with pointed ears, angry eyes, and a simple nose and mouth.</desc>
 {background_rect(background_name, baked)}  {wireframe()}
 </svg>
 '''

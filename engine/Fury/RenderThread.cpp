@@ -121,6 +121,18 @@ namespace fury
 			m_Thread.join();
 		}
 
+		// Run deferred resource releases before the device is destroyed.
+		for (;;)
+		{
+			std::vector<std::function<void()>> jobs;
+			{
+				std::lock_guard<std::mutex> lock(m_Mutex);
+				jobs.swap(m_Jobs);
+			}
+			if (jobs.empty()) break;
+			for (auto &job : jobs) job();
+		}
+
 		m_Running.store(false, std::memory_order_release);
 		if (m_GLContext != nullptr)
 		{

@@ -307,7 +307,8 @@ namespace fury
 			"  --manifest <path>                manifest output (default:\n"
 			"                                   <scene>.cookmanifest.json)\n"
 			"  --rhi <list>                     shader targets: comma-separated\n"
-			"                                   opengl,vulkan,metal,webgpu (default: host)\n"
+			"                                   opengl,vulkan,metal,webgpu,d3d12\n"
+			"                                   (default: enabled host targets)\n"
 			"  --verbose, -v                    verbose progress\n"
 			"\n"
 			"Textures compress to BCn KTX2 via the vendored ktx CLI and cache in\n"
@@ -337,7 +338,9 @@ namespace fury
 			"  --texture-target legacy|modern|web   cook target passthrough\n"
 			"  --ddc <path>                     DDC root passthrough\n"
 			"  --ktx <path>                     ktx CLI passthrough\n"
-			"  --rhi <list>                     shader target passthrough\n"
+			"  --rhi <list>                     shader targets: comma-separated\n"
+			"                                   opengl,vulkan,metal,webgpu,d3d12\n"
+			"                                   (default: enabled host targets)\n"
 			"  --verbose, -v                    verbose progress\n"
 			"\n"
 			"The pak contains every cooked texture, targeted shader blob and\n"
@@ -347,6 +350,25 @@ namespace fury
 			"Play it with: fury <scene>.pak\n"
 			"\n"
 			"EXIT CODES: 0 success, 1 user error / missing artifact, 2 internal.\n";
+
+		constexpr const char *kShadercHelp =
+			"furye-cli shaderc -- cross-compile shaders headlessly\n"
+			"\n"
+			"USAGE\n"
+			"  furye-cli shaderc --all [--rhi <list>]\n"
+			"  furye-cli shaderc <file.glsl> [--stage compute] [-I dir]...\n"
+			"                 [-D name[=value]]...\n"
+			"\n"
+			"OPTIONS\n"
+			"  --all                            validate every supported pipeline permutation\n"
+			"  --rhi <list>                     comma-separated shader targets:\n"
+			"                                   opengl,vulkan,metal,webgpu,d3d12\n"
+			"                                   (default: enabled host targets)\n"
+			"\n"
+			"D3D12 requires Windows with FURY_WITH_DXC=ON and emits signed DXIL\n"
+			"plus final-binary reflection without creating a GPU device.\n"
+			"\n"
+			"EXIT CODES: 0 success, 1 compile or argument failure.\n";
 
 #endif
 		constexpr const char *kExecHelp =
@@ -955,6 +977,12 @@ namespace fury
 		// result reporting. Returns the CLI exit code.
 		int RunCook(const std::string &scene_path, CookOptions &opts, bool report)
 		{
+			std::string rhiError;
+			if (!ValidateCookRhiOption(opts.rhi, rhiError))
+			{
+				std::cerr << "furye-cli cook: " << rhiError << "\n";
+				return 1;
+			}
 			if (!opts.target.empty() && opts.target != "legacy" && opts.target != "modern" && opts.target != "web")
 			{
 				std::cerr << "furye-cli cook: --texture-target must be legacy|modern|web (got '"
@@ -1047,6 +1075,12 @@ namespace fury
 			if (compression != "none" && compression != "lz4")
 			{
 				std::cerr << "furye-cli package: --compression must be none|lz4\n";
+				return 1;
+			}
+			std::string rhiError;
+			if (!ValidateCookRhiOption(cook_opts.rhi, rhiError))
+			{
+				std::cerr << "furye-cli package: " << rhiError << "\n";
 				return 1;
 			}
 
@@ -2002,6 +2036,11 @@ namespace fury
 		// Single-shader smoke of the GLSL -> SPIR-V -> MSL cross pipeline.
 		int DoShaderc(int argc, char **argv)
 		{
+			if (argc >= 3 && WantsHelp(argv[2]))
+			{
+				std::cout << kShadercHelp;
+				return 0;
+			}
 			if (argc == 3 && std::strcmp(argv[2], "--negative-tests") == 0)
 			{
 				std::string error;

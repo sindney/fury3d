@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -19,6 +20,7 @@
 #include "Fury/HashUtil.h"
 #include "Fury/Log.h"
 #include "Fury/WgslCompiler.h"
+#include "Fury/RHI/D3D12/D3D12ShaderReflection.h"
 
 #if PLATFORM_EMSCRIPTEN
 #include <emscripten.h>
@@ -32,6 +34,22 @@ namespace fury
 	namespace
 	{
 		const char *kCompilerVersion = "slang-2026.19+spirv-cross-1.4.363.0-cluster-ab1";
+		constexpr char kD3D12DxcRevisionPin[] = "v1.10.2611";
+
+		constexpr bool ConstStrEq(const char *a, const char *b)
+		{
+			while (*a && *a == *b)
+			{
+				++a;
+				++b;
+			}
+			return *a == *b;
+		}
+
+#ifdef FURY_DXC_VERSION
+		static_assert(ConstStrEq(kD3D12DxcRevisionPin, FURY_DXC_VERSION),
+			"D3D12 DDC DXC revision must match CMake FURY_DXC_VERSION");
+#endif
 
 		bool ResolveIncludes(const std::string &src, const std::string &dir,
 			std::vector<std::string> &stack, int depth, std::string &out, std::string &error)
@@ -128,6 +146,7 @@ namespace fury
 				case ShaderTarget::Vulkan: return { ".comp.spv", ".refl" };
 				case ShaderTarget::Metal: return { ".comp.metal", ".refl" };
 				case ShaderTarget::WebGPU: return {};
+				case ShaderTarget::D3D12: return { ".comp.dxil", ".refl" };
 				}
 			}
 			switch (target)
@@ -140,6 +159,8 @@ namespace fury
 				return { ".vert.metal", ".frag.metal", ".refl" };
 			case ShaderTarget::WebGPU:
 				return { ".vert.wgsl", ".frag.wgsl", ".refl" };
+			case ShaderTarget::D3D12:
+				return { ".vert.dxil", ".frag.dxil", ".vert.offscreen.dxil", ".refl" };
 			}
 			return {};
 		}
@@ -490,6 +511,7 @@ namespace fury
 		case ShaderTarget::Vulkan: return "vulkan";
 		case ShaderTarget::Metal: return "metal";
 		case ShaderTarget::WebGPU: return "webgpu";
+		case ShaderTarget::D3D12: return "d3d12";
 		}
 		return "unknown";
 	}
@@ -500,6 +522,7 @@ namespace fury
 		else if (name == "vulkan") target = ShaderTarget::Vulkan;
 		else if (name == "metal") target = ShaderTarget::Metal;
 		else if (name == "webgpu") target = ShaderTarget::WebGPU;
+		else if (name == "d3d12") target = ShaderTarget::D3D12;
 		else return false;
 		return true;
 	}
@@ -621,32 +644,45 @@ namespace fury
 		}
 #endif
 
-	std::string MakeShaderDdcKey(const ShaderCompileInput &input, ShaderTarget target)
+	std::string MakeShaderDdcSettings(const ShaderCompileInput &input, ShaderTarget target,
+		unsigned int masterVersion, const std::string &dxcRevision)
 	{
-#if PLATFORM_EMSCRIPTEN
-		const std::string packaged = PackagedShaderKey(input);
-		if (!packaged.empty()) return packaged;
-#endif
 		std::string settings = std::string("backend=") + ShaderTargetName(target)
 			+ "|compiler=" + kCompilerVersion
-			+ "|master=" + std::to_string(FURY_SHADER_DDC_MASTER_VERSION);
+			+ "|master=" + std::to_string(masterVersion);
 		if (target == ShaderTarget::WebGPU)
 			settings += "|tint=" + std::string(WgslCompilerRevision())
 				+ "|wgslSchema=" + std::to_string(WgslBindingSchemaVersion);
+		else if (target == ShaderTarget::D3D12)
+		{
+			settings += "|dxc=" + (dxcRevision.empty() ? std::string(kD3D12DxcRevisionPin) : dxcRevision)
+				+ "|sm=" + std::to_string(input.d3d12ShaderModel)
+				+ "|reflSchema=" + std::to_string(kD3D12ReflectionSchemaVersion)
+				+ "|bindingSchema=" + std::to_string(kD3D12BindingSchemaVersion);
+		}
 		auto sortedDefines = input.defines;
 		std::sort(sortedDefines.begin(), sortedDefines.end());
 		for (const auto &define : sortedDefines)
 			settings += "|define=" + define.first + "=" + define.second;
 		for (const auto &path : input.searchPaths)
 			settings += "|include=" + path;
+		if (!input.computeSource.empty())
+			settings += "|stage=compute";
+		return settings;
+	}
+
+	std::string MakeShaderDdcKey(const ShaderCompileInput &input, ShaderTarget target)
+	{
+#if PLATFORM_EMSCRIPTEN
+		const std::string packaged = PackagedShaderKey(input);
+		if (!packaged.empty()) return packaged;
+#endif
+		const std::string settings = MakeShaderDdcSettings(input, target);
 		std::string source = input.vertexSource;
 		source.push_back('\0');
 		source += input.fragmentSource;
 		if (!input.computeSource.empty())
-		{
-			settings += "|stage=compute";
 			source = input.computeSource;
-		}
 		if (std::getenv("FURY_SHADER_DDC_DEBUG") != nullptr)
 			FURYD << "shader DDC " << settings << "|sourceSha=" << HashUtil::Sha1Hex(source);
 		return DdcStore::MakeKey("SHADER_", settings, HashUtil::Sha1Hex(source));
@@ -661,19 +697,34 @@ namespace fury
 		{
 			if (target == ShaderTarget::WebGPU)
 				return {};
+			if (target == ShaderTarget::D3D12)
+			{
+				out.push_back({ key, ".comp.dxil", compiled.compute.dxil });
+				out.push_back({ key, ".refl", compiled.d3d12Reflection });
+				return out;
+			}
 			if (target == ShaderTarget::OpenGL)
 				out.push_back(TextArtifact(key, ".comp.glsl", input.computeSource));
 			else if (target == ShaderTarget::Vulkan)
 			{
 				std::vector<unsigned char> computeSpv = compiled.compute.spirv;
 				std::string setError;
-				if (!RewriteVulkanDescriptorSets(computeSpv, 0, "compute", setError))
+				if (!RewriteShaderDescriptorSets(computeSpv, 0, "compute", setError))
 					FURYW << input.name << ": " << setError;
 				out.push_back({ key, ".comp.spv", computeSpv });
 			}
 			else
 				out.push_back(TextArtifact(key, ".comp.metal", compiled.compute.msl));
 			out.push_back({ key, ".refl", SerializeReflection(compiled) });
+			return out;
+		}
+		if (target == ShaderTarget::D3D12)
+		{
+			out.push_back({ key, ".vert.dxil", compiled.vertex.dxil });
+			out.push_back({ key, ".frag.dxil", compiled.fragment.dxil });
+			if (!compiled.vertex.dxilOffscreen.empty())
+				out.push_back({ key, ".vert.offscreen.dxil", compiled.vertex.dxilOffscreen });
+			out.push_back({ key, ".refl", compiled.d3d12Reflection });
 			return out;
 		}
 		if (target == ShaderTarget::OpenGL)
@@ -695,8 +746,8 @@ namespace fury
 			std::vector<unsigned char> vertSpv = compiled.vertex.spirv;
 			std::vector<unsigned char> fragSpv = compiled.fragment.spirv;
 			std::string setError;
-			if (!RewriteVulkanDescriptorSets(vertSpv, 0, "vertex", setError)
-				|| !RewriteVulkanDescriptorSets(fragSpv, 1, "fragment", setError))
+			if (!RewriteShaderDescriptorSets(vertSpv, 0, "vertex", setError)
+				|| !RewriteShaderDescriptorSets(fragSpv, 1, "fragment", setError))
 			{
 				FURYW << input.name << ": " << setError;
 			}
@@ -752,6 +803,16 @@ namespace fury
 		return true;
 	}
 
+	bool LoadShaderArtifact(const DdcStore &ddc, const std::string &key, const std::string &extension,
+		std::vector<unsigned char> &bytes)
+	{
+		ShaderArtifact artifact{ key, extension, {} };
+		if (!ReadArtifact(ddc, artifact))
+			return false;
+		bytes = std::move(artifact.bytes);
+		return true;
+	}
+
 	bool LoadOrStoreTextShaderResource(const std::string &key, const std::string &extension,
 		const std::string &embedded, std::string &out, std::string &error)
 	{
@@ -778,6 +839,8 @@ namespace fury
 			ShaderArtifact artifact{ key, ext, {} };
 			if (!ReadArtifact(ddc, artifact))
 			{
+				if (target == ShaderTarget::D3D12 && ext == ".vert.offscreen.dxil")
+					continue;
 				artifacts.clear();
 				return false;
 			}
@@ -786,7 +849,7 @@ namespace fury
 		return true;
 	}
 
-	bool RewriteVulkanDescriptorSets(std::vector<unsigned char> &spirv, unsigned int set,
+	bool RewriteShaderDescriptorSets(std::vector<unsigned char> &spirv, unsigned int set,
 		const char *stage, std::string &error)
 	{
 		if (spirv.empty())
@@ -878,10 +941,10 @@ namespace fury
 			if (target == ShaderTarget::Vulkan)
 			{
 				if (compute)
-					descriptorSetsValid = RewriteVulkanDescriptorSets(out.compute.spirv, 0, "compute", setError);
+					descriptorSetsValid = RewriteShaderDescriptorSets(out.compute.spirv, 0, "compute", setError);
 				else
-					descriptorSetsValid = RewriteVulkanDescriptorSets(out.vertex.spirv, 0, "vertex", setError)
-						&& RewriteVulkanDescriptorSets(out.fragment.spirv, 1, "fragment", setError);
+					descriptorSetsValid = RewriteShaderDescriptorSets(out.vertex.spirv, 0, "vertex", setError)
+						&& RewriteShaderDescriptorSets(out.fragment.spirv, 1, "fragment", setError);
 			}
 			if (DeserializeReflection(artifacts[compute ? 1 : 2].bytes, out, compute, target) && descriptorSetsValid)
 			{
@@ -916,9 +979,9 @@ namespace fury
 		if (target == ShaderTarget::Vulkan)
 		{
 			bool valid = compute
-				? RewriteVulkanDescriptorSets(out.compute.spirv, 0, "compute", setError)
-				: RewriteVulkanDescriptorSets(out.vertex.spirv, 0, "vertex", setError)
-					&& RewriteVulkanDescriptorSets(out.fragment.spirv, 1, "fragment", setError);
+				? RewriteShaderDescriptorSets(out.compute.spirv, 0, "compute", setError)
+				: RewriteShaderDescriptorSets(out.vertex.spirv, 0, "vertex", setError)
+					&& RewriteShaderDescriptorSets(out.fragment.spirv, 1, "fragment", setError);
 			if (!valid)
 			{
 				error = setError;
@@ -946,5 +1009,169 @@ namespace fury
 		bool *cacheHit, std::string &error)
 	{
 		return CompileOrLoadCrossCompiledShader(input, ShaderTarget::WebGPU, out, cacheHit, error);
+	}
+
+	namespace
+	{
+		bool HasDxbcContainer(const std::vector<unsigned char> &bytes)
+		{
+			return bytes.size() >= 32 && std::memcmp(bytes.data(), "DXBC", 4) == 0;
+		}
+
+		bool IsValidD3d12SidecarBytes(const std::vector<unsigned char> &bytes)
+		{
+			if (bytes.empty())
+				return false;
+			rapidjson::Document doc;
+			doc.Parse(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+			return !doc.HasParseError() && doc.IsObject()
+				&& doc.HasMember("format") && doc["format"].IsString()
+				&& std::string(doc["format"].GetString(), doc["format"].GetStringLength()) == "fury.d3d12.sidecar"
+				&& doc.HasMember("version") && doc["version"].IsUint()
+				&& doc["version"].GetUint() == kD3D12ReflectionSchemaVersion
+				&& doc.HasMember("bindingSchema") && doc["bindingSchema"].IsUint()
+				&& doc["bindingSchema"].GetUint() > 0 && doc["bindingSchema"].GetUint() <= kD3D12BindingSchemaVersion
+				&& doc.HasMember("stages") && doc["stages"].IsArray()
+				&& !doc["stages"].Empty();
+		}
+
+		const ShaderArtifact *FindArtifactByExt(const std::vector<ShaderArtifact> &artifacts,
+			const std::string &extension)
+		{
+			for (const auto &artifact : artifacts)
+				if (artifact.extension == extension)
+					return &artifact;
+			return nullptr;
+		}
+	}
+
+	bool CompileOrLoadD3d12Shader(const ShaderCompileInput &input, ShaderModuleCompile &out,
+		bool *cacheHit, std::string &error, const D3d12ShaderCacheOptions &options)
+	{
+		DdcStore ddc(options.ddcRoot.empty() ? DdcStore::ResolveRoot() : options.ddcRoot);
+		const bool compute = !input.computeSource.empty();
+		const bool requireOffscreen = !compute && options.requireOffscreen;
+		out = ShaderModuleCompile{};
+		error.clear();
+		if (cacheHit)
+			*cacheHit = false;
+		const std::string key = MakeShaderDdcKey(input, ShaderTarget::D3D12);
+
+		std::vector<ShaderArtifact> artifacts;
+		for (const auto &ext : ArtifactExtensions(ShaderTarget::D3D12, compute))
+		{
+			ShaderArtifact artifact{ key, ext, {} };
+			if (ReadArtifact(ddc, artifact))
+				artifacts.push_back(std::move(artifact));
+		}
+		std::vector<std::string> problems;
+		const ShaderArtifact *refl = FindArtifactByExt(artifacts, ".refl");
+		const ShaderArtifact *compDx = FindArtifactByExt(artifacts, ".comp.dxil");
+		const ShaderArtifact *vertDx = FindArtifactByExt(artifacts, ".vert.dxil");
+		const ShaderArtifact *fragDx = FindArtifactByExt(artifacts, ".frag.dxil");
+		const ShaderArtifact *offDx = FindArtifactByExt(artifacts, ".vert.offscreen.dxil");
+		if (!refl || !IsValidD3d12SidecarBytes(refl->bytes))
+			problems.push_back(".refl");
+		if (compute)
+		{
+			if (!compDx || !HasDxbcContainer(compDx->bytes))
+				problems.push_back(".comp.dxil");
+		}
+		else
+		{
+			if (!vertDx || !HasDxbcContainer(vertDx->bytes))
+				problems.push_back(".vert.dxil");
+			if (!fragDx || !HasDxbcContainer(fragDx->bytes))
+				problems.push_back(".frag.dxil");
+			if (offDx && !HasDxbcContainer(offDx->bytes))
+				problems.push_back(".vert.offscreen.dxil");
+			if (requireOffscreen && !offDx)
+				problems.push_back(".vert.offscreen.dxil");
+		}
+
+		if (problems.empty())
+		{
+			if (compute)
+				out.compute.dxil = compDx->bytes;
+			else
+			{
+				out.vertex.dxil = vertDx->bytes;
+				out.fragment.dxil = fragDx->bytes;
+				if (offDx)
+					out.vertex.dxilOffscreen = offDx->bytes;
+			}
+			out.d3d12Reflection = refl->bytes;
+			out.ok = true;
+			if (cacheHit)
+				*cacheHit = true;
+			return true;
+		}
+
+#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC && defined(FURY_WITH_SLANG) && FURY_WITH_SLANG
+		const bool hostCompilerBuilt = true;
+#else
+		const bool hostCompilerBuilt = false;
+#endif
+		const bool packaged = options.packagedMode >= 0
+			? options.packagedMode != 0
+			: (AssetBackend::HasMountedPak() || !hostCompilerBuilt);
+		if (packaged || !hostCompilerBuilt)
+		{
+			std::string missing;
+			for (const auto &item : problems)
+				missing += (missing.empty() ? "" : ", ") + item;
+			error = input.name + ": missing or invalid cooked D3D12 " + (compute ? "compute" : "graphics")
+				+ " DXIL/reflection artifact(s) [" + missing + "] (key " + key + "); run furye-cli cook/package --rhi=d3d12"
+				" to cook signed DXIL and package the artifacts into the pak";
+			FURYE << error;
+			return false;
+		}
+
+		++g_ShaderCompilerInvocations;
+		ShaderCompileInput compileInput = input;
+		compileInput.emitMsl = false;
+		compileInput.emitWgsl = false;
+		compileInput.emitD3d12 = true;
+		ShaderModuleCompile compiled;
+		const bool compiledOk = options.compileFn
+			? options.compileFn(compileInput, compiled)
+			: CompileGlslToMSL(compileInput, compiled);
+		if (!compiledOk || !compiled.ok)
+		{
+			error = compiled.error.empty() ? input.name + ": D3D12 shader compilation failed" : compiled.error;
+			return false;
+		}
+		if (!compute)
+		{
+			D3D12ShaderSidecar sidecar;
+			if (!DeserializeD3D12Sidecar(compiled.d3d12Reflection, sidecar, error))
+			{
+				error = input.name + ": cannot attach source vertex aliases: " + error;
+				return false;
+			}
+			for (const auto &stageInput : compiled.vertex.stageInputs)
+			{
+				if (stageInput.location < 0) continue;
+				const uint32_t location = static_cast<uint32_t>(stageInput.location);
+				const bool active = std::any_of(sidecar.vertexSemantics.begin(), sidecar.vertexSemantics.end(),
+					[location](const D3D12SidecarSemantic &semantic)
+					{ return semantic.systemValueType == 0 && semantic.index == location; });
+				if (active) sidecar.vertexInputAliases.emplace_back(stageInput.name, location);
+			}
+			compiled.d3d12Reflection = SerializeD3D12Sidecar(sidecar);
+		}
+		const bool offOk = compute || !options.requireOffscreen || HasDxbcContainer(compiled.vertex.dxilOffscreen);
+		if (!HasDxbcContainer(compute ? compiled.compute.dxil : compiled.vertex.dxil)
+			|| (!compute && !HasDxbcContainer(compiled.fragment.dxil))
+			|| !offOk || !IsValidD3d12SidecarBytes(compiled.d3d12Reflection))
+		{
+			error = input.name + ": D3D12 compiler produced incomplete DXIL or invalid sidecar reflection";
+			return false;
+		}
+		if (!StoreShaderArtifacts(ddc, MakeShaderArtifacts(input, compiled, ShaderTarget::D3D12), error))
+			return false;
+		compiled.ok = true;
+		out = std::move(compiled);
+		return true;
 	}
 }

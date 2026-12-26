@@ -51,7 +51,7 @@ separate runs still differ by temporal state, so the default tolerances
 demanding byte identity.
 
 Usage:
-  python3 tests/cluster_lod_render.py --backend metal|vulkan
+  python3 tests/cluster_lod_render.py --backend metal|vulkan|d3d12
       [--binary examples/fury] [--cwd examples] [--artifacts DIR]
       [--render-thread 0|1] [--case NAME]... [--max-mean F] [--max-frac F]
 
@@ -127,6 +127,8 @@ def run_fury(args, env_extra, mode, out_path, log_path):
     writes the GPU dump into out_path dir. Returns the log text."""
     env = dict(os.environ)
     env.update(env_extra)
+    if args.backend == "d3d12":
+        env.setdefault("FURY_D3D12_DEBUG_LAYER", "1")
     cmd = [args.binary, SCRIPT, SCENE, "--rhi=" + args.backend, "--log-level=DBUG"]
     if args.render_thread is not None:
         cmd.append("--render-thread=%d" % args.render_thread)
@@ -439,7 +441,7 @@ def main(argv):
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--backend", required=True, choices=["metal", "vulkan"])
+    parser.add_argument("--backend", required=True, choices=["metal", "vulkan", "d3d12"])
     parser.add_argument("--binary", default=str(REPO / "examples" / "fury"))
     parser.add_argument("--cwd", default=str(REPO / "examples"))
     parser.add_argument("--artifacts", default=None,

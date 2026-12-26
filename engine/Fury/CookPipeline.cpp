@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -45,6 +46,11 @@
 #include "Fury/InlineShaderSources.h"
 #include "Fury/ClusterVisibilityShaderSources.h"
 #include "Fury/RHI/Metal/MetalIndirectEncoder.h"
+#include "Fury/RHI/D3D12/D3D12IndirectConversion.h"
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+#include "Fury/RHI/D3D12/D3D12Dxc.h"
+#include "Fury/RHI/D3D12/D3D12ShaderReflection.h"
+#endif
 #include "Fury/Mesh.h"
 #include "Fury/MeshStreamImport.h"
 #include "Fury/MeshStreamPayloadStore.h"
@@ -117,6 +123,9 @@ namespace fury
 			std::string shader;
 			std::string permutation;
 			std::string backend;
+			std::string role;
+			std::string profile;
+			std::string artifactRole;
 		};
 
 		struct ShaderWork
@@ -149,6 +158,15 @@ namespace fury
 		{
 			if (target == ShaderTarget::WebGPU)
 				return WebGPUExclusionReason(item) == nullptr;
+			if (target == ShaderTarget::D3D12)
+			{
+				if (item.shader == "Resource/Shader/VisibilityHardware.glsl"
+					|| item.shader == "Resource/Shader/VisibilitySoftware.glsl")
+					return false;
+				return std::none_of(item.defines.begin(), item.defines.end(), [](const std::string &define) {
+					return define.compare(0, 11, "VISIBILITY_") == 0;
+				});
+			}
 			if (target != ShaderTarget::Metal)
 				return true;
 			if (item.shader == "Resource/Shader/VisibilityHardware.glsl")
@@ -165,6 +183,244 @@ namespace fury
 			if (std::find(result.shaderExclusions.begin(), result.shaderExclusions.end(), entry) == result.shaderExclusions.end())
 				result.shaderExclusions.push_back(entry);
 		}
+
+		uint32_t D3d12ShaderModelFor(const ShaderWork &item)
+		{
+			(void)item;
+			return 60;
+		}
+
+		std::string D3d12ProfileFor(const std::string &stage, uint32_t model)
+		{
+			const char *prefix = stage == "vertex" ? "vs_6_" : stage == "fragment" ? "ps_6_" : "cs_6_";
+			return std::string(prefix) + (model == 66 ? "6" : "0");
+		}
+
+		// Offscreen orientation is an orthogonal artifact category.
+		std::string D3d12RoleFor(const ShaderWork &item)
+		{
+			(void)item;
+			return "core";
+		}
+
+		std::string D3d12PermutationLabel(const ShaderWork &item)
+		{
+			return item.permutation.empty() ? "<default>" : item.permutation;
+		}
+
+		std::string D3d12ProfileList(const std::string &stage, uint32_t model)
+		{
+			if (stage == "vertex") return D3d12ProfileFor("vertex", model);
+			if (stage == "fragment") return D3d12ProfileFor("fragment", model);
+			if (stage == "compute") return D3d12ProfileFor("compute", model);
+			return D3d12ProfileFor("vertex", model) + "," + D3d12ProfileFor("fragment", model);
+		}
+
+		std::string D3d12StageFromError(const ShaderCompileInput &in, const std::string &error)
+		{
+			if (!in.computeSource.empty()) return "compute";
+			for (const char *stage : { "vertex", "fragment", "compute" })
+			{
+				const std::string token = std::string("stage=") + stage;
+				const size_t pos = error.find(token);
+				if (pos != std::string::npos)
+				{
+					const size_t end = pos + token.size();
+					if (end >= error.size() || error[end] == ' ' || error[end] == '\n')
+						return stage;
+				}
+			}
+			if (error.find("FRAGMENT_SHADER") != std::string::npos) return "fragment";
+			if (error.find("VERTEX_SHADER") != std::string::npos) return "vertex";
+			return "vertex,fragment";
+		}
+
+		std::string D3d12ProfileFromError(const std::string &error, const std::string &stage, uint32_t model)
+		{
+			const size_t pos = error.find("profile=");
+			if (pos != std::string::npos)
+			{
+				const size_t start = pos + 8;
+				size_t end = start;
+				while (end < error.size() && error[end] != ' ' && error[end] != '\n' && error[end] != ':')
+					++end;
+				if (end > start) return error.substr(start, end - start);
+			}
+			return D3d12ProfileList(stage, model);
+		}
+
+		std::string D3d12CompileOperation(const std::string &error)
+		{
+			if (error.find("Slang compile failed") != std::string::npos) return "SlangFrontEnd";
+			if (error.find("SPIRV-Cross HLSL failed") != std::string::npos) return "SpirvCrossHLSL";
+			if (error.find("DXC compile failed") != std::string::npos) return "DXCCompile";
+			if (error.find("DXIL validation/signing failed") != std::string::npos) return "DXILValidationSigning";
+			if (error.find("root-constant") != std::string::npos || error.find("sidecar") != std::string::npos)
+				return "D3D12SidecarValidation";
+			return "IShaderCompilerCompile";
+		}
+
+		std::string FormatD3d12Failure(const ShaderWork &item, const std::string &stage,
+			const std::string &profile, const std::string &operation, const std::string &detail)
+		{
+			return "shader=" + item.shader + " stage=" + stage
+				+ " permutation=[" + D3d12PermutationLabel(item) + "] profile=" + profile
+				+ " operation=" + operation + ": " + detail;
+		}
+
+		struct D3d12RoleCounts
+		{
+			int permutations = 0;
+			int core = 0;
+			int featureProfile = 0;
+			int fallback = 0;
+			int offscreenSm60 = 0;
+			int offscreenSm66 = 0;
+			int corePrimaryDxil = 0;
+			int featureProfilePrimaryDxil = 0;
+			int fallbackPrimaryDxil = 0;
+
+			int offscreenTotal() const { return offscreenSm60 + offscreenSm66; }
+			int totalDxil() const { return corePrimaryDxil + featureProfilePrimaryDxil + fallbackPrimaryDxil + offscreenTotal(); }
+		};
+
+		const char *D3d12ArtifactRole(const std::string &extension)
+		{
+			if (extension == ".refl") return "reflection";
+			if (extension == ".vert.offscreen.dxil") return "orientation-offscreen";
+			return "primary";
+		}
+
+		bool D3d12ArtifactSetComplete(const std::vector<ShaderArtifact> &artifacts, bool compute)
+		{
+			const std::set<std::string> expected = compute
+				? std::set<std::string>{ ".comp.dxil", ".refl" }
+				: std::set<std::string>{ ".vert.dxil", ".frag.dxil", ".vert.offscreen.dxil", ".refl" };
+			std::set<std::string> actual;
+			for (const auto &artifact : artifacts)
+			{
+				if (artifact.bytes.empty()) return false;
+				actual.insert(artifact.extension);
+			}
+			return artifacts.size() == expected.size() && actual == expected;
+		}
+
+		void AccumulateD3d12RoleCounts(D3d12RoleCounts &counts, const ShaderWork &item, uint32_t model)
+		{
+			const bool compute = !item.input.computeSource.empty();
+			const std::string role = D3d12RoleFor(item);
+			++counts.permutations;
+			if (role == "fallback")
+			{
+				++counts.fallback;
+				counts.fallbackPrimaryDxil += compute ? 1 : 2;
+			}
+			else if (role == "feature-profile")
+			{
+				++counts.featureProfile;
+				counts.featureProfilePrimaryDxil += compute ? 1 : 2;
+			}
+			else
+			{
+				++counts.core;
+				counts.corePrimaryDxil += compute ? 1 : 2;
+			}
+			if (!compute)
+			{
+				if (model == 66) ++counts.offscreenSm66;
+				else ++counts.offscreenSm60;
+			}
+		}
+
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+		bool ValidateD3d12CompiledProducts(const ShaderWork &item, uint32_t model,
+			const ShaderModuleCompile &compiled, std::string &stage, std::string &profile,
+			std::string &operation, std::string &error)
+		{
+			const std::string perm = D3d12PermutationLabel(item);
+			auto checkDxil = [&](const std::string &label, const std::vector<unsigned char> &dxil,
+				const std::string &stageName) -> bool {
+				const std::string prof = D3d12ProfileFor(stageName, model);
+				if (!ValidateD3d12Dxil(dxil, item.shader, label, perm, prof, error))
+				{
+					stage = label;
+					profile = prof;
+					operation = "ValidateD3d12Dxil";
+					return false;
+				}
+				return true;
+			};
+
+			if (!item.input.computeSource.empty())
+			{
+				if (!checkDxil("compute", compiled.compute.dxil, "compute")) return false;
+			}
+			else
+			{
+				if (!checkDxil("vertex", compiled.vertex.dxil, "vertex")) return false;
+				if (!checkDxil("vertex_offscreen", compiled.vertex.dxilOffscreen, "vertex")) return false;
+				if (!checkDxil("fragment", compiled.fragment.dxil, "fragment")) return false;
+			}
+
+			D3D12ShaderSidecar sidecar;
+			if (!DeserializeD3D12Sidecar(compiled.d3d12Reflection, sidecar, error))
+			{
+				stage = item.input.computeSource.empty() ? "vertex,fragment" : "compute";
+				profile = D3d12ProfileList(stage, model);
+				operation = "FinalSidecarValidation";
+				return false;
+			}
+			stage = item.input.computeSource.empty() ? "vertex,fragment" : "compute";
+			profile = D3d12ProfileList(stage, model);
+			operation = "MakeShaderArtifacts";
+			const auto artifacts = MakeShaderArtifacts(item.input, compiled, ShaderTarget::D3D12);
+			std::set<std::string> expectedExts = item.input.computeSource.empty()
+				? std::set<std::string>{ ".vert.dxil", ".frag.dxil", ".vert.offscreen.dxil", ".refl" }
+				: std::set<std::string>{ ".comp.dxil", ".refl" };
+			std::set<std::string> actualExts;
+			for (const auto &artifact : artifacts)
+			{
+				actualExts.insert(artifact.extension);
+				if (artifact.bytes.empty())
+				{
+					error = "empty D3D12 artifact " + artifact.extension;
+					return false;
+				}
+			}
+			if (actualExts != expectedExts || artifacts.size() != expectedExts.size())
+			{
+				error = "D3D12 artifact extension set does not match expected DXIL/offscreen/refl products";
+				return false;
+			}
+			operation = "FinalSidecarValidation";
+			if (sidecar.shaderName != item.input.name)
+			{
+				error = "sidecar shaderName '" + sidecar.shaderName + "' does not match '" + item.input.name + "'";
+				return false;
+			}
+			const size_t expectedStages = item.input.computeSource.empty() ? 2 : 1;
+			if (sidecar.stages.size() != expectedStages)
+			{
+				error = "sidecar stage count " + std::to_string(sidecar.stages.size())
+					+ " does not match expected " + std::to_string(expectedStages);
+				return false;
+			}
+			for (const auto &s : sidecar.stages)
+			{
+				const std::string stageName = s.stage == D3D12_SIDECAR_STAGE_VERTEX ? "vertex"
+					: s.stage == D3D12_SIDECAR_STAGE_FRAGMENT ? "fragment" : "compute";
+				const std::string expectedProfile = D3d12ProfileFor(stageName, model);
+				if (s.profile != expectedProfile)
+				{
+					stage = stageName;
+					profile = expectedProfile;
+					error = "sidecar stage profile '" + s.profile + "' does not match expected '" + expectedProfile + "'";
+					return false;
+				}
+			}
+			return true;
+		}
+#endif
 
 		std::string ToLower(const std::string& s)
 		{
@@ -619,6 +875,9 @@ namespace fury
 #if PLATFORM_MACOS
 				names.push_back("metal");
 #endif
+#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC
+				names.push_back("d3d12");
+#endif
 			}
 			else
 			{
@@ -632,7 +891,7 @@ namespace fury
 				ShaderTarget target;
 				if (!ParseShaderTarget(name, target))
 				{
-					error = "unknown --rhi backend '" + name + "' (expected opengl,vulkan,metal,webgpu)";
+					error = "unknown --rhi backend '" + name + "' (expected opengl,vulkan,metal,webgpu,d3d12)";
 					return false;
 				}
 				if (std::find(targets.begin(), targets.end(), target) == targets.end())
@@ -763,13 +1022,6 @@ namespace fury
 				defines.push_back("CLUSTER_BASE_INSTANCE");
 				if (!addShader(item.shader, defines, item.input.name + "_cluster"))
 					return false;
-				auto resolveDefines = defines;
-				resolveDefines.push_back("VISIBILITY_RESOLVE");
-				if (!addShader(item.shader, resolveDefines, item.input.name + "_visibility_resolve"))
-					return false;
-				resolveDefines.push_back("VISIBILITY_COMPAT32");
-				if (!addShader(item.shader, resolveDefines, item.input.name + "_visibility_resolve32"))
-					return false;
 			}
 
 			const std::pair<const char *, std::vector<std::string>> dynamicShaders[] = {
@@ -802,11 +1054,6 @@ namespace fury
 				std::string(DebugShaderDepthFsSource) + DebugShaderFsSource)
 				|| !addInlineGraphics("EditorGridShader", EditorGridVsSource, EditorGridFsSource))
 				return false;
-			if (!addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_PACKED64" }, "VisibilitySoftware64", true)
-				|| !addShader("Resource/Shader/VisibilitySoftware.glsl", { "VISIBILITY_COMPAT32" }, "VisibilitySoftware32", true)
-				|| !addShader("Resource/Shader/VisibilityHardware.glsl", { "CLUSTER_BASE_INSTANCE" }, "VisibilityHardware64"))
-				return false;
-
 			const std::string postDir = ResolveCookAsset("Resource/PostProcess");
 			std::error_code ec;
 			for (const auto &entry : std::filesystem::directory_iterator(postDir, ec))
@@ -925,6 +1172,15 @@ namespace fury
 				writer.String(entry.permutation.c_str());
 				writer.Key("backend");
 				writer.String(entry.backend.c_str());
+				if (!entry.role.empty())
+				{
+					writer.Key("role");
+					writer.String(entry.role.c_str());
+					writer.Key("profile");
+					writer.String(entry.profile.c_str());
+					writer.Key("artifact_role");
+					writer.String(entry.artifactRole.c_str());
+				}
 				writer.EndObject();
 			}
 			writer.EndArray();
@@ -1049,6 +1305,14 @@ namespace fury
 		std::vector<ShaderTarget> targets;
 		if (!ParseShaderTargets(rhi, targets, result.error))
 			return result;
+		const bool hasD3d12 = std::find(targets.begin(), targets.end(), ShaderTarget::D3D12) != targets.end();
+#if !(defined(FURY_WITH_DXC) && FURY_WITH_DXC) || !PLATFORM_WINDOWS
+		if (hasD3d12)
+		{
+			result.error = "shaderc --rhi=d3d12 is compiled out: requires Windows with FURY_WITH_DXC=ON";
+			return result;
+		}
+#endif
 		std::vector<ShaderWork> work;
 		std::vector<std::string> pipelineSources;
 		if (!CollectShaderWork(scene, work, pipelineSources, result.error))
@@ -1057,33 +1321,149 @@ namespace fury
 		for (const auto &item : work)
 			for (ShaderTarget target : targets)
 				result.shadersTotal += CookShaderSupportsTarget(item, target) ? 1 : 0;
-		std::string targetNames;
+		std::string otherTargetNames;
 		for (ShaderTarget target : targets)
-			targetNames += (targetNames.empty() ? "" : ",") + std::string(ShaderTargetName(target));
+		{
+			if (target != ShaderTarget::D3D12)
+				otherTargetNames += (otherTargetNames.empty() ? "" : ",") + std::string(ShaderTargetName(target));
+		}
+
+		D3d12RoleCounts d3d12Counts;
+		std::vector<std::string> d3d12ReportLines;
+		std::vector<std::string> d3d12Failures;
+		const char *injectFailure = std::getenv("FURY_SHADERC_INJECT_FAILURE");
+
 		for (const auto &item : work)
 		{
 			for (ShaderTarget target : targets)
 				AddShaderExclusion(result, item, target);
+
 			const bool metal = std::find(targets.begin(), targets.end(), ShaderTarget::Metal) != targets.end()
 				&& CookShaderSupportsTarget(item, ShaderTarget::Metal);
-			if (std::none_of(targets.begin(), targets.end(),
-				[&](ShaderTarget target) { return CookShaderSupportsTarget(item, target); }))
-				continue;
-			ShaderCompileInput compileInput = item.input;
-			compileInput.emitMsl = metal;
-			compileInput.emitWgsl = std::find(targets.begin(), targets.end(), ShaderTarget::WebGPU) != targets.end()
-				&& CookShaderSupportsTarget(item, ShaderTarget::WebGPU);
-			ShaderModuleCompile compiled;
-			if (!CompileGlslToMSL(compileInput, compiled))
+			const bool hasOtherSupported = std::any_of(targets.begin(), targets.end(),
+				[&](ShaderTarget target) { return target != ShaderTarget::D3D12 && CookShaderSupportsTarget(item, target); });
+			if (hasOtherSupported)
 			{
-				result.error = item.shader + " permutation [" + item.permutation + "] " + targetNames + ": " + compiled.error;
+				// Compile D3D12 separately so D3D12_ROOT_INSTANCE and per-item profiles stay exact with MSL/WGSL targets.
+				ShaderCompileInput compileInput = item.input;
+				compileInput.emitMsl = metal;
+				compileInput.emitWgsl = std::find(targets.begin(), targets.end(), ShaderTarget::WebGPU) != targets.end()
+					&& CookShaderSupportsTarget(item, ShaderTarget::WebGPU);
+				compileInput.emitD3d12 = false;
+				ShaderModuleCompile compiled;
+				if (!CompileGlslToMSL(compileInput, compiled))
+				{
+					result.error = item.shader + " permutation [" + item.permutation + "] " + otherTargetNames + ": " + compiled.error;
+					return result;
+				}
+				for (ShaderTarget target : targets)
+					if (target != ShaderTarget::D3D12 && CookShaderSupportsTarget(item, target))
+						++result.shadersCooked;
+			}
+
+			if (!hasD3d12 || !CookShaderSupportsTarget(item, ShaderTarget::D3D12))
+				continue;
+
+			ShaderCompileInput d3dInput = item.input;
+			d3dInput.emitMsl = false;
+			d3dInput.emitWgsl = false;
+			d3dInput.emitD3d12 = true;
+			d3dInput.d3d12ShaderModel = D3d12ShaderModelFor(item);
+			ShaderModuleCompile d3dCompiled;
+			if (!GetShaderCompiler().Compile(d3dInput, d3dCompiled))
+			{
+				const std::string stage = D3d12StageFromError(d3dInput, d3dCompiled.error);
+				d3d12Failures.push_back(FormatD3d12Failure(item, stage,
+					D3d12ProfileFromError(d3dCompiled.error, stage, d3dInput.d3d12ShaderModel),
+					D3d12CompileOperation(d3dCompiled.error), d3dCompiled.error));
+				continue;
+			}
+
+#if defined(FURY_WITH_DXC) && FURY_WITH_DXC
+			// Test-only hook exercises the real validation failure path through the CLI.
+			ShaderModuleCompile validatedInput = d3dCompiled;
+			const bool injected = injectFailure && *injectFailure
+				&& item.shader.find(injectFailure) != std::string::npos;
+			if (injected)
+			{
+				if (item.input.computeSource.empty())
+					validatedInput.fragment.dxil.clear();
+				else
+					validatedInput.compute.dxil.clear();
+			}
+			std::string vStage, vProfile, vOperation, vError;
+			if (!ValidateD3d12CompiledProducts(item, d3dInput.d3d12ShaderModel, validatedInput,
+				vStage, vProfile, vOperation, vError))
+			{
+				d3d12Failures.push_back(FormatD3d12Failure(item, vStage, vProfile, vOperation,
+					(injected ? "injected failure via FURY_SHADERC_INJECT_FAILURE; " : "") + vError));
+				continue;
+			}
+
+			const bool compute = !item.input.computeSource.empty();
+			const std::string role = D3d12RoleFor(item);
+			AccumulateD3d12RoleCounts(d3d12Counts, item, d3dInput.d3d12ShaderModel);
+			++result.shadersCooked;
+
+			std::string line = "[shaderc] d3d12 role=" + role + " shader=" + item.shader
+				+ " permutation=[" + D3d12PermutationLabel(item) + "] profile="
+				+ (compute ? D3d12ProfileFor("compute", d3dInput.d3d12ShaderModel)
+					: D3d12ProfileFor("vertex", d3dInput.d3d12ShaderModel) + "," + D3d12ProfileFor("fragment", d3dInput.d3d12ShaderModel))
+				+ " artifacts=";
+			if (compute)
+				line += ".comp.dxil";
+			else
+				line += ".vert.dxil,.frag.dxil,.vert.offscreen.dxil";
+			line += ",.refl";
+			d3d12ReportLines.push_back(std::move(line));
+#endif
+		}
+
+		if (hasD3d12)
+		{
+			for (const auto &line : d3d12ReportLines)
+				std::cout << line << "\n";
+			std::cout << "[shaderc] d3d12 permutations: validated=" << d3d12Counts.permutations
+				<< " failed=" << d3d12Failures.size()
+				<< " core=" << d3d12Counts.core
+				<< " feature-profile=" << d3d12Counts.featureProfile
+				<< " fallback=" << d3d12Counts.fallback << "\n";
+			std::cout << "[shaderc] d3d12 dxil artifacts: total=" << d3d12Counts.totalDxil()
+				<< " core=" << d3d12Counts.corePrimaryDxil
+				<< " orientation-offscreen=" << d3d12Counts.offscreenTotal()
+				<< " (sm_6_0=" << d3d12Counts.offscreenSm60
+				<< " sm_6_6=" << d3d12Counts.offscreenSm66 << ")"
+				<< " feature-profile=" << d3d12Counts.featureProfilePrimaryDxil
+				<< " fallback=" << d3d12Counts.fallbackPrimaryDxil << "\n";
+			std::cout << "[shaderc] d3d12 sidecar artifacts: refl=" << d3d12Counts.permutations << "\n";
+			if (!d3d12Failures.empty())
+			{
+				std::ostringstream os;
+				os << "d3d12 shaderc failed for " << d3d12Failures.size() << " permutation(s)";
+				for (const auto &failure : d3d12Failures)
+					os << "\n  " << failure;
+				result.error = os.str();
+				std::sort(result.shaderExclusions.begin(), result.shaderExclusions.end());
 				return result;
 			}
-			for (ShaderTarget target : targets)
-				result.shadersCooked += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		}
 		std::sort(result.shaderExclusions.begin(), result.shaderExclusions.end());
 		return result;
+	}
+
+	bool ValidateCookRhiOption(const std::string &rhi, std::string &error)
+	{
+		std::vector<ShaderTarget> targets;
+		if (!ParseShaderTargets(rhi, targets, error))
+			return false;
+#if !(defined(FURY_WITH_DXC) && FURY_WITH_DXC) || !PLATFORM_WINDOWS
+		if (std::find(targets.begin(), targets.end(), ShaderTarget::D3D12) != targets.end())
+		{
+			error = "cook --rhi=d3d12 is compiled out: requires Windows with FURY_WITH_DXC=ON";
+			return false;
+		}
+#endif
+		return true;
 	}
 
 	CookResult CookSceneAssets(const std::shared_ptr<Scene>& scene, const std::string& scenePath, const CookOptions& opts)
@@ -1476,9 +1856,12 @@ namespace fury
 			}
 		}
 
+		if (!ValidateCookRhiOption(opts.rhi, result.error))
+			return result;
 		std::vector<ShaderTarget> shaderTargets;
 		if (!ParseShaderTargets(opts.rhi, shaderTargets, result.error))
 			return result;
+		const bool hasD3d12 = std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::D3D12) != shaderTargets.end();
 		std::vector<ShaderWork> shaderWork;
 		std::vector<std::string> pipelineSources;
 		if (!CollectShaderWork(scene, shaderWork, pipelineSources, result.error))
@@ -1489,6 +1872,7 @@ namespace fury
 			for (ShaderTarget target : shaderTargets)
 				result.shadersTotal += CookShaderSupportsTarget(item, target) ? 1 : 0;
 		g_ShaderCompilerInvocations = 0;
+		D3d12RoleCounts d3d12Counts;
 		for (auto &item : shaderWork)
 		{
 			for (ShaderTarget target : shaderTargets)
@@ -1499,41 +1883,118 @@ namespace fury
 			{
 				if (!CookShaderSupportsTarget(item, target))
 					continue;
-				const std::string key = MakeShaderDdcKey(item.input, target);
+				const bool compute = !item.input.computeSource.empty();
+				ShaderCompileInput targetInput = item.input;
+				ShaderModuleCompile d3d12Compiled;
+				if (target == ShaderTarget::D3D12)
+				{
+					targetInput.emitMsl = false;
+					targetInput.emitWgsl = false;
+					targetInput.emitD3d12 = true;
+					targetInput.d3d12ShaderModel = D3d12ShaderModelFor(item);
+				}
+				const std::string key = MakeShaderDdcKey(targetInput, target);
 				std::vector<ShaderArtifact> artifacts;
-				if (LoadShaderArtifacts(ddc, key, target, artifacts, !item.input.computeSource.empty()))
+				bool loaded = LoadShaderArtifacts(ddc, key, target, artifacts, compute);
+				if (loaded && target == ShaderTarget::D3D12 && !D3d12ArtifactSetComplete(artifacts, compute))
+					loaded = false;
+				if (loaded)
 				{
 					++result.shadersDdcHits;
 				}
 				else
 				{
-					if (!hasCompiled)
+					if (target == ShaderTarget::D3D12)
 					{
 						++g_ShaderCompilerInvocations;
-						ShaderCompileInput compileInput = item.input;
-						compileInput.emitMsl = CookShaderSupportsTarget(item, ShaderTarget::Metal)
-							&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::Metal) != shaderTargets.end();
-						compileInput.emitWgsl = CookShaderSupportsTarget(item, ShaderTarget::WebGPU)
-							&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::WebGPU) != shaderTargets.end();
-						if (!CompileGlslToMSL(compileInput, compiled))
+						if (!GetShaderCompiler().Compile(targetInput, d3d12Compiled))
 						{
-							result.error = compiled.error;
+							const std::string stage = D3d12StageFromError(targetInput, d3d12Compiled.error);
+							result.error = FormatD3d12Failure(item, stage,
+								D3d12ProfileFromError(d3d12Compiled.error, stage, targetInput.d3d12ShaderModel),
+								D3d12CompileOperation(d3d12Compiled.error), d3d12Compiled.error);
 							return result;
 						}
-						hasCompiled = true;
+						artifacts = MakeShaderArtifacts(targetInput, d3d12Compiled, target);
 					}
-					artifacts = MakeShaderArtifacts(item.input, compiled, target);
+					else
+					{
+						if (!hasCompiled)
+						{
+							++g_ShaderCompilerInvocations;
+							ShaderCompileInput compileInput = item.input;
+							compileInput.emitMsl = CookShaderSupportsTarget(item, ShaderTarget::Metal)
+								&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::Metal) != shaderTargets.end();
+							compileInput.emitWgsl = CookShaderSupportsTarget(item, ShaderTarget::WebGPU)
+								&& std::find(shaderTargets.begin(), shaderTargets.end(), ShaderTarget::WebGPU) != shaderTargets.end();
+							if (!CompileGlslToMSL(compileInput, compiled))
+							{
+								result.error = compiled.error;
+								return result;
+							}
+							hasCompiled = true;
+						}
+						artifacts = MakeShaderArtifacts(item.input, compiled, target);
+					}
+					if (target == ShaderTarget::D3D12 && !D3d12ArtifactSetComplete(artifacts, compute))
+					{
+						result.error = item.shader + " permutation [" + D3d12PermutationLabel(item)
+							+ "] d3d12: incomplete DXIL/offscreen/reflection artifact set";
+						return result;
+					}
 					if (!StoreShaderArtifacts(ddc, artifacts, result.error))
 						return result;
 					++result.shadersCooked;
 				}
+				if (target == ShaderTarget::D3D12)
+					AccumulateD3d12RoleCounts(d3d12Counts, item, targetInput.d3d12ShaderModel);
 				for (const auto &artifact : artifacts)
 				{
 					const std::string pakKey = ShaderArtifactPakKey(artifact, ddc);
-					shaders.push_back({ pakKey, pakKey.substr(4), item.shader,
-						item.permutation, ShaderTargetName(target) });
+					ShaderManifestEntry entry{ pakKey, pakKey.substr(4), item.shader,
+						item.permutation, ShaderTargetName(target) };
+					if (target == ShaderTarget::D3D12)
+					{
+						entry.role = D3d12RoleFor(item);
+						entry.profile = compute ? D3d12ProfileFor("compute", targetInput.d3d12ShaderModel)
+							: D3d12ProfileFor("vertex", targetInput.d3d12ShaderModel) + ","
+								+ D3d12ProfileFor("fragment", targetInput.d3d12ShaderModel);
+						entry.artifactRole = D3d12ArtifactRole(artifact.extension);
+					}
+					shaders.push_back(std::move(entry));
 				}
 			}
+		}
+		if (hasD3d12)
+		{
+			++result.shadersTotal;
+			std::vector<unsigned char> conversionDxil;
+			bool conversionCacheHit = false;
+			if (!LoadD3d12IndirectConversion(conversionDxil, ddc.Root(), &conversionCacheHit, result.error))
+				return result;
+			if (conversionCacheHit) ++result.shadersDdcHits;
+			else ++result.shadersCooked;
+			ShaderArtifact artifact{ D3D12IndirectConversionCacheKey(), ".comp.dxil", std::move(conversionDxil) };
+			const std::string pakKey = ShaderArtifactPakKey(artifact, ddc);
+			shaders.push_back({ pakKey, pakKey.substr(4), "D3D12IndirectConversion",
+				"version=" + std::to_string(D3D12IndirectConversionVersion), "d3d12",
+				"native-conversion", "cs_6_0", "primary" });
+			std::cout << "[cook] d3d12 backend resources: native-conversion=1 profile=cs_6_0\n";
+		}
+		if (hasD3d12)
+		{
+			std::cout << "[cook] d3d12 permutations: total=" << d3d12Counts.permutations
+				<< " core=" << d3d12Counts.core
+				<< " feature-profile=" << d3d12Counts.featureProfile
+				<< " fallback=" << d3d12Counts.fallback << "\n";
+			std::cout << "[cook] d3d12 dxil artifacts: total=" << d3d12Counts.totalDxil()
+				<< " core=" << d3d12Counts.corePrimaryDxil
+				<< " orientation-offscreen=" << d3d12Counts.offscreenTotal()
+				<< " (sm_6_0=" << d3d12Counts.offscreenSm60
+				<< " sm_6_6=" << d3d12Counts.offscreenSm66 << ")"
+				<< " feature-profile=" << d3d12Counts.featureProfilePrimaryDxil
+				<< " fallback=" << d3d12Counts.fallbackPrimaryDxil << "\n";
+			std::cout << "[cook] d3d12 sidecar artifacts: refl=" << d3d12Counts.permutations << "\n";
 		}
 
 		for (ShaderTarget target : shaderTargets)

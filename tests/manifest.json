@@ -1229,6 +1229,32 @@
    ]
   },
   {
+   "id": "render_cluster_lod_d3d12",
+   "lane": "render",
+   "command": [
+    "{python}",
+    "{tests}/cluster_lod_render.py",
+    "--backend",
+    "d3d12",
+    "--binary",
+    "{fury}",
+    "--artifacts",
+    "{artifacts}/cluster_lod_d3d12"
+   ],
+   "display": true,
+   "timeout": 900,
+   "tags": [
+    "render",
+    "cluster-lod",
+    "d3d12"
+   ],
+   "notes": "D3D12 leaf/adaptive/threshold/transform selected sets, exact image parity, GPU counts, and budget fallback.",
+   "requires": [
+    "{fury}",
+    "{tests}/lua/_fixtures/tank_cluster/tank_cluster.bin"
+   ]
+  },
+  {
    "id": "render_feature_hdr_off_opengl",
    "lane": "render",
    "command": [

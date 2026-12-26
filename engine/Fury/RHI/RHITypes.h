@@ -46,7 +46,8 @@ namespace fury
 		OPENGL = 0,
 		VULKAN,
 		METAL,
-		WEBGPU
+		WEBGPU,
+		D3D12
 	};
 
 	// Sampler state is carried on the texture (GL texparam model); backends
@@ -230,7 +231,7 @@ namespace fury
 	};
 
 	// Shader blob handed to CreateShaderModule: source text for GL/Metal,
-	// SPIR-V binary for Vulkan.
+	// SPIR-V binary for Vulkan, DXIL binary for D3D12.
 	struct RHIShaderBlob
 	{
 		std::vector<unsigned char> Data;
@@ -240,6 +241,11 @@ namespace fury
 		std::string SourcePath;
 
 		bool IsSource = true;
+
+		// Optional reflection sidecar and offscreen vertex bytes accompanying binary blobs.
+		std::vector<unsigned char> Reflection;
+
+		std::vector<unsigned char> OffscreenData;
 	};
 
 	struct RHIGraphicsPipelineDesc

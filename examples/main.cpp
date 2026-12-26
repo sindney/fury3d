@@ -69,6 +69,10 @@
 
 #include "RuntimeApplication.h"
 
+#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC
+#include <Fury/RHI/D3D12/D3D12ShaderSpike.h>
+#endif
+
 #undef near
 #undef far
 #undef max
@@ -422,6 +426,10 @@ namespace
 
 int main(int argc, char *argv[])
 {
+#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC
+	if (argc >= 2 && std::strcmp(argv[1], "d3d12-shader-spike") == 0)
+		return fury::RunD3D12ShaderSpike(argc - 2, argv + 2);
+#endif
 #if PLATFORM_WINDOWS
 	SetUnhandledExceptionFilter(DumpHandler);
 #endif
@@ -621,6 +629,29 @@ int main(int argc, char *argv[])
 		info = MakeRHIWindowInfo(*window);
 		info.Vsync = false;
 		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::VULKAN, info);
+		const int rc = device ? fury::RHI::ProbeIndexedIndirectSmoke() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
+
+	// `fury d3d12-indirect-smoke`: focused GPU conversion, count, and root-ID check.
+	if (argc >= 2 && std::strcmp(argv[1], "d3d12-indirect-smoke") == 0) {
+		fury::RHI::SetCommandLineBackend("d3d12");
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-d3d12-indirect-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury d3d12-indirect-smoke: window creation failed\n";
+			return 1;
+		}
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info = MakeRHIWindowInfo(*window);
+		info.Vsync = false;
+		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::D3D12, info);
 		const int rc = device ? fury::RHI::ProbeIndexedIndirectSmoke() : 1;
 		fury::RHI::DestroyDevice();
 		return rc;
