@@ -1006,7 +1006,7 @@ namespace fury
 				// The title is laid out by ImGui as plain text, so the icon
 				// gets its room from leading spaces.
 				const float space = ImGui::CalcTextSize(" ").x;
-				const int indent = space > 0.0f ? static_cast<int>(std::ceil(Size() / space)) : 0;
+				const int indent = space > 0.0f ? static_cast<int>(std::ceil((Size() + kIconGap) / space)) : 0;
 				std::string& cached = g_TitleCache[{title, indent}];
 				if (cached.empty())
 					cached = std::string(static_cast<size_t>(indent), ' ') + title + "###" + title;

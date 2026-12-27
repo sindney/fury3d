@@ -769,11 +769,15 @@ const char* ShadowLightTypeName(LightType type) {
 }
 double g_CopiedTooltipUntil = 0.0;
 
+static std::string EllipsizeName(const std::string& name, float width);
+
 void CopyableRow(const char* name, const std::string& value) {
 	ImGui::PushID(name);
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
-	if (ImGui::Selectable(name, false, ImGuiSelectableFlags_SpanAllColumns)) {
+	// A SpanAllColumns label is not clipped to its cell, so a long one would run under the value.
+	const std::string label = EllipsizeName(name, ImGui::GetColumnWidth() - ImGui::GetStyle().CellPadding.x * 2.0f);
+	if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
 		std::string copied = std::string(name) + ": " + value;
 		ImGui::SetClipboardText(copied.c_str());
 		g_CopiedTooltipUntil = ImGui::GetTime() + 1.0;
@@ -2735,6 +2739,13 @@ void RenderListHeader() {
 }
 } // namespace
 
+// Combo sized to its current item; ImGui::Combo has no width-fit flag.
+static void FilterCombo(const char* id, int* current, const char* const* names, int count) {
+	const ImGuiStyle& style = ImGui::GetStyle();
+	ImGui::SetNextItemWidth(ImGui::CalcTextSize(names[*current]).x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight());
+	ImGui::Combo(id, current, names, count);
+}
+
 void RenderContentBrowserWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 400), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin(Icons::Title("Content Browser", EIcon::MediaImageFolder), open)) {
@@ -2749,21 +2760,13 @@ void RenderContentBrowserWindow(bool* open) {
 	}
 
 	// Filter toolbar: type + display + sort key + sort dir + fuzzy search.
-	ImGui::SetNextItemWidth(110.0f);
-	ImGui::Combo("##cb_type", &g_FilterType, kFilterTypeNames,
-				 IM_ARRAYSIZE(kFilterTypeNames));
+	FilterCombo("##cb_type", &g_FilterType, kFilterTypeNames, IM_ARRAYSIZE(kFilterTypeNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(180.0f);
-	ImGui::Combo("##cb_display", &g_DisplayMode, kDisplayModeNames,
-				 IM_ARRAYSIZE(kDisplayModeNames));
+	FilterCombo("##cb_display", &g_DisplayMode, kDisplayModeNames, IM_ARRAYSIZE(kDisplayModeNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(105.0f);
-	ImGui::Combo("##cb_sort_key", &g_CBSortKey, kSortKeyNames,
-				 IM_ARRAYSIZE(kSortKeyNames));
+	FilterCombo("##cb_sort_key", &g_CBSortKey, kSortKeyNames, IM_ARRAYSIZE(kSortKeyNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(105.0f);
-	ImGui::Combo("##cb_sort_dir", &g_CBSortDir, kSortDirNames,
-				 IM_ARRAYSIZE(kSortDirNames));
+	FilterCombo("##cb_sort_dir", &g_CBSortDir, kSortDirNames, IM_ARRAYSIZE(kSortDirNames));
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::InputTextWithHint("##cb_search", "Search...", g_FilterText,

@@ -43,6 +43,9 @@ namespace fury
 
 		static float m_GlobalScale = 1.0f;
 
+		// Reference size of the UI font at scale 1.
+		static constexpr float kUiFontSize = 15.0f;
+
 		static UiRenderer m_Renderer = UiRenderer::OpenGL3;
 
 		static std::vector<std::shared_ptr<Texture>> s_RetainForNextSnapshot;
@@ -67,6 +70,11 @@ namespace fury
 				return;
 			}
 			ImGui_ImplOpenGL3_RenderDrawData(drawData);
+		}
+
+		float GetScale()
+		{
+			return m_GlobalScale;
 		}
 
 		bool Initialize(PlatformWindow *window, float scale, float fontScale)
@@ -94,6 +102,17 @@ namespace fury
 			// only matches what users expect from Unity/Unreal/Godot and
 			// keeps the Viewport content rect a clean input surface.
 			io.ConfigWindowsMoveFromTitleBarOnly = true;
+
+			// A proportional face reads clearer than the default bitmap font.
+			ImFont *ui_font = nullptr;
+#if PLATFORM_WINDOWS
+			ImFontConfig font_cfg;
+			font_cfg.Flags |= ImFontFlags_NoLoadError;
+			ui_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", kUiFontSize, &font_cfg);
+#endif
+			if (ui_font == nullptr)
+				ui_font = io.Fonts->AddFontDefaultVector();
+			io.FontDefault = ui_font;
 
 			ImGuiStyle& style = ImGui::GetStyle();
 			ImGui::StyleColorsDark(&style);
