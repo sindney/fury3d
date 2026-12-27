@@ -25,7 +25,9 @@ namespace fury
 				return;
 			}
 			if (GRHIDevice == nullptr || GRHIDevice->GetBackend() == RHIBackend::OPENGL)
+			{
 				TracyGpuContext;
+			}
 		}
 
 		void GpuCollect()

@@ -69,10 +69,6 @@
 
 #include "RuntimeApplication.h"
 
-#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC
-#include <Fury/RHI/D3D12/D3D12ShaderSpike.h>
-#endif
-
 #undef near
 #undef far
 #undef max
@@ -426,10 +422,6 @@ namespace
 
 int main(int argc, char *argv[])
 {
-#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC
-	if (argc >= 2 && std::strcmp(argv[1], "d3d12-shader-spike") == 0)
-		return fury::RunD3D12ShaderSpike(argc - 2, argv + 2);
-#endif
 #if PLATFORM_WINDOWS
 	SetUnhandledExceptionFilter(DumpHandler);
 #endif

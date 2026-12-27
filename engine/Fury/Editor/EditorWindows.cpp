@@ -101,9 +101,6 @@ extern bool g_ViewportVisible;
 void RenderGizmo(const ImVec2& central_rect_min, const ImVec2& central_rect_size);
 void RenderLodBucketOverlay(const ImVec2& origin, const ImVec2& size);
 
-// Defined in Editor.cpp.
-void RenderMainToolbar();
-
 // Gizmo state lives in EditorGizmo.cpp; the viewport toolbar
 // edits it directly (moved out of the Node Properties window).
 extern ImGuizmo::OPERATION g_GizmoOp;
@@ -2941,8 +2938,34 @@ void RenderContentBrowserWindow(bool* open) {
 // captured content rect (g_ViewportContentMin/Size) is what the
 // gizmo and picking use for viewport-space coordinates.
 // ----------------------------------------------------------------
-// Debug views combo, flush-right on the viewport toolbar's line
-// (RenderMainToolbar draws the rest of that line).
+// Viewport toolbar: gizmo mode buttons flush-left, the debug views
+// combo flush-right on the same line.
+void RenderDebugViewsCombo();
+
+void RenderViewportToolbar() {
+	// (Snap toggle lives in Settings -> Editor next to the snap step
+	// sizes; the toolbar stays minimal.)
+	bool changed = false;
+	if (Icons::IconToggleButton(EIcon::Drag, "Translate", g_GizmoOp == ImGuizmo::TRANSLATE, "Translate")) {
+		g_GizmoOp = ImGuizmo::TRANSLATE;
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (Icons::IconToggleButton(EIcon::RefreshDouble, "Rotate", g_GizmoOp == ImGuizmo::ROTATE, "Rotate")) {
+		g_GizmoOp = ImGuizmo::ROTATE;
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (Icons::IconToggleButton(EIcon::ScaleFrameReduce, "Scale", g_GizmoOp == ImGuizmo::SCALE, "Scale")) {
+		g_GizmoOp = ImGuizmo::SCALE;
+		changed = true;
+	}
+	if (changed) ImGui::MarkIniSettingsDirty();
+
+	RenderDebugViewsCombo();
+}
+
+// Debug views combo, flush-right on the viewport toolbar's line.
 void RenderDebugViewsCombo() {
 	// One Debug droplist hosts every debug view.
 	// Overlay rows are multi-select. The Ocean + PostProcess submenus
@@ -3090,14 +3113,8 @@ void RenderDebugViewsCombo() {
 	// HeightLargest: the popup fits all rows (no scrollbar when there is
 	// room); every row uses DontClosePopups so the droplist only closes on
 	// an outside click - debug sessions toggle several views at a time.
-	// The closed combo is as tall as the toolbar buttons; its popup
-	// rows keep the theme's frame padding.
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		ImVec2(ImGui::GetStyle().FramePadding.x, (Icons::ToolbarButtonHeight() - ImGui::GetFontSize()) * 0.5f));
 	ImGui::SetNextItemWidth(combo_w);
-	const bool combo_open = ImGui::BeginCombo("##debug_views", preview.c_str(), ImGuiComboFlags_HeightLargest);
-	ImGui::PopStyleVar();
-	if (combo_open) {
+	if (ImGui::BeginCombo("##debug_views", preview.c_str(), ImGuiComboFlags_HeightLargest)) {
 		for (int i = 0; i < kOverlayRows; ++i) {
 			if (ImGui::Selectable(overlayItems[i], overlayState[i],
 								  ImGuiSelectableFlags_DontClosePopups)) {
@@ -3232,11 +3249,15 @@ void RenderDebugViewsCombo() {
 	}
 }
 
+// Persists across frames and is resized as the window resizes.
+static RenderTarget::Ptr g_ViewportRenderTarget;
+
+void ReleaseViewportRenderTarget() {
+	g_ViewportRenderTarget.reset();
+}
+
 void RenderViewportWindow(bool* open) {
-	// Function-local static: the RT persists across frames and is
-	// resized as the window resizes. Owned by this TU.
-	static RenderTarget::Ptr rt;
-	if (!rt) rt = RenderTarget::Create("EditorViewport");
+	if (!g_ViewportRenderTarget) g_ViewportRenderTarget = RenderTarget::Create("EditorViewport");
 
 	ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
 	// NoNavFocus: clicking the viewport must NOT steal keyboard focus,
@@ -3256,12 +3277,9 @@ void RenderViewportWindow(bool* open) {
 		return;
 	}
 
-	// Top toolbar (gizmo modes, main actions, debug views) --
-	// consumes one line, so the scene rect captured below already
-	// excludes the bar.
-	RenderMainToolbar();
-	RenderDebugViewsCombo();
-	ImGui::Separator();
+	// Top toolbar (gizmo + debug overlays) -- consumes one line, so
+	// the scene rect captured below already excludes the bar.
+	RenderViewportToolbar();
 
 	const ImVec2 avail = ImGui::GetContentRegionAvail();
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -3279,7 +3297,7 @@ void RenderViewportWindow(bool* open) {
 		// Resize the RT to the content rect (no-op if unchanged).
 		// If the RT fails to allocate (e.g. FBO incomplete), skip
 		// the image this frame rather than crash on a null texture.
-		if (!rt->Resize(w, h)) {
+		if (!g_ViewportRenderTarget->Resize(w, h)) {
 			g_ViewportVisible = false;
 			if (Pipeline::Active)
 				Pipeline::Active->SetRenderTarget(nullptr);
@@ -3289,7 +3307,7 @@ void RenderViewportWindow(bool* open) {
 
 		// Hand the RT to the pipeline so the next Execute renders
 		// the 3D scene into it (see Pass::Bind's RT override).
-		Pipeline::Active->SetRenderTarget(rt.get());
+		Pipeline::Active->SetRenderTarget(g_ViewportRenderTarget.get());
 
 		// Re-derive the camera aspect from the content rect so the
 		// scene isn't stretched when the window is resized. FOV /
@@ -3309,8 +3327,8 @@ void RenderViewportWindow(bool* open) {
 		// (SSAO/SSR) while one is active. The texture is sampled
 		// during Gui::Render (after Pipeline::Execute has written
 		// this frame's scene into it), so there's no one-frame lag.
-		ImTextureID tex = (ImTextureID)(intptr_t)rt->GetColorTexture()->GetID();
-		Gui::RetainTextureForNextSnapshot(rt->GetColorTexture());
+		ImTextureID tex = (ImTextureID)(intptr_t)g_ViewportRenderTarget->GetColorTexture()->GetID();
+		Gui::RetainTextureForNextSnapshot(g_ViewportRenderTarget->GetColorTexture());
 		if (auto dbg = Pipeline::Active->GetDebugViewTexture()) {
 			Gui::RetainTextureForNextSnapshot(dbg);
 			tex = (ImTextureID)(intptr_t)dbg->GetID();

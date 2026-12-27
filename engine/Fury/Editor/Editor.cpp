@@ -74,6 +74,7 @@ void RenderConsoleWindow(bool* open);
 void RenderContentBrowserWindow(bool* open);
 void RenderNodePropertiesWindow(bool* open);
 void RenderViewportWindow(bool* open);
+void ReleaseViewportRenderTarget();
 void RenderAnimationWindow(bool* open);
 
 // Defined in EditorGizmo.cpp.
@@ -1020,77 +1021,70 @@ void HandleShortcuts() {
 }
 } // namespace
 
-// Viewport toolbar: gizmo modes, then the menu actions reached for
-// most often, as square icon buttons. RenderMainToolbar and the debug
-// views combo share one line at the top of the Viewport window.
+// Global toolbar under the menu bar: the File-menu entry points, plus
+// Settings and Profiler (open and focus; the Window menu toggles them),
+// as icon buttons. The dockspace starts below it.
 void RenderMainToolbar() {
 	const bool has_scene = (Scene::Active != nullptr);
 	g_PlayButtonRect = ImRect();
 
-	auto button = [](EIcon icon, const char* id, const char* tooltip, bool enabled, bool active) -> bool {
+	auto button = [](EIcon icon, const char* id, const char* tooltip, bool enabled) -> bool {
 		ImGui::BeginDisabled(!enabled);
-		const bool pressed = Icons::ToolbarButton(icon, id, tooltip, active);
+		const bool pressed = Icons::IconButton(icon, id, tooltip);
 		ImGui::EndDisabled();
 		if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", tooltip);
 		return pressed;
 	};
 
-	// Inside a group the layout is horizontal, so Separator() draws the
-	// vertical rule between the gizmo modes and the main actions.
-	ImGui::BeginGroup();
+	ImGuiViewport *viewport = ImGui::GetMainViewport();
+	const ImGuiStyle &style = ImGui::GetStyle();
+	const float pad_y = style.FramePadding.y;
+	const float height = Icons::IconButtonHeight() + pad_y * 2.0f;
 
-	// --- Left: gizmo mode ----------------------------------------
-	// (Snap toggle lives in Settings -> Editor next to the snap step sizes.)
-	bool changed = false;
-	if (button(EIcon::Drag, "Translate", "Translate", true, g_GizmoOp == ImGuizmo::TRANSLATE)) {
-		g_GizmoOp = ImGuizmo::TRANSLATE;
-		changed = true;
-	}
-	ImGui::SameLine();
-	if (button(EIcon::RefreshDouble, "Rotate", "Rotate", true, g_GizmoOp == ImGuizmo::ROTATE)) {
-		g_GizmoOp = ImGuizmo::ROTATE;
-		changed = true;
-	}
-	ImGui::SameLine();
-	if (button(EIcon::ScaleFrameReduce, "Scale", "Scale", true, g_GizmoOp == ImGuizmo::SCALE)) {
-		g_GizmoOp = ImGuizmo::SCALE;
-		changed = true;
-	}
-	if (changed) ImGui::MarkIniSettingsDirty();
+	ImGui::SetNextWindowPos(viewport->WorkPos);
+	ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, height));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.FramePadding.x, pad_y));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::Begin("##GlobalToolbar", nullptr,
+				 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
+					 | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus
+					 | ImGuiWindowFlags_NoDocking);
+	ImGui::PopStyleVar(2);
 
-	ImGui::SameLine();
-	ImGui::Separator();
-	ImGui::SameLine();
-
-	// --- Main actions: the File-menu entry points, plus Settings and
-	// Profiler (open and focus; the Window menu toggles them) ---
-	if (button(EIcon::FloppyDisk, "##toolbar_save", "Save", has_scene, false)) {
+	if (button(EIcon::FloppyDisk, "##toolbar_save", "Save", has_scene)) {
 		TriggerSave();
 	}
 	ImGui::SameLine();
-	if (button(EIcon::Folder, "##toolbar_import", "Import", true, false)) {
+	if (button(EIcon::Folder, "##toolbar_import", "Import", true)) {
 		TriggerImport();
 	}
 	ImGui::SameLine();
-	if (button(EIcon::Settings, "##toolbar_settings", "Settings", true, false)) {
+	if (button(EIcon::Settings, "##toolbar_settings", "Settings", true)) {
 		OpenSettings();
 	}
 	ImGui::SameLine();
-	if (button(EIcon::StatsReport, "##toolbar_profiler", "Profiler", true, false)) {
+	if (button(EIcon::StatsReport, "##toolbar_profiler", "Profiler", true)) {
 		OpenProfiler();
 	}
 	ImGui::SameLine();
-	if (button(EIcon::UploadDataWindow, "##toolbar_package", "Package", has_scene && !g_CurrentScenePath.empty(), false)) {
+	if (button(EIcon::UploadDataWindow, "##toolbar_package", "Package", has_scene && !g_CurrentScenePath.empty())) {
 		EditorPackageDialog::Open(g_CurrentScenePath);
 	}
 	ImGui::SameLine();
-	if (button(EIcon::Play, "##toolbar_play", "Play", has_scene, false)) {
+	if (button(EIcon::Play, "##toolbar_play", "Play", has_scene)) {
 		TriggerPlay();
 	}
 	g_PlayButtonRect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 
-	ImGui::EndGroup();
+	const ImVec2 origin = ImGui::GetWindowPos();
+	ImGui::GetWindowDrawList()->AddLine(ImVec2(origin.x, origin.y + height - 1.0f),
+										ImVec2(origin.x + viewport->Size.x, origin.y + height - 1.0f),
+										ImGui::GetColorU32(ImGuiCol_Separator), 1.0f);
+	ImGui::End();
+
+	viewport->WorkPos.y += height;
+	viewport->WorkSize.y -= height;
 }
 
 // --------------------------------------------------------------
@@ -1128,6 +1122,7 @@ void Tick() {
 	HandleShortcuts();
 
 	RenderMenuBar();
+	RenderMainToolbar();
 
 	s_DockspaceID = ImGui::DockSpaceOverViewport(0,
 												 ImGui::GetMainViewport(),
@@ -1276,6 +1271,7 @@ void Tick() {
 }
 
 void Shutdown() {
+	ReleaseViewportRenderTarget();
 	UnhookEngineLog();
 	ClearSceneIO();
 	ClearSceneTreeProvider();

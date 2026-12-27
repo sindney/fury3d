@@ -23,8 +23,14 @@
 		.feature-status .seg {
 			pointer-events: none;
 		}
+		/* no fade: a capture a few frames after the class change would catch it mid-transition */
+		#hdr-badge {
+			transition: none;
+		}
 		#fps {
-			right: 0; top: 12px;
+			position: static;
+			margin-top: 4px;
+			padding-right: 6px;
 		}
 	</style>
 </head>
@@ -35,7 +41,6 @@
 			<h2>rendering showcase</h2>
 		</div>
 		<div class="feature-status">
-			<div class="opt-section">OUTPUT</div>
 			<div id="hdr-badge" class="seg active">HDR ON</div>
 			<div id="fps">--</div>
 		</div>

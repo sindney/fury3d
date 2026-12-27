@@ -29,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +42,8 @@ namespace fury
 {
 	namespace
 	{
+		std::atomic<RHID3D12Device *> g_LiveD3D12Device{ nullptr };
+
 		std::string Narrow(const wchar_t *text)
 		{
 			if (!text) return "";
@@ -135,10 +138,14 @@ namespace fury
 		}
 	}
 
-	RHID3D12Device::RHID3D12Device() = default;
+	RHID3D12Device::RHID3D12Device()
+	{
+		g_LiveD3D12Device.store(this, std::memory_order_release);
+	}
 
 	RHID3D12Device::~RHID3D12Device()
 	{
+		g_LiveD3D12Device.store(nullptr, std::memory_order_release);
 		LogStats();
 		if (m_FrameActive) EndFrame();
 		if (m_Device && m_Queue && SUCCEEDED(m_Device->GetDeviceRemovedReason()))
@@ -898,7 +905,8 @@ namespace fury
 
 	void RHID3D12Device::RetireNativeResourceForFrame(IUnknown *resource)
 	{
-		if (!resource) return;
+		// Native destructors of holders that outlive the device must not touch it.
+		if (!resource || g_LiveD3D12Device.load(std::memory_order_acquire) != this) return;
 		D3D12Retirement retirement;
 		retirement.FenceValue = m_FrameActive ? m_FenceValue + 1 : m_FenceValue;
 		retirement.NativeResource = resource;
@@ -909,7 +917,7 @@ namespace fury
 
 	void RHID3D12Device::RetireCallbackForFrame(std::function<void()> release)
 	{
-		if (!release) return;
+		if (!release || g_LiveD3D12Device.load(std::memory_order_acquire) != this) return;
 		D3D12Retirement retirement;
 		retirement.FenceValue = m_FrameActive ? m_FenceValue + 1 : m_FenceValue;
 		retirement.Release = std::move(release);

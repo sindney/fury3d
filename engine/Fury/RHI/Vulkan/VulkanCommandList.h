@@ -7,6 +7,7 @@
 
 #include <map>
 #include <unordered_map>
+#include <vector>
 
 #include "Fury/RHI/RHICommandList.h"
 #include "Fury/RHI/Vulkan/VulkanResources.h"
@@ -59,10 +60,41 @@ namespace fury
 			VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
 		};
 
+		// Set layouts are shared by every pipeline built from a module, so
+		// their descriptor sets are shared too.
+		struct ModuleSetLayouts
+		{
+			VulkanShaderModuleRef Module;
+			VkDescriptorSetLayout Layouts[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+		};
+
+		struct DescriptorPool
+		{
+			VkDescriptorPool Pool = VK_NULL_HANDLE;
+			unsigned int Scale = 1;
+			uint64_t LastUsedFrame = 0;
+			size_t LiveSets = 0;
+		};
+
+		struct DescriptorSetEntry
+		{
+			VkDescriptorSet Set = VK_NULL_HANDLE;
+			VkDescriptorPool Pool = VK_NULL_HANDLE;
+			uint64_t LastUsedFrame = 0;
+			std::vector<uint64_t> Values;
+			std::vector<VulkanTextureRef> Textures;
+			std::vector<VulkanBufferRef> Buffers;
+		};
+
 		RHIVulkanDevice *m_Device = nullptr;
-		VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
+		std::vector<DescriptorPool> m_DescriptorPools;
+		std::unordered_map<uint64_t, std::vector<DescriptorSetEntry>> m_DescriptorSets;
+		uint64_t m_FrameIndex = 0;
+		std::vector<uint64_t> m_KeyValues;
+		mutable std::string m_LookupName;
 		std::map<PipelineKey, PipelineEntry> m_Pipelines;
 		std::map<const VulkanShaderModule *, ComputePipelineEntry> m_ComputePipelines;
+		std::map<const VulkanShaderModule *, ModuleSetLayouts> m_SetLayouts;
 		VulkanRenderTargetSetRef m_Targets;
 		bool m_Backbuffer = false;
 		bool m_Rendering = false;
@@ -90,7 +122,15 @@ namespace fury
 		float m_DepthBiasFactor = 0.0f;
 		float m_DepthBiasUnits = 0.0f;
 		std::vector<unsigned char> m_GlobalsShadow[2];
-		VulkanBufferRef m_GlobalsBuffers[2];
+		size_t m_GlobalsBlockSize[2] = { 0, 0 };
+		uint32_t m_GlobalsOffsets[2] = { 0, 0 };
+		// Per-frame ring for the globals blocks: each draw writes its
+		// blocks at a fresh aligned offset and binds them with a dynamic
+		// offset, so one descriptor set serves every draw.
+		VulkanBufferRef m_UniformRing;
+		std::vector<VulkanBufferRef> m_RetiredUniformRings;
+		size_t m_UniformRingOffset = 0;
+		size_t m_UniformRingAlign = 256;
 		std::unordered_map<std::string, VulkanTextureRef> m_Textures;
 		std::unordered_map<std::string, VulkanBufferRef> m_NamedStorageBuffers;
 		std::map<unsigned int, VulkanBufferRef> m_StorageBuffers;
@@ -189,6 +229,19 @@ namespace fury
 		void OnBeginFrame();
 		void OnEndFrame();
 		void EndRendering();
+		bool CreateDescriptorPool(unsigned int scale);
+		bool AllocateDescriptorSet(VkDescriptorSetLayout layout, VkDescriptorSet &out, VkDescriptorPool &pool);
+		void FreeDescriptorSet(const DescriptorSetEntry &entry);
+		void TrimDescriptorSets();
+		const VkDescriptorSetLayout *GetSetLayouts(const VulkanShaderModuleRef &module);
+		bool GetDescriptorSet(const VulkanShaderModuleRef &module, unsigned int setIndex,
+			VkDescriptorSetLayout layout, VkDescriptorSet &out);
+		void WriteSetDescriptors(const VulkanShaderModuleRef &module, VkDescriptorSet set,
+			unsigned int setIndex, DescriptorSetEntry &entry);
+		const VulkanTextureRef *FindBoundTexture(const VulkanShaderResource &resource, unsigned int element) const;
+		const VulkanBufferRef *FindBoundBuffer(const VulkanShaderResource &resource) const;
+		unsigned int CollectDynamicOffsets(const VulkanShaderModuleRef &module, unsigned int setCount, uint32_t *out) const;
+		void WriteGlobals(unsigned int stage);
 
 	protected:
 		template <typename T> void Retain(const std::shared_ptr<T> &resource)
@@ -202,7 +255,6 @@ namespace fury
 		void SetTargetFormats();
 		bool EnsurePipeline();
 		bool EnsureComputePipeline(ComputePipelineEntry *&out);
-		void WriteSetDescriptors(const VulkanShaderModuleRef &module, VkDescriptorSet set, unsigned int setIndex);
 		const std::vector<RHIVertexAttribute> *CurrentVertexLayout();
 		void BuildMeshLayout(std::vector<RHIVertexAttribute> &out);
 		static RHIVertexFormat MeshChannelFormat(int components, bool integer);
