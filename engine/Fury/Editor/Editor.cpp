@@ -1044,13 +1044,15 @@ void RenderMainToolbar() {
 
 	ImGui::SetNextWindowPos(viewport->WorkPos);
 	ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, height));
+	// The strip must stay exactly `height` tall; WindowMinSize would grow it over the dockspace.
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(0.0f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.FramePadding.x, pad_y));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::Begin("##GlobalToolbar", nullptr,
 				 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
 					 | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus
 					 | ImGuiWindowFlags_NoDocking);
-	ImGui::PopStyleVar(2);
+	ImGui::PopStyleVar(3);
 
 	if (button(EIcon::FloppyDisk, "##toolbar_save", "Save", has_scene)) {
 		TriggerSave();
