@@ -366,7 +366,9 @@ local function build_clustered_materials(root)
     ground_mat:SetUniform("roughness_factor", 0.9)
     scene:AddMaterial(ground_mat)
     local ground = SceneNode.Create("Ground")
-    ground:AddComponent(MeshRender.Create(ground_mat, MeshUtil.CreateCube()))
+    local groundRender = MeshRender.Create(ground_mat, MeshUtil.CreateCube())
+    groundRender:SetCastShadows(os.getenv("FURY_SHADOW_GROUND_CAST") ~= "0")
+    ground:AddComponent(groundRender)
     ground:SetLocalPosition(Vector4(250.0, -10.0, 0.0, 1.0))
     ground:SetLocalScale(Vector4(4400.0, 20.0, 2400.0, 1.0))
     root:AddChild(ground)
@@ -602,6 +604,13 @@ local function on_init()
     console_set("r.clustered", clustered_requested and "1" or "0")
     console_set("r.clusterLod", gpu_cluster_requested and "1" or "0")
     console_set("r.visibility", visibility_requested and "1" or "0")
+    if os.getenv("FURY_SHADOW_MEGA") then console_set("r.shadow.mega", os.getenv("FURY_SHADOW_MEGA")) end
+    if os.getenv("FURY_SHADOW_MAX_POINT") then console_set("r.shadow.maxPoint", os.getenv("FURY_SHADOW_MAX_POINT")) end
+    if os.getenv("FURY_SHADOW_MAX_SPOT") then console_set("r.shadow.maxSpot", os.getenv("FURY_SHADOW_MAX_SPOT")) end
+    if os.getenv("FURY_SHADOW_UPDATE_INTERVAL") then
+        console_set("r.shadow.updateInterval", os.getenv("FURY_SHADOW_UPDATE_INTERVAL"))
+    end
+    if os.getenv("FURY_CSM_COLORS") then console_set("r.debug.csmColors", os.getenv("FURY_CSM_COLORS")) end
     if rs then rs:SetPipelinePath(cfg.pipeline_path or scene_pipeline_path) end
     if rs and cfg.chain then
         rs:ClearChain()
@@ -667,6 +676,13 @@ local function on_init()
         cam_node:SetLocalPosition(Vector4(p[1], p[2], p[3], 1.0))
         cam_node:Recompose(false)
     end
+    local camera_rot = os.getenv("FURY_CAMERA_ROT")
+    if camera_rot then
+        local p = split_csv(camera_rot)
+        if #p ~= 2 and #p ~= 3 then fail("FURY_CAMERA_ROT expects pitch,yaw[,roll] in degrees") end
+        cam_node:SetLocalRoattion(MathUtil.EulerRadToQuat(math.rad(p[1]), math.rad(p[2]), math.rad(p[3] or 0.0)))
+        cam_node:Recompose(false)
+    end
     local near_override = tonumber(os.getenv("FURY_CAMERA_NEAR"))
     local far_override = tonumber(os.getenv("FURY_CAMERA_FAR"))
     if near_override or far_override then
@@ -677,8 +693,9 @@ local function on_init()
 
     -- animation sample state + particle warmup
     if cfg.semantic == "city" then semantic_city(root) end
-    -- Clustered shaders expose six point-shadow slots.
-    if cfg.semantic == "city" and clustered_requested then
+    -- Per-light clustered shaders expose six point-shadow slots.
+    if cfg.semantic == "city" and clustered_requested and os.getenv("FURY_SHADOW_MEGA") ~= "1"
+        and os.getenv("FURY_SHADOW_ALL_LIGHTS") ~= "1" then
         for _, name in ipairs({ "StreetLight07", "StreetLight08", "StreetLight09" }) do
             local light = require_node(root, name):GetLight()
             if light then light:SetCastShadows(false) end

@@ -604,6 +604,59 @@ int main(int argc, char *argv[])
 		return rc;
 	}
 
+	// `fury shadow-tile-smoke [opengl|vulkan|metal|webgpu] [viewport|clear|gutter|all]`:
+	// shadow-atlas tile mapping, tile clear, and gutter gates.
+	if (argc >= 2 && std::strcmp(argv[1], "shadow-tile-smoke") == 0) {
+		fury::RHIBackend backend = fury::RHIBackend::OPENGL;
+		if (argc >= 3 && !fury::RHI::BackendFromString(argv[2], backend)) {
+			std::cerr << "fury shadow-tile-smoke: unknown backend '" << argv[2] << "'\n";
+			return 1;
+		}
+		const std::string stage = argc >= 4 ? argv[3] : "all";
+		if (stage != "all" && stage != "viewport" && stage != "clear" && stage != "gutter") {
+			std::cerr << "fury shadow-tile-smoke: unknown stage '" << stage << "'\n";
+			return 1;
+		}
+		if (!fury::RHI::IsBackendSupported(backend)) {
+			std::cerr << "fury shadow-tile-smoke: backend '" << fury::RHI::BackendToString(backend)
+				<< "' is not available in this build\n";
+			return 1;
+		}
+		fury::RHI::SetCommandLineBackend(fury::RHI::BackendToString(backend));
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-shadow-tile-smoke", false,
+			backend == fury::RHIBackend::OPENGL ? fury::WindowGraphicsApi::OpenGL : fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury shadow-tile-smoke: window creation failed\n";
+			return 1;
+		}
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::INFO, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info = MakeRHIWindowInfo(*window);
+		info.Vsync = false;
+		if (backend == fury::RHIBackend::OPENGL && gl::LoadGLFunctions() != 1) {
+			std::cerr << "fury shadow-tile-smoke: GL function load failed\n";
+			return 1;
+		}
+		fury::RHIDevice *device = fury::RHI::CreateDevice(backend, info);
+		int rc = 1;
+		if (device != nullptr) {
+			rc = 0;
+			if (rc == 0 && (stage == "all" || stage == "viewport"))
+				rc = fury::RHI::ProbeShadowTileViewport();
+			if (rc == 0 && (stage == "all" || stage == "clear"))
+				rc = fury::RHI::ProbeShadowTileClear();
+			if (rc == 0 && (stage == "all" || stage == "gutter"))
+				rc = fury::RHI::ProbeShadowTileGutter();
+		}
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
+
 	// `fury vulkan-indirect-smoke`: focused GPU indirect and base-instance check.
 	if (argc >= 2 && std::strcmp(argv[1], "vulkan-indirect-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("vulkan");

@@ -212,6 +212,8 @@ def compare(args, scenario, cfg, backend, meta, artifacts):
     masks = scenario.get("masks", cfg.get("masks", []))
     masks = masks + scenario.get("backend_masks", {}).get(backend, [])
     tol = merge_tolerances(cfg, scenario, backend)
+    if args.max_abs_diff is not None:
+        tol["max_abs_diff"] = args.max_abs_diff
 
     if not baseline.exists():
         if args.update:
@@ -330,6 +332,8 @@ def main(argv):
     parser.add_argument("--update", action="store_true",
                         help="approve the capture as the new baseline")
     parser.add_argument("--no-temporal", action="store_true")
+    parser.add_argument("--max-abs-diff", type=float,
+                        help="override the maximum single-pixel channel difference")
     args = parser.parse_args(argv)
 
     if os.environ.get("FURY_UPDATE_BASELINES") == "1":

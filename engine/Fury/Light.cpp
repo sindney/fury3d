@@ -36,6 +36,8 @@ namespace fury
 		ar << Optional("falloff", m_Falloff);
 		ar << Optional("radius", m_Radius);
 		ar << Optional("cast_shadows", m_CastShadows);
+		ar << Optional("cull_distance", m_CullDistance);
+		if (m_CullDistance < 0.0f) m_CullDistance = 0.0f;
 
 		if (!ar.IsLoading()) return;
 
@@ -64,6 +66,7 @@ namespace fury
 		ptr->m_OutterAngle = m_OutterAngle;
 		ptr->m_Falloff = m_Falloff;
 		ptr->m_Radius = m_Radius;
+		ptr->m_CullDistance = m_CullDistance;
 		ptr->m_AABB = m_AABB;
 		return ptr;
 	}

@@ -25,7 +25,7 @@
 //   mismatches (unbound samplerCube defaults to unit 0's 2D texture).
 
 #include "../GBufferCommon.glsl"
-#include "../ShadowCommon.glsl"
+#include "LocalLightCommon.glsl"
 
 uniform mat4 world_matrix;
 uniform mat4 invert_view_matrix;
@@ -78,7 +78,10 @@ uniform float camera_far = 10000;
 // dummies for the others.
 uniform samplerCube shadow_buffer;
 uniform sampler2D shadow_map;
+uniform sampler2D shadow_atlas;
 uniform sampler2DArray shadow_buffer_csm;
+uniform vec4 shadow_rect;
+uniform int u_shadow_atlas_enabled = 0;
 uniform int u_shadow_type = 0;
 // u_shadow_type 1 (point): light world pos + effective radius.
 // u_shadow_type 4 (spot): light world pos + forward + (halfInner,
@@ -106,6 +109,11 @@ float ShadowFactor()
 	vec3 viewPos = (invert_view_matrix * vec4(v_world_pos, 1.0)).xyz;
 	if (u_shadow_type == 1)
 	{
+		float bias = 0.002 * (u_shadow_light_radius / 10.0)
+		           + u_shadow_light_radius / 128.0;
+		if (u_shadow_atlas_enabled != 0)
+			return LocalPointAtlasCompare(shadow_atlas, shadow_rect, v_world_pos,
+				u_shadow_light_pos, u_shadow_light_radius, bias);
 		// Point cube: radial distance vs tex*radius (deferred
 		// PointLight.glsl convention). No geometric normal here
 		// (billboards) so a distance-scaled bias, no slope term.
@@ -113,8 +121,6 @@ float ShadowFactor()
 		float current = length(dir);
 		if (current > u_shadow_light_radius) return 1.0;
 		float closest = textureLod(shadow_buffer, dir, 0.0).x * u_shadow_light_radius;
-		float bias = 0.002 * (u_shadow_light_radius / 10.0)
-		           + u_shadow_light_radius / 128.0;
 		return float(current - bias < closest);
 	}
 	if (u_shadow_type == 2)
@@ -142,7 +148,10 @@ float ShadowFactor()
 		vec4 sc = shadow_matrix * vec4(viewPos, 1.0);
 		sc = sc / sc.w;
 		if (sc.z > 1.0) return 0.0; // past the light's radius: unlit
-		float vis = ShadowUvInside(sc.xy) ? float(sc.z < ShadowDepth2D(shadow_map, sc.xy)) : 1.0;
+		float closest = u_shadow_atlas_enabled != 0
+			? ShadowDepthAtlas(shadow_atlas, shadow_rect, sc.xy)
+			: ShadowDepth2D(shadow_map, sc.xy);
+		float vis = ShadowUvInside(sc.xy) ? float(sc.z < closest) : 1.0;
 		// Penumbra ramp (deferred SpotLight.glsl): 1 at inner, 0 at outer.
 		float cone = theta <= u_shadow_half_angles.x ? 1.0
 			: (u_shadow_half_angles.y - theta)

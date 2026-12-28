@@ -27,6 +27,7 @@
 #include "Fury/EnumUtil.h"
 #include "Fury/Heightmap.h"
 #include "Fury/Light.h"
+#include "Fury/Log.h"
 #include "Fury/OceanComponent.h"
 #include "Fury/OceanWaves.h"
 #include "Fury/Material.h"
@@ -178,7 +179,6 @@ void RenderTransformBody(SceneNode* node, Transform* t) {
 }
 
 void RenderLightBody(SceneNode* node, Light* light) {
-	(void)node;
 	bool aabb_dirty = false;
 
 	LightType lt = light->GetType();
@@ -231,6 +231,30 @@ void RenderLightBody(SceneNode* node, Light* light) {
 	if (EditorUi::CheckboxRow("Cast Shadows", &cast)) {
 		light->SetCastShadows(cast);
 		Editor::MarkSceneDirty();
+	}
+
+	float cullDist = light->GetCullDistance();
+	EditorUi::FieldRow("Cull Distance (cm)", 220.0f, [&](float w) {
+		ImGui::SetNextItemWidth(w);
+		if (ImGui::DragFloat("##cull", &cullDist, 50.0f, 0.0f, 500000.0f, "%.0f")) {
+			light->SetCullDistance(cullDist);
+			Editor::MarkSceneDirty();
+		}
+	}, "0 = never cull; past this distance from the camera a local light contributes nothing");
+
+	if (light->GetType() == LightType::DIRECTIONAL) {
+		auto scene = Scene::Active;
+		std::string named;
+		bool dominant = scene && scene->GetConfig("r.shadow.dominantLight", named) && named == node->GetName();
+		if (EditorUi::CheckboxRow("Dominant Shadow Light", &dominant,
+			"Only one directional light casts shadows per frame; the scene setting names it")) {
+			if (scene) {
+				std::string error;
+				if (!scene->SetConfig("r.shadow.dominantLight", dominant ? node->GetName() : std::string(), error))
+					FURYW << "Light: " << error;
+				Editor::MarkSceneDirty();
+			}
+		}
 	}
 
 	if (aabb_dirty) {
@@ -323,6 +347,15 @@ void RenderMeshRenderBody(SceneNode* node, MeshRender* mr) {
 		mr->SetCastShadows(cast);
 		Editor::MarkSceneDirty();
 	}
+
+	float cullDist = mr->GetCullDistance();
+	EditorUi::FieldRow("Cull Distance (cm)", 220.0f, [&](float w) {
+		ImGui::SetNextItemWidth(w);
+		if (ImGui::DragFloat("##cull", &cullDist, 50.0f, 0.0f, 500000.0f, "%.0f")) {
+			mr->SetCullDistance(cullDist);
+			Editor::MarkSceneDirty();
+		}
+	}, "0 = never cull; past this distance from the camera the mesh is not drawn, but still casts shadows");
 
 	// Mesh row: buttons first, then label + name.
 	ImGui::AlignTextToFramePadding();

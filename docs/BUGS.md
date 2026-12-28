@@ -4,6 +4,13 @@ Hard-to-track but typical engine bugs. Each entry is a compact pattern card:
 what it looked like, what it really was, and the trap that made it expensive.
 Add entries only after the root cause is proven.
 
+## Dual-renderer node AABB drops near-cascade instanced shadows (2026-12-25)
+
+- **Symptom:** palm canopy shadows stop at the cascade 0/1 boundary while later cascades look correct. It resembles a CSM crop or LOD bug and survives switching local shadows between atlas and per-light storage.
+- **Root cause:** `PalmTreeGrove` and `GrassField` carry both `MeshRender` and `InstancedMeshRender`. `MeshRender::OnAttaching` replaces the node's aggregate instance AABB with one mesh's AABB, so cascade 0 rejects the whole grove before drawing. The same node is also inserted twice by the octree's separate MeshRender/InstancedMeshRender branches.
+- **Fix:** instanced bounds take precedence on dual-renderer nodes, detaching restores the remaining renderer's bounds, and caster queries insert the node once through its instanced renderer.
+- **Evidence:** restoring the aggregate AABB brings back the lower-right palm's full shadow; 8,320 of 8,384 restored dark pixels are in cascade 0. `tests/lua/instanced_bounds.lua` covers both attachment orders, detach restoration, and caster identity.
+
 ## Layered-FBO re-attach silently redirects later draws to FBO 0 (2026-10-02)
 
 - **Symptom:** HDR scenes render black terrain/water/vegetation; sky and clouds fine. LDR fine.

@@ -56,6 +56,9 @@ namespace fury
 		csmSplits = { 0.0f, 0.0f, 0.0f, 0.0f };
 		csmSplitCount = 4;
 		csmMapSize = 1024;
+		shadowAtlasMode = false;
+		shadowAtlasSize = 4096;
+		shadowUpdateInterval = 8;
 		engineTime = 0.0f;
 		windowW = windowH = 0;
 		viewportW = viewportH = 0;

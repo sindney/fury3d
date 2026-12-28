@@ -764,6 +764,8 @@ namespace fury
 				"SetRadius",    &Light::SetRadius,
 				"SetCastShadows", &Light::SetCastShadows,
 				"GetCastShadows", &Light::GetCastShadows,
+				"GetCullDistance", &Light::GetCullDistance,
+				"SetCullDistance", &Light::SetCullDistance,
 				"CalculateAABB",  &Light::CalculateAABB);
 
 			// --- SkyAtmosphere ----------------------------------------------
@@ -1183,7 +1185,9 @@ namespace fury
 				"GetActiveMesh",   &MeshRender::GetActiveMesh,
 				"UpdateActiveLod", &MeshRender::UpdateActiveLod,
 				"GetCastShadows",  &MeshRender::GetCastShadows,
-				"SetCastShadows",  &MeshRender::SetCastShadows);
+				"SetCastShadows",  &MeshRender::SetCastShadows,
+				"GetCullDistance", &MeshRender::GetCullDistance,
+				"SetCullDistance", &MeshRender::SetCullDistance);
 
 			// --- InstancedMeshRender -------------------------------------------
 			// ISM/HISM instanced rendering component (vegetation). Instance
@@ -1721,6 +1725,69 @@ namespace fury
 			};
 			lua["Pipeline"]["GetClusterOverflowCount"] = [](Pipeline::Ptr p) -> int {
 				return p ? p->GetClusterOverflowCount() : 0;
+			};
+			lua["Pipeline"]["GetShadowBudgetState"] = [](Pipeline::Ptr p, sol::this_state ts) -> sol::object {
+				auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(p);
+				if (!deferred) return sol::nil;
+				const auto &state = deferred->GetShadowBudgetState();
+				sol::state_view lua(ts);
+				sol::table out = lua.create_table();
+				out["budgetedPoint"] = state.budgetedPoint;
+				out["budgetedSpot"] = state.budgetedSpot;
+				out["unbudgeted"] = state.unbudgeted;
+				out["tilesRefreshed"] = state.tilesRefreshed;
+				out["tilesDropped"] = state.tilesDropped;
+				out["atlasMode"] = state.atlasMode;
+				out["dominantLight"] = state.dominantLight;
+				sol::table lights = lua.create_table();
+				for (std::size_t i = 0; i < state.lights.size(); ++i)
+				{
+					const auto &entry = state.lights[i];
+					sol::table item = lua.create_table();
+					item["name"] = entry.name;
+					item["type"] = entry.type;
+					item["tier"] = entry.tier;
+					item["age"] = entry.age;
+					item["refreshed"] = entry.refreshed;
+					lights[i + 1] = item;
+				}
+				out["lights"] = lights;
+				return out;
+			};
+			lua["Pipeline"]["GetLastShadowTexture"] = [](Pipeline::Ptr p, const SceneNode &node) -> Texture::Ptr {
+				return p ? p->GetLastShadowTexture(node) : nullptr;
+			};
+			lua["Pipeline"]["GetLastShadowTileState"] = [](Pipeline::Ptr p, const SceneNode &node, sol::this_state ts) -> sol::object {
+				const ShadowTileState state = p ? p->GetLastShadowTileState(node) : ShadowTileState();
+				if (!state.rect.Valid()) return sol::nil;
+				sol::state_view lua(ts);
+				sol::table out = lua.create_table();
+				out["x"] = state.rect.x;
+				out["y"] = state.rect.y;
+				out["width"] = state.rect.width;
+				out["height"] = state.rect.height;
+				out["expandedX"] = state.expandedRect.x;
+				out["expandedY"] = state.expandedRect.y;
+				out["expandedWidth"] = state.expandedRect.width;
+				out["expandedHeight"] = state.expandedRect.height;
+				out["tier"] = state.tier;
+				out["age"] = state.age;
+				return out;
+			};
+			lua["Pipeline"]["GetFrameGatherStats"] = [](Pipeline::Ptr p, sol::this_state ts) -> sol::object {
+				auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(p);
+				if (!deferred) return sol::nil;
+				const auto &stats = deferred->GetFrameGatherStats();
+				sol::state_view lua(ts);
+				sol::table out = lua.create_table();
+				out["lights"] = stats.lights;
+				out["opaqueUnits"] = stats.opaqueUnits;
+				out["transparentUnits"] = stats.transparentUnits;
+				return out;
+			};
+			lua["Pipeline"]["GetLastLightCasterCount"] = [](Pipeline::Ptr p, const SceneNode &node) -> int {
+				auto deferred = std::dynamic_pointer_cast<DeferredPipeline>(p);
+				return deferred ? deferred->GetLastLightCasterCount(node) : -1;
 			};
 
 			// --- PostProcessEffect (usertype for chain editor / scripts) -----

@@ -11,6 +11,7 @@
 #include "Fury/SceneNode.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <unordered_map>
 
@@ -284,6 +285,8 @@ namespace fury
 		m_ShadowMatrices.clear();   // legacy member: shadow draws read caches now
 
 		auto caches = std::make_shared<InstancedRenderCaches>();
+		static std::atomic<std::uint64_t> nextVersion{ 1 };
+		caches->version = nextVersion.fetch_add(1, std::memory_order_relaxed);
 		caches->worlds.resize(m_Instances.size());
 		caches->aabbs.resize(m_Instances.size());
 		const BoxBounds &meshAabb = mesh->GetAABB();
@@ -448,7 +451,10 @@ namespace fury
 	void InstancedMeshRender::OnDetaching(const std::shared_ptr<SceneNode> &node)
 	{
 		Component::OnDetaching(node);
-		node->SetModelAABB(BoxBounds());
+		if (auto render = node->GetComponent<MeshRender>())
+			render->OnAttaching(node);
+		else
+			node->SetModelAABB(BoxBounds());
 	}
 
 	void InstancedMeshRender::RefreshOwnerAABB()

@@ -25,9 +25,14 @@ layout(std430, binding = 2) readonly buffer ClusterIndexBuffer { uint clusterLig
 uniform sampler2D gbuffer_depth;
 uniform sampler2D gbuffer_normal;
 uniform sampler2D gbuffer_diffuse;
+#ifdef SHADOW_ATLAS
+uniform sampler2D u_shadow_atlas;
+uniform mat4 u_spot_shadow_matrix[16];
+#else
 uniform samplerCube u_point_shadow[6];
 uniform sampler2D u_spot_shadow[6];
 uniform mat4 u_spot_shadow_matrix[6];
+#endif
 uniform mat4 projection_matrix;
 uniform mat4 camera_world;
 uniform float camera_far;
@@ -42,6 +47,18 @@ vec3 ClusterViewPosition(vec2 uv, float depth)
 		ndc.y * -viewZ / projection_matrix[1][1], viewZ);
 }
 
+#ifdef SHADOW_ATLAS
+float ClusterPointShadow(vec4 rect, mat4 worldMatrix, vec3 surfacePos,
+	vec3 surfaceNormal, vec3 lightPos, float lightRadius)
+{
+	return LocalPointAtlasShadow(u_shadow_atlas, rect, worldMatrix, surfacePos, surfaceNormal, lightPos, lightRadius);
+}
+
+float ClusterSpotShadow(int slot, vec4 rect, vec3 surfacePos)
+{
+	return LocalSpotAtlasShadow(u_shadow_atlas, rect, u_spot_shadow_matrix[slot], surfacePos);
+}
+#else
 float ClusterPointShadow(int slot, mat4 worldMatrix, vec3 surfacePos,
 	vec3 surfaceNormal, vec3 lightPos, float lightRadius)
 {
@@ -64,6 +81,7 @@ float ClusterSpotShadow(int slot, vec3 surfacePos)
 	if (slot == 5) return LocalSpotShadow(u_spot_shadow[5], u_spot_shadow_matrix[5], surfacePos);
 	return LocalSpotShadow(u_spot_shadow[5], u_spot_shadow_matrix[5], surfacePos);
 }
+#endif
 
 void main()
 {
@@ -114,10 +132,20 @@ void main()
 		if (shadowSlot >= 0 && light.params.w < 1.5)
 		{
 			vec3 worldLightPos = (camera_world * vec4(light.positionRange.xyz, 1.0)).xyz;
+#ifdef SHADOW_ATLAS
+			shadow = ClusterPointShadow(light.shadowRect, camera_world, surfacePos, N, worldLightPos, light.positionRange.w);
+#else
 			shadow = ClusterPointShadow(shadowSlot, camera_world, surfacePos, N, worldLightPos, light.positionRange.w);
+#endif
 		}
 		else if (shadowSlot >= 0)
+		{
+#ifdef SHADOW_ATLAS
+			shadow = ClusterSpotShadow(shadowSlot, light.shadowRect, surfacePos);
+#else
 			shadow = ClusterSpotShadow(shadowSlot, surfacePos);
+#endif
+		}
 		result += light.colorIntensity.rgb * NdotL * attenuation * light.colorIntensity.w * brdf * shadow;
 	}
 	fragment_output = vec4(result, 1.0);

@@ -237,6 +237,17 @@ namespace fury
 		m_CsmSplitBlend = blend < 0.0f ? 0.0f : (blend > 1.0f ? 1.0f : blend);
 	}
 
+	int RenderSettings::GetShadowAtlasSize() const
+	{
+		return m_ShadowAtlasSize;
+	}
+
+	void RenderSettings::SetShadowAtlasSize(int size)
+	{
+		if (size == 1024 || size == 2048 || size == 4096)
+			m_ShadowAtlasSize = size;
+	}
+
 	void RenderSettings::ComputeCsmSplits(float nearPlane, float cameraFar, float *outSplits4) const
 	{
 		// never stretch the cascade range past the camera's far plane

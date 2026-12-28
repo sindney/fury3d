@@ -15,6 +15,8 @@ namespace fury
 
 	class SceneNode;
 
+	class Vector4;
+
 	class FURY_API SceneManager
 	{
 	public:
@@ -37,7 +39,7 @@ namespace fury
 
 		virtual void UpdateSceneNode(const std::shared_ptr<SceneNode> &sceneNode) = 0;
 
-		virtual void GetRenderQuery(const Collidable &collider, const std::shared_ptr<RenderQuery> &renderQuery, bool clear = true) const = 0;
+		virtual void GetRenderQuery(const Collidable &collider, const Vector4 &cameraPos, const std::shared_ptr<RenderQuery> &renderQuery, bool clear = true) const = 0;
 
 		virtual void GetVisibleSceneNodes(const Collidable &collider, SceneNodes &visibleNodes, bool clear = true) const = 0;
 

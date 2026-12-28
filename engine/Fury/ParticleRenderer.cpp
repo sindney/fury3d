@@ -300,11 +300,12 @@ namespace fury
 		{
 			const float receive = (shadow && shadow->anyCaster) ? 1.0f : 0.0f;
 			int shadowType = 0;
-			Texture::Ptr shadowCube, shadowTex2D, shadowTexCSM;
+			Texture::Ptr shadowCube, shadowTex2D, shadowTexCSM, shadowAtlas;
 			if (receive == 1.0f && shadow->type > 0 && shadow->texture)
 			{
 				shadowType = shadow->type;
-				if (shadowType == 1) shadowCube = shadow->texture;
+				if (shadow->atlas && (shadowType == 1 || shadowType == 4)) shadowAtlas = shadow->texture;
+				else if (shadowType == 1) shadowCube = shadow->texture;
 				else if (shadowType == 2 || shadowType == 4) shadowTex2D = shadow->texture;
 				else if (shadowType == 3) shadowTexCSM = shadow->texture;
 			}
@@ -315,8 +316,13 @@ namespace fury
 				shadowCube ? shadowCube : GetDummyCubeTexture());
 			shader->BindTexture("shadow_map",
 				shadowTex2D ? shadowTex2D : GetDummyTexture2D());
+			shader->BindTexture("shadow_atlas",
+				shadowAtlas ? shadowAtlas : GetDummyTexture2D());
 			shader->BindTexture("shadow_buffer_csm",
 				shadowTexCSM ? shadowTexCSM : GetDummyTexture2DArray());
+			const Vector4 rect = shadow ? shadow->shadowRect : Vector4();
+			shader->BindFloat("shadow_rect", rect.x, rect.y, rect.z, rect.w);
+			shader->BindInt("u_shadow_atlas_enabled", shadowAtlas ? 1 : 0);
 			// Each compare branch reads only the uniforms its type binds.
 			if (shadowType == 1 || shadowType == 4)
 			{

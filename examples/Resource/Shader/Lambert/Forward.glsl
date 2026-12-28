@@ -9,7 +9,7 @@
 // (no diffuse texture), SKINNED_MESH.
 
 #include "../GBufferCommon.glsl"
-#include "../ShadowCommon.glsl"
+#include "LocalLightCommon.glsl"
 
 #ifdef VERTEX_SHADER
 
@@ -98,7 +98,10 @@ uniform int u_light_type = 0;
 // light casts shadows.
 uniform samplerCube shadow_buffer;
 uniform sampler2D shadow_map;
+uniform sampler2D shadow_atlas;
 uniform sampler2DArray shadow_buffer_csm;
+uniform vec4 shadow_rect;
+uniform int u_shadow_atlas_enabled = 0;
 uniform int u_shadow_type = 0;
 uniform mat4 shadow_matrix;
 uniform mat4 shadow_matrix_csm[4];
@@ -228,27 +231,42 @@ void main()
 	// or the slope/distance-scaled term (point).
 	if (u_shadow_type == 1)
 	{
-		vec3 worldPos = (shadow_matrix * vec4(vs_pos, 1.0)).xyz;
-		vec3 dir = worldPos - light_pos;
-		float current = length(dir);
-		// Outside the light's radius there's no shadow info (and no
-		// light influence) — count as lit.
-		if (current <= light_radius)
+		if (u_shadow_atlas_enabled != 0)
 		{
-			float closest = textureLod(shadow_buffer, dir, 0.0).x * light_radius;
-			vec3 worldN = normalize((shadow_matrix * vec4(out_normal, 0.0)).xyz);
-			float ndl = max(dot(worldN, -normalize(dir)), 0.0);
-			float bias = 0.002 * (light_radius / 10.0)
-			           + (light_radius / 256.0) * 4.0 * (1.0 - ndl);
-			radiance *= float(current - bias < closest);
+			radiance *= LocalPointAtlasShadow(shadow_atlas, shadow_rect, shadow_matrix, vs_pos,
+				out_normal, light_pos, light_radius);
+		}
+		else
+		{
+			vec3 worldPos = (shadow_matrix * vec4(vs_pos, 1.0)).xyz;
+			vec3 dir = worldPos - light_pos;
+			float current = length(dir);
+			// Outside the light's radius there's no shadow info (and no
+			// light influence) - count as lit.
+			if (current <= light_radius)
+			{
+				float closest = textureLod(shadow_buffer, dir, 0.0).x * light_radius;
+				vec3 worldN = normalize((shadow_matrix * vec4(out_normal, 0.0)).xyz);
+				float ndl = max(dot(worldN, -normalize(dir)), 0.0);
+				float bias = 0.002 * (light_radius / 10.0)
+				           + (light_radius / 256.0) * 4.0 * (1.0 - ndl);
+				radiance *= float(current - bias < closest);
+			}
 		}
 	}
 	else if (u_shadow_type == 2 || u_shadow_type == 4)
 	{
-		vec4 sc = shadow_matrix * vec4(vs_pos, 1.0);
-		sc = sc / sc.w;
-		float f = sc.z > 1.0 || !ShadowUvInside(sc.xy) ? 1.0 : float(sc.z < ShadowDepth2D(shadow_map, sc.xy));
-		radiance *= f;
+		if (u_shadow_type == 4 && u_shadow_atlas_enabled != 0)
+		{
+			radiance *= LocalSpotAtlasShadow(shadow_atlas, shadow_rect, shadow_matrix, vs_pos);
+		}
+		else
+		{
+			vec4 sc = shadow_matrix * vec4(vs_pos, 1.0);
+			sc = sc / sc.w;
+			float f = sc.z > 1.0 || !ShadowUvInside(sc.xy) ? 1.0 : float(sc.z < ShadowDepth2D(shadow_map, sc.xy));
+			radiance *= f;
+		}
 	}
 	else if (u_shadow_type == 3)
 	{

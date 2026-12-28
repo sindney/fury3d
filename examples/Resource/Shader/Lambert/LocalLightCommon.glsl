@@ -57,3 +57,37 @@ float LocalSpotShadow(sampler2D shadowBuffer, mat4 shadowMatrix, vec3 surfacePos
 	if (shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy)) return 1.0;
 	return float(shadowCoord.z < ShadowDepth2D(shadowBuffer, shadowCoord.xy));
 }
+
+float LocalPointAtlasCompare(sampler2D shadowAtlas, vec4 blockRect, vec3 worldPos,
+	vec3 lightPos, float lightRadius, float bias)
+{
+	vec3 dir = worldPos - lightPos;
+	float current = length(dir);
+	if (current > lightRadius) return 1.0;
+	vec2 uv;
+	int face = ShadowAtlasPointFace(dir, uv);
+	if (!ShadowUvInside(uv)) return 1.0;
+	vec4 faceRect = ShadowAtlasPointFaceRect(shadowAtlas, blockRect, face);
+	float closest = ShadowDepthAtlas(shadowAtlas, faceRect, uv) * lightRadius;
+	return float(current - bias < closest);
+}
+
+float LocalPointAtlasShadow(sampler2D shadowAtlas, vec4 blockRect, mat4 shadowMatrix,
+	vec3 surfacePos, vec3 surfaceNormal, vec3 lightPos, float lightRadius)
+{
+	vec3 worldPos = (shadowMatrix * vec4(surfacePos, 1.0)).xyz;
+	vec3 worldN = normalize((shadowMatrix * vec4(surfaceNormal, 0.0)).xyz);
+	vec3 dir = worldPos - lightPos;
+	float ndl = max(dot(worldN, -normalize(dir)), 0.0);
+	float bias = 0.002 * (lightRadius / 10.0)
+		+ (lightRadius / 256.0) * 4.0 * (1.0 - ndl);
+	return LocalPointAtlasCompare(shadowAtlas, blockRect, worldPos, lightPos, lightRadius, bias);
+}
+
+float LocalSpotAtlasShadow(sampler2D shadowAtlas, vec4 rect, mat4 shadowMatrix, vec3 surfacePos)
+{
+	vec4 shadowCoord = shadowMatrix * vec4(surfacePos, 1.0);
+	shadowCoord = shadowCoord / shadowCoord.w;
+	if (shadowCoord.z > 1.0 || !ShadowUvInside(shadowCoord.xy)) return 1.0;
+	return float(shadowCoord.z < ShadowDepthAtlas(shadowAtlas, rect, shadowCoord.xy));
+}

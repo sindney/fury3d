@@ -69,7 +69,7 @@ namespace fury
 
 		virtual void UpdateSceneNode(const std::shared_ptr<SceneNode> &sceneNode);
 
-		virtual void GetRenderQuery(const Collidable &collider, const std::shared_ptr<RenderQuery> &renderQuery, bool clear = true) const;
+		virtual void GetRenderQuery(const Collidable &collider, const Vector4 &cameraPos, const std::shared_ptr<RenderQuery> &renderQuery, bool clear = true) const;
 
 		virtual void GetVisibleSceneNodes(const Collidable &collider, SceneNodes &sceneNodes, bool clear = true) const;
 

@@ -33,7 +33,7 @@ namespace fury
 
 	namespace
 	{
-		const char *kCompilerVersion = "slang-2026.19+spirv-cross-1.4.363.0-cluster-ab1";
+		const char *kCompilerVersion = "slang-2026.19+spirv-cross-7e4f1143-cluster-ab1";
 		constexpr char kD3D12DxcRevisionPin[] = "v1.10.2611";
 
 		constexpr bool ConstStrEq(const char *a, const char *b)
@@ -1107,15 +1107,7 @@ namespace fury
 			return true;
 		}
 
-#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC && defined(FURY_WITH_SLANG) && FURY_WITH_SLANG
-		const bool hostCompilerBuilt = true;
-#else
-		const bool hostCompilerBuilt = false;
-#endif
-		const bool packaged = options.packagedMode >= 0
-			? options.packagedMode != 0
-			: (AssetBackend::HasMountedPak() || !hostCompilerBuilt);
-		if (packaged || !hostCompilerBuilt)
+		const auto reportMissingArtifacts = [&]()
 		{
 			std::string missing;
 			for (const auto &item : problems)
@@ -1125,7 +1117,14 @@ namespace fury
 				" to cook signed DXIL and package the artifacts into the pak";
 			FURYE << error;
 			return false;
-		}
+		};
+
+#if PLATFORM_WINDOWS && defined(FURY_WITH_DXC) && FURY_WITH_DXC && defined(FURY_WITH_SLANG) && FURY_WITH_SLANG
+		const bool packaged = options.packagedMode >= 0
+			? options.packagedMode != 0
+			: AssetBackend::HasMountedPak();
+		if (packaged)
+			return reportMissingArtifacts();
 
 		++g_ShaderCompilerInvocations;
 		ShaderCompileInput compileInput = input;
@@ -1173,5 +1172,8 @@ namespace fury
 		compiled.ok = true;
 		out = std::move(compiled);
 		return true;
+#else
+		return reportMissingArtifacts();
+#endif
 	}
 }

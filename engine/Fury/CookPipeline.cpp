@@ -164,7 +164,7 @@ namespace fury
 					|| item.shader == "Resource/Shader/VisibilitySoftware.glsl")
 					return false;
 				return std::none_of(item.defines.begin(), item.defines.end(), [](const std::string &define) {
-					return define.compare(0, 11, "VISIBILITY_") == 0;
+					return define == "SHADOW_ATLAS" || define.compare(0, 11, "VISIBILITY_") == 0;
 				});
 			}
 			if (target != ShaderTarget::Metal)

@@ -103,6 +103,29 @@ namespace fury
 		float GetCsmSplitBlend() const;
 		void SetCsmSplitBlend(float blend);
 
+		// Local-light shadow budget and atlas tuning (r.shadow.*).
+		int GetShadowMaxPoint() const { return m_ShadowMaxPoint; }
+		void SetShadowMaxPoint(int value) { m_ShadowMaxPoint = value < 0 ? 0 : (value > 16 ? 16 : value); }
+
+		int GetShadowMaxSpot() const { return m_ShadowMaxSpot; }
+		void SetShadowMaxSpot(int value) { m_ShadowMaxSpot = value < 0 ? 0 : (value > 16 ? 16 : value); }
+
+		// Node name of the one directional light that casts shadows; empty
+		// selects the highest-intensity shadow-casting directional light.
+		const std::string &GetShadowDominantLight() const { return m_ShadowDominantLight; }
+		void SetShadowDominantLight(const std::string &name) { m_ShadowDominantLight = name; }
+
+		bool IsShadowMega() const { return m_ShadowMega; }
+		void SetShadowMega(bool value) { m_ShadowMega = value; }
+
+		// Atlas edge in texels: 1024, 2048, or 4096.
+		int GetShadowAtlasSize() const;
+		void SetShadowAtlasSize(int size);
+
+		// Frames between scheduled tile refreshes; 0 refreshes every frame.
+		int GetShadowUpdateInterval() const { return m_ShadowUpdateInterval; }
+		void SetShadowUpdateInterval(int value) { m_ShadowUpdateInterval = value < 0 ? 0 : (value > 64 ? 64 : value); }
+
 		// The 4 cascade far distances (cm view depth) for a camera with
 		// this near/far. THE split source: the shadow-map render and the
 		// light shader's cascade picker must both use these.
@@ -152,6 +175,12 @@ namespace fury
 		int m_CsmMapSize = 2048;
 		float m_ShadowFar = 20000.0f;    // cm; 0 = camera far
 		float m_CsmSplitBlend = 0.7f;    // 0 = linear, 1 = logarithmic
+		int m_ShadowMaxPoint = 4;
+		int m_ShadowMaxSpot = 4;
+		std::string m_ShadowDominantLight;
+		bool m_ShadowMega = true;
+		int m_ShadowAtlasSize = 4096;
+		int m_ShadowUpdateInterval = 8;
 		// Wind for WIND shader variants. Packed into u_wind_params as
 		// (dirX, dirZ, strength, frequency); strength is in cm at weight 1.
 		Vector4 m_WindParams = Vector4(1.0f, 0.0f, 1.0f, 1.0f);

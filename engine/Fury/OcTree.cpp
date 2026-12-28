@@ -128,19 +128,25 @@ namespace fury
 		AddSceneNode(sceneNode);
 	}
 
-	void OcTree::GetRenderQuery(const Collidable &collider, const std::shared_ptr<RenderQuery> &renderQuery, bool clear) const
+	void OcTree::GetRenderQuery(const Collidable &collider, const Vector4 &cameraPos, const std::shared_ptr<RenderQuery> &renderQuery, bool clear) const
 	{
 		if (clear)
 			renderQuery->Clear();
 
 		WalkScene(collider, [&](const SceneNode::Ptr &sceneNode)
 		{
-			if (sceneNode->GetComponent<Light>() != nullptr)
-				renderQuery->AddLight(sceneNode);
+			if (auto light = sceneNode->GetComponent<Light>())
+			{
+				const float cull = light->GetCullDistance();
+				if (cull <= 0.0f || light->GetType() == LightType::DIRECTIONAL
+					|| (sceneNode->GetWorldPosition() - cameraPos).Length() - light->GetEffectiveRadius() <= cull)
+					renderQuery->AddLight(sceneNode);
+			}
 
 			if (auto render = sceneNode->GetComponent<MeshRender>())
 			{
-				if (render->GetRenderable())
+				if (render->GetRenderable() && (render->GetCullDistance() <= 0.0f
+					|| sceneNode->GetWorldAABB().GetDistance(cameraPos) <= render->GetCullDistance()))
 					renderQuery->AddRenderable(sceneNode);
 			}
 
@@ -180,15 +186,16 @@ namespace fury
 
 		WalkScene(collider, [&](const SceneNode::Ptr &sceneNode)
 		{
+			// Instanced geometry takes precedence on dual-renderer nodes.
+			auto instanced = sceneNode->GetComponent<InstancedMeshRender>();
+			if (instanced != nullptr)
+			{
+				if (instanced->GetRenderable())
+					renderables.push_back(sceneNode);
+				return;
+			}
 			auto render = sceneNode->GetComponent<MeshRender>();
 			if (render != nullptr && render->GetRenderable())
-				renderables.push_back(sceneNode);
-
-			// The spot shadow pass queries renderables (not casters);
-			// instanced units must appear here too. Their cast_shadows
-			// flag is honored in the pass itself.
-			auto instanced = sceneNode->GetComponent<InstancedMeshRender>();
-			if (instanced != nullptr && instanced->GetRenderable())
 				renderables.push_back(sceneNode);
 		});
 	}
@@ -200,17 +207,16 @@ namespace fury
 
 		WalkScene(collider, [&](const SceneNode::Ptr &sceneNode)
 		{
-			auto render = sceneNode->GetComponent<MeshRender>();
-			// Per-instance shadow casting. MeshRender::GetCastShadows is
-			// the source of truth now -- the mesh's own flag is the
-			// asset-level default that's seeded into MeshRender on load
-			// but doesn't override per-instance toggles.
-			if (render != nullptr && render->GetRenderable() && render->GetCastShadows())
-				renderables.push_back(sceneNode);
-
-			// Instanced casters (ISM/HISM) honor their own flag.
+			// Instanced geometry takes precedence on dual-renderer nodes.
 			auto instanced = sceneNode->GetComponent<InstancedMeshRender>();
-			if (instanced != nullptr && instanced->GetRenderable() && instanced->GetCastShadows())
+			if (instanced != nullptr)
+			{
+				if (instanced->GetRenderable() && instanced->GetCastShadows())
+					renderables.push_back(sceneNode);
+				return;
+			}
+			auto render = sceneNode->GetComponent<MeshRender>();
+			if (render != nullptr && render->GetRenderable() && render->GetCastShadows())
 				renderables.push_back(sceneNode);
 		});
 	}

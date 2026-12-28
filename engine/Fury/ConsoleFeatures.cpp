@@ -125,6 +125,40 @@ namespace fury
 					"Shadow distance in cm; zero uses the camera far plane", "shadow", [](const float& value, std::string& error) {
 						if (value >= 0.0f) return true; error = "r.csm.far must be non-negative"; return false;
 					});
+				AddAccessor<int>(entries, "r.shadow.maxPoint",
+					[](int& value, std::string&) { value = Settings()->GetShadowMaxPoint(); return true; },
+					[](const int& value, std::string&) { Settings()->SetShadowMaxPoint(value); return true; }, 4,
+					"Shadow-casting point lights per frame", "shadow", [](const int& value, std::string& error) {
+						if (value >= 0 && value <= 16) return true; error = "r.shadow.maxPoint must be in 0..16"; return false;
+					});
+				AddAccessor<int>(entries, "r.shadow.maxSpot",
+					[](int& value, std::string&) { value = Settings()->GetShadowMaxSpot(); return true; },
+					[](const int& value, std::string&) { Settings()->SetShadowMaxSpot(value); return true; }, 4,
+					"Shadow-casting spot lights per frame", "shadow", [](const int& value, std::string& error) {
+						if (value >= 0 && value <= 16) return true; error = "r.shadow.maxSpot must be in 0..16"; return false;
+					});
+				AddAccessor<std::string>(entries, "r.shadow.dominantLight",
+					[](std::string& value, std::string&) { value = Settings()->GetShadowDominantLight(); return true; },
+					[](const std::string& value, std::string&) { Settings()->SetShadowDominantLight(value); return true; }, "",
+					"Node name of the directional light that casts shadows; empty selects by intensity", "shadow");
+				AddAccessor<bool>(entries, "r.shadow.mega",
+					[](bool& value, std::string&) { value = Settings()->IsShadowMega(); return true; },
+					[](const bool& value, std::string&) { Settings()->SetShadowMega(value); return true; }, true,
+					"Render local-light shadows into one atlas", "shadow");
+				AddAccessor<int>(entries, "r.shadow.atlasSize",
+					[](int& value, std::string&) { value = Settings()->GetShadowAtlasSize(); return true; },
+					[](const int& value, std::string&) { Settings()->SetShadowAtlasSize(value); return true; }, 4096,
+					"Shadow atlas edge in texels", "shadow", [](const int& value, std::string& error) {
+						if (value == 1024 || value == 2048 || value == 4096) return true;
+						error = "r.shadow.atlasSize must be 1024, 2048, or 4096"; return false;
+					});
+				AddAccessor<int>(entries, "r.shadow.updateInterval",
+					[](int& value, std::string&) { value = Settings()->GetShadowUpdateInterval(); return true; },
+					[](const int& value, std::string&) { Settings()->SetShadowUpdateInterval(value); return true; }, 8,
+					"Frames between scheduled shadow tile refreshes; 0 refreshes every frame", "shadow",
+					[](const int& value, std::string& error) {
+						if (value >= 0 && value <= 64) return true; error = "r.shadow.updateInterval must be in 0..64"; return false;
+					});
 				AddAccessor<bool>(entries, "r.hdr",
 					[](bool& value, std::string&) { value = Settings()->IsHDR(); return true; },
 					[](const bool& value, std::string& error) { return SetHDR(value, error); }, false,
