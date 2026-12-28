@@ -33,7 +33,7 @@ namespace fury
 
 	namespace
 	{
-		const char *kCompilerVersion = "slang-2026.19+spirv-cross-1.4.363.0-cluster-ab1";
+		const char *kCompilerVersion = "slang-2026.19+spirv-cross-7e4f1143-cluster-ab1";
 		constexpr char kD3D12DxcRevisionPin[] = "v1.10.2611";
 
 		constexpr bool ConstStrEq(const char *a, const char *b)

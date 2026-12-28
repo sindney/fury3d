@@ -33,7 +33,7 @@
 	url = https://github.com/apple/metal-cpp
 [submodule "engine/ThirdParty/SPIRV-Cross"]
 	path = engine/ThirdParty/SPIRV-Cross
-	url = https://github.com/KhronosGroup/SPIRV-Cross
+	url = https://github.com/sindney/SPIRV-Cross.git
 [submodule "engine/ThirdParty/imgui-node-editor"]
 	path = engine/ThirdParty/imgui-node-editor
 	url = https://github.com/thedmd/imgui-node-editor.git
