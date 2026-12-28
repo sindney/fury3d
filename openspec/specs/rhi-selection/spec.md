@@ -6,7 +6,7 @@ Startup selection of the active RHI backend: the resolution chain across CLI arg
 ## Requirements
 ### Requirement: The RHI backend SHALL be selectable at startup through a defined resolution chain
 
-Native backend selection SHALL resolve at engine startup through the config layers, first source winning: `--rhi=<backend>` CLI arg, `FURY_RHI` environment variable, the boot scene's config value for `r.rhi`, the Lua `Engine.run` `rhi` default override, `Config/DefaultEngine.json`, `Resource/Config/BaseEngine.json`, and platform default (`opengl`). Native names SHALL be `opengl`, `vulkan`, `metal`, and `webgpu`, subject to the runtime/editor/platform matrix. Native unknown or unsupported values SHALL warn and resolve to the native default. There SHALL be no runtime switching; changing the backend takes effect on next launch. There SHALL be no editor ini or global settings source.
+Native backend selection SHALL resolve at engine startup through the config layers, first source winning: `--rhi=<backend>` CLI arg, `FURY_RHI` environment variable, the boot scene's config value for `r.rhi`, the Lua `Engine.run` `rhi` default override, `Config/DefaultEngine.json`, `Resource/Config/BaseEngine.json`, and platform default (`opengl`). Native names SHALL be `opengl`, `vulkan`, `metal`, `webgpu`, and `d3d12`, subject to the runtime/editor/platform matrix. Native unknown or unsupported values SHALL warn and resolve to the native default. There SHALL be no runtime switching; changing the backend takes effect on next launch. There SHALL be no editor ini or global settings source.
 
 Browser builds SHALL support only `webgpu`, resolve it as the default before asynchronous device creation, and ignore lower-priority native config values with a diagnostic. Browser query APIs SHALL report `webgpu` after successful device creation and `none` while startup is pending or after failure. Browser startup SHALL NOT select or construct an OpenGL backend.
 
@@ -21,6 +21,11 @@ Browser builds SHALL support only `webgpu`, resolve it as the default before asy
 
 - **WHEN** `fury` launches with `--rhi=webgpu` on a supported host with the backend compiled in
 - **THEN** WebGPU is selected before device creation and the active-backend query reports `webgpu`
+
+#### Scenario: Native Windows selects D3D12
+
+- **WHEN** `fury` or `furye` launches with `--rhi=d3d12` on Windows with the backend compiled in
+- **THEN** D3D12 is selected before device creation and the active-backend query reports `d3d12`
 
 #### Scenario: Browser defaults to WebGPU
 
@@ -66,7 +71,7 @@ Browser builds SHALL support only `webgpu`, resolve it as the default before asy
 
 ### Requirement: Each platform SHALL expose a defined backend support matrix
 
-The supported/selectable native runtime backends SHALL be: Windows `opengl, vulkan, webgpu`; macOS `opengl, vulkan, metal, webgpu`; Linux `opengl, vulkan`. Native editor backends SHALL remain Windows `opengl, vulkan` and macOS `opengl, vulkan, metal` (WebGPU remains runtime-only for native). Browser runtime SHALL expose exactly `webgpu` and SHALL have no editor matrix. Game UIs SHALL list only the current executable/platform's compiled-in backends. A backend compiled out via CMake (`FURY_RHI_VULKAN=OFF`, `FURY_RHI_METAL=OFF`, `FURY_RHI_WEBGPU=OFF`) SHALL be treated as unsupported.
+The supported/selectable native runtime backends SHALL be: Windows `opengl, vulkan, d3d12, webgpu`; macOS `opengl, vulkan, metal, webgpu`; Linux `opengl, vulkan`. Native editor backends SHALL be Windows `opengl, vulkan, d3d12` and macOS `opengl, vulkan, metal` (WebGPU remains runtime-only for native). Browser runtime SHALL expose exactly `webgpu` and SHALL have no editor matrix. Game UIs SHALL list only the current executable/platform's compiled-in backends. A backend compiled out via CMake (`FURY_RHI_VULKAN=OFF`, `FURY_RHI_METAL=OFF`, `FURY_RHI_WEBGPU=OFF`, `FURY_RHI_D3D12=OFF`) SHALL be treated as unsupported.
 
 #### Scenario: Browser supported list contains one entry
 
@@ -80,8 +85,18 @@ The supported/selectable native runtime backends SHALL be: Windows `opengl, vulk
 
 #### Scenario: Windows native runtime includes WebGPU
 
-- **WHEN** the native Windows runtime query runs with WebGPU compiled in
+- **WHEN** the native Windows runtime query runs with WebGPU compiled in and D3D12 compiled out
 - **THEN** it offers exactly `opengl`, `vulkan`, and `webgpu`
+
+#### Scenario: Windows native runtime includes D3D12 and WebGPU
+
+- **WHEN** the native Windows runtime query runs with all supported backends compiled in
+- **THEN** it offers exactly `opengl`, `vulkan`, `d3d12`, and `webgpu`
+
+#### Scenario: Windows native editor includes D3D12
+
+- **WHEN** the native Windows editor settings RHI dropdown opens with D3D12 compiled in
+- **THEN** it offers exactly `opengl`, `vulkan`, and `d3d12`
 
 #### Scenario: Editor rejects runtime-only WebGPU
 

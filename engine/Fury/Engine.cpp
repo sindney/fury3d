@@ -1222,7 +1222,12 @@ void main()
 				HandleEvent(event, window);
 			}
 			if (GRHIDevice != nullptr)
-				GRHIDevice->SetBackbufferSize(window.GetDrawableSize());
+			{
+				const WindowSize size = window.GetDrawableSize();
+				renderThreadInst.EnqueueJob([size]() {
+					if (GRHIDevice != nullptr) GRHIDevice->SetBackbufferSize(size);
+				});
+			}
 
 #if PLATFORM_MACOS
 			// Grabbed-cursor look input on macOS: polled raw HID deltas

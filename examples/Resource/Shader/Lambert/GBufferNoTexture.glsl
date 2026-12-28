@@ -71,6 +71,10 @@ flat out uint out_cluster_level;
 #endif
 #endif
 
+#if defined(CLUSTER_BASE_INSTANCE) && defined(D3D12_ROOT_INSTANCE)
+layout(push_constant) uniform VisibleRecordRoot { uint visible_record_id; };
+#endif
+
 uniform mat4 projection_matrix;
 uniform mat4 invert_view_matrix;
 uniform mat4 world_matrix;
@@ -85,9 +89,22 @@ void main()
 	bone_matrix += bone_matrices[bone_ids[3]] * (1.0f - bone_weights[0] - bone_weights[1] - bone_weights[2]);
 	vec4 worldPos = world_matrix * bone_matrix * vec4(vertex_position, 1.0);
 	out_normal = normalize(invert_view_matrix * world_matrix * bone_matrix * vec4(vertex_normal, 0.0)).xyz;
+#if defined(CLUSTER_BASE_INSTANCE)
+	#ifdef D3D12_ROOT_INSTANCE
+		ClusterVisibleRecord clusterRecord = records[visible_record_id];
+	#else
+		ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#endif
+	out_cluster_id = clusterRecord.clusterID;
+	out_cluster_level = clusters[clusterRecord.clusterID].level;
+#endif
 #else
 #if defined(CLUSTER_BASE_INSTANCE)
-	ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#ifdef D3D12_ROOT_INSTANCE
+		ClusterVisibleRecord clusterRecord = records[visible_record_id];
+	#else
+		ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#endif
 	out_cluster_id = clusterRecord.clusterID;
 	out_cluster_level = clusters[clusterRecord.clusterID].level;
 	mat4 worldMat = instances[clusterRecord.instanceID].world;

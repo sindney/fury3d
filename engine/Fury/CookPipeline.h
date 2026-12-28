@@ -30,7 +30,7 @@ namespace fury
 		// "" -> <scenePath-without-ext>.cook.json when that file exists.
 		std::string overridesPath = "";
 
-		// Comma-separated opengl,vulkan,metal,webgpu list; "" -> host editor backends.
+		// Comma-separated opengl,vulkan,metal,webgpu,d3d12 list; "" -> host editor backends.
 		std::string rhi = "";
 
 		bool verbose = false;
@@ -57,6 +57,9 @@ namespace fury
 	// ktx CLI invocations performed by the last CookSceneAssets call
 	// (3 per cooked texture); stays 0 on a full DDC hit. Test hook.
 	extern FURY_API int g_CookKtxInvocations;
+
+	// Validates --rhi without loading a scene or compiling shaders.
+	FURY_API bool ValidateCookRhiOption(const std::string &rhi, std::string &error);
 
 	// Compiles the scene/default pipeline shader matrix without writing assets.
 	FURY_API CookResult ValidateSceneShaders(const std::shared_ptr<Scene>& scene, const std::string& rhi);

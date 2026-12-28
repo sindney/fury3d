@@ -5,7 +5,7 @@
 
 #include "Fury/RHI/RHIDevice.h"
 
-// CMake defines FURY_RHI_VULKAN / FURY_RHI_METAL / FURY_RHI_WEBGPU; default off when absent.
+// CMake defines FURY_RHI_VULKAN / FURY_RHI_METAL / FURY_RHI_WEBGPU / FURY_RHI_D3D12; default off when absent.
 #ifndef FURY_RHI_VULKAN
 	#define FURY_RHI_VULKAN 0
 #endif
@@ -14,6 +14,9 @@
 #endif
 #ifndef FURY_RHI_WEBGPU
 	#define FURY_RHI_WEBGPU 0
+#endif
+#ifndef FURY_RHI_D3D12
+	#define FURY_RHI_D3D12 0
 #endif
 
 namespace fury
@@ -28,7 +31,7 @@ namespace fury
 		// Built into the binary (CMake options), independent of platform support.
 		FURY_API bool IsBackendCompiled(RHIBackend backend);
 
-		// Compiled AND supported on this platform (win: gl+vk, mac: gl+vk+metal, linux: gl+vk).
+		// Compiled AND supported on this platform/build.
 		FURY_API bool IsBackendSupported(RHIBackend backend);
 
 		FURY_API std::vector<RHIBackend> GetSupportedBackends();

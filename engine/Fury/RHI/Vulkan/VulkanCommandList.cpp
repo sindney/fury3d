@@ -15,6 +15,11 @@ namespace fury
 {
 	namespace
 	{
+		constexpr unsigned int kMaxDescriptorPoolScale = 64;
+		constexpr uint64_t kDescriptorSetIdleFrames = 8;
+		constexpr size_t kInitialUniformRingSize = 1u << 20;
+		constexpr unsigned int kMaxDynamicOffsets = 16;
+
 		bool ClearColor(ClearMode mode)
 		{
 			return mode == ClearMode::COLOR || mode == ClearMode::COLOR_DEPTH
@@ -31,11 +36,27 @@ namespace fury
 		{
 			switch (type)
 			{
-			case VulkanShaderResourceType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			case VulkanShaderResourceType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			case VulkanShaderResourceType::SampledImage: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			case VulkanShaderResourceType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			}
-			return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+		}
+
+		template <typename T> uint64_t HandleKey(T handle)
+		{
+			return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle));
+		}
+
+		uint64_t HashDescriptorValues(const std::vector<uint64_t> &values)
+		{
+			uint64_t hash = 1469598103934665603ull;
+			for (uint64_t value : values)
+			{
+				hash ^= value;
+				hash *= 1099511628211ull;
+			}
+			return hash;
 		}
 	}
 
@@ -52,18 +73,103 @@ namespace fury
 	VulkanCommandList::VulkanCommandList(RHIVulkanDevice *device)
 		: m_Device(device)
 	{
+		VkPhysicalDeviceProperties properties = {};
+		vkGetPhysicalDeviceProperties(m_Device->GetPhysicalDevice(), &properties);
+		m_UniformRingAlign = std::max<size_t>(properties.limits.minUniformBufferOffsetAlignment, 1);
+		if (!CreateDescriptorPool(1))
+			FURYE << "VulkanCommandList: descriptor pool creation failed";
+	}
+
+	bool VulkanCommandList::CreateDescriptorPool(unsigned int scale)
+	{
 		VkDescriptorPoolSize sizes[3] = {
-			{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192 },
-			{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192 },
-			{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048 }
+			{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2048 * scale },
+			{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192 * scale },
+			{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048 * scale }
 		};
 		VkDescriptorPoolCreateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 		info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-		info.maxSets = 16384;
+		info.maxSets = 2048 * scale;
 		info.poolSizeCount = 3;
 		info.pPoolSizes = sizes;
-		if (vkCreateDescriptorPool(m_Device->GetDevice(), &info, nullptr, &m_DescriptorPool) != VK_SUCCESS)
-			FURYE << "VulkanCommandList: descriptor pool creation failed";
+		DescriptorPool pool;
+		pool.Scale = scale;
+		pool.LastUsedFrame = m_FrameIndex;
+		if (vkCreateDescriptorPool(m_Device->GetDevice(), &info, nullptr, &pool.Pool) != VK_SUCCESS)
+			return false;
+		m_DescriptorPools.push_back(pool);
+		return true;
+	}
+
+	bool VulkanCommandList::AllocateDescriptorSet(VkDescriptorSetLayout layout, VkDescriptorSet &out, VkDescriptorPool &pool)
+	{
+		VkDescriptorSetAllocateInfo allocate = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+		allocate.descriptorSetCount = 1;
+		allocate.pSetLayouts = &layout;
+		const VkDevice device = m_Device->GetDevice();
+		for (size_t i = m_DescriptorPools.size(); i-- > 0;)
+		{
+			allocate.descriptorPool = m_DescriptorPools[i].Pool;
+			if (vkAllocateDescriptorSets(device, &allocate, &out) != VK_SUCCESS)
+				continue;
+			m_DescriptorPools[i].LastUsedFrame = m_FrameIndex;
+			++m_DescriptorPools[i].LiveSets;
+			pool = m_DescriptorPools[i].Pool;
+			return true;
+		}
+		const unsigned int scale = (m_DescriptorPools.empty() ? 1 : m_DescriptorPools.back().Scale) * 2;
+		if (scale > kMaxDescriptorPoolScale || !CreateDescriptorPool(scale))
+			return false;
+		allocate.descriptorPool = m_DescriptorPools.back().Pool;
+		if (vkAllocateDescriptorSets(device, &allocate, &out) != VK_SUCCESS)
+			return false;
+		++m_DescriptorPools.back().LiveSets;
+		pool = m_DescriptorPools.back().Pool;
+		return true;
+	}
+
+	void VulkanCommandList::FreeDescriptorSet(const DescriptorSetEntry &entry)
+	{
+		vkFreeDescriptorSets(m_Device->GetDevice(), entry.Pool, 1, &entry.Set);
+		for (auto &pool : m_DescriptorPools)
+		{
+			if (pool.Pool != entry.Pool)
+				continue;
+			--pool.LiveSets;
+			break;
+		}
+	}
+
+	// Sets and pools unused for kDescriptorSetIdleFrames are released.
+	void VulkanCommandList::TrimDescriptorSets()
+	{
+		for (auto it = m_DescriptorSets.begin(); it != m_DescriptorSets.end();)
+		{
+			auto &entries = it->second;
+			for (size_t i = 0; i < entries.size();)
+			{
+				if (m_FrameIndex - entries[i].LastUsedFrame < kDescriptorSetIdleFrames)
+				{
+					++i;
+					continue;
+				}
+				FreeDescriptorSet(entries[i]);
+				entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
+			}
+			if (entries.empty()) it = m_DescriptorSets.erase(it);
+			else ++it;
+		}
+		for (size_t i = 0; i < m_DescriptorPools.size();)
+		{
+			auto &pool = m_DescriptorPools[i];
+			if (pool.LiveSets == 0 && m_FrameIndex - pool.LastUsedFrame >= kDescriptorSetIdleFrames)
+			{
+				vkDestroyDescriptorPool(m_Device->GetDevice(), pool.Pool, nullptr);
+				m_DescriptorPools.erase(m_DescriptorPools.begin() + static_cast<std::ptrdiff_t>(i));
+				continue;
+			}
+			++i;
+		}
 	}
 
 	VulkanCommandList::~VulkanCommandList()
@@ -76,31 +182,31 @@ namespace fury
 		{
 			if (kv.second.Pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, kv.second.Pipeline, nullptr);
 			if (kv.second.Layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, kv.second.Layout, nullptr);
-			for (VkDescriptorSetLayout layout : kv.second.SetLayouts)
-				if (layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, layout, nullptr);
 		}
 		for (auto &kv : m_ComputePipelines)
 		{
 			if (kv.second.Pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, kv.second.Pipeline, nullptr);
 			if (kv.second.Layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, kv.second.Layout, nullptr);
-			if (kv.second.SetLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, kv.second.SetLayout, nullptr);
 		}
-		if (m_DescriptorPool != VK_NULL_HANDLE)
-			vkDestroyDescriptorPool(device, m_DescriptorPool, nullptr);
+		for (auto &kv : m_SetLayouts)
+			for (VkDescriptorSetLayout layout : kv.second.Layouts)
+				if (layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, layout, nullptr);
+		for (auto &pool : m_DescriptorPools)
+			if (pool.Pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, pool.Pool, nullptr);
 	}
 
 	void VulkanCommandList::OnBeginFrame()
 	{
 		EndRendering();
+		++m_FrameIndex;
 		m_FrameRetain.clear();
-		for (auto &buffer : m_GlobalsBuffers)
-			if (buffer != nullptr) buffer->ReleaseRetired();
+		m_RetiredUniformRings.clear();
+		m_UniformRingOffset = 0;
+		TrimDescriptorSets();
 		m_TargetStack.clear();
 		m_Targets = nullptr;
 		m_Backbuffer = false;
 		m_Rendering = false;
-		if (m_DescriptorPool != VK_NULL_HANDLE)
-			vkResetDescriptorPool(m_Device->GetDevice(), m_DescriptorPool, 0);
 	}
 
 	void VulkanCommandList::OnEndFrame()
@@ -446,8 +552,6 @@ namespace fury
 	{
 		if (m_CurrentModule == module)
 			return;
-		for (int stage = 0; stage < 2; ++stage)
-			Retain(m_GlobalsBuffers[stage]);
 		m_CurrentModule = module;
 		for (int stage = 0; stage < 2; ++stage)
 		{
@@ -455,21 +559,39 @@ namespace fury
 			m_GlobalsShadow[stage] = globals.defaultValues;
 			if (m_GlobalsShadow[stage].size() < globals.blockSize)
 				m_GlobalsShadow[stage].resize(globals.blockSize, 0);
-			m_GlobalsBuffers[stage] = nullptr;
-			if (globals.HasBlock())
-			{
-				RHIBufferDesc desc;
-				const bool computeOnly = module->GetVertexModule() == VK_NULL_HANDLE;
-				desc.Name = module->GetName() + (computeOnly ? " compute globals"
-					: stage == 0 ? " vertex globals" : " fragment globals");
-				desc.Type = RHIBufferType::UNIFORM;
-				desc.Usage = RHIBufferUsage::DYNAMIC;
-				desc.Size = globals.blockSize;
-				m_GlobalsBuffers[stage] = VulkanBuffer::Create(m_Device->GetDevice(), m_Device->GetAllocator(), desc, m_GlobalsShadow[stage].data());
-				Retain(m_GlobalsBuffers[stage]);
-			}
+			m_GlobalsBlockSize[stage] = globals.HasBlock() ? globals.blockSize : 0;
 		}
 		InvalidatePipeline();
+	}
+
+	// Copies the stage's globals block into the next ring slot.
+	void VulkanCommandList::WriteGlobals(unsigned int stage)
+	{
+		const size_t size = std::min(m_GlobalsBlockSize[stage], m_GlobalsShadow[stage].size());
+		if (size == 0)
+			return;
+		const size_t aligned = (size + m_UniformRingAlign - 1) & ~(m_UniformRingAlign - 1);
+		if (m_UniformRing == nullptr || m_UniformRingOffset + aligned > m_UniformRing->GetCapacity())
+		{
+			RHIBufferDesc desc;
+			desc.Name = "Vulkan uniform ring";
+			desc.Type = RHIBufferType::UNIFORM;
+			desc.Usage = RHIBufferUsage::DYNAMIC;
+			desc.Size = std::max(m_UniformRing != nullptr ? m_UniformRing->GetCapacity() * 2 : kInitialUniformRingSize, aligned);
+			VulkanBufferRef ring = VulkanBuffer::Create(m_Device->GetDevice(), m_Device->GetAllocator(), desc, nullptr);
+			if (ring == nullptr || ring->GetMappedData() == nullptr)
+				return;
+			// The replaced ring stays alive for the rest of the frame: sets
+			// recorded earlier in it are still referenced.
+			if (m_UniformRing != nullptr)
+				m_RetiredUniformRings.push_back(std::move(m_UniformRing));
+			m_UniformRing = std::move(ring);
+			m_UniformRingOffset = 0;
+		}
+		std::memcpy(static_cast<unsigned char *>(m_UniformRing->GetMappedData()) + m_UniformRingOffset,
+			m_GlobalsShadow[stage].data(), size);
+		m_GlobalsOffsets[stage] = static_cast<uint32_t>(m_UniformRingOffset);
+		m_UniformRingOffset += aligned;
 	}
 
 	void VulkanCommandList::SetPipeline(const RHIGraphicsPipelineRef &pipeline)
@@ -841,27 +963,11 @@ namespace fury
 		PipelineEntry entry;
 		entry.Module = m_CurrentModule;
 		VkDevice device = m_Device->GetDevice();
-		for (unsigned int set = 0; set < 2; ++set)
-		{
-			std::vector<VkDescriptorSetLayoutBinding> bindings;
-			for (size_t i = 0; i < m_CurrentModule->ResourceCount(); ++i)
-			{
-				const auto &resource = m_CurrentModule->GetResource(i);
-				if (resource.set != set)
-					continue;
-				VkDescriptorSetLayoutBinding binding = {};
-				binding.binding = resource.binding;
-				binding.descriptorType = DescriptorType(resource.type);
-				binding.descriptorCount = std::max(1u, resource.arraySize);
-				binding.stageFlags = resource.stages;
-				bindings.push_back(binding);
-			}
-			VkDescriptorSetLayoutCreateInfo layoutInfo = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			layoutInfo.bindingCount = static_cast<unsigned int>(bindings.size());
-			layoutInfo.pBindings = bindings.data();
-			if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &entry.SetLayouts[set]) != VK_SUCCESS)
-				return false;
-		}
+		const VkDescriptorSetLayout *setLayouts = GetSetLayouts(m_CurrentModule);
+		if (setLayouts == nullptr)
+			return false;
+		entry.SetLayouts[0] = setLayouts[0];
+		entry.SetLayouts[1] = setLayouts[1];
 		VkPipelineLayoutCreateInfo pipelineLayoutInfo = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 		pipelineLayoutInfo.setLayoutCount = 2;
 		pipelineLayoutInfo.pSetLayouts = entry.SetLayouts;
@@ -988,8 +1094,140 @@ namespace fury
 		return m_ConstantsBuffer.get();
 	}
 
-	void VulkanCommandList::WriteSetDescriptors(const VulkanShaderModuleRef &module, VkDescriptorSet set, unsigned int setIndex)
+	const VkDescriptorSetLayout *VulkanCommandList::GetSetLayouts(const VulkanShaderModuleRef &module)
 	{
+		auto existing = m_SetLayouts.find(module.get());
+		if (existing != m_SetLayouts.end())
+			return existing->second.Layouts;
+
+		ModuleSetLayouts entry;
+		entry.Module = module;
+		VkDevice device = m_Device->GetDevice();
+		for (unsigned int set = 0; set < 2; ++set)
+		{
+			std::vector<VkDescriptorSetLayoutBinding> bindings;
+			for (size_t i = 0; i < module->ResourceCount(); ++i)
+			{
+				const auto &resource = module->GetResource(i);
+				if (resource.set != set)
+					continue;
+				VkDescriptorSetLayoutBinding binding = {};
+				binding.binding = resource.binding;
+				binding.descriptorType = DescriptorType(resource.type);
+				binding.descriptorCount = std::max(1u, resource.arraySize);
+				binding.stageFlags = resource.stages;
+				bindings.push_back(binding);
+			}
+			VkDescriptorSetLayoutCreateInfo layoutInfo = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+			layoutInfo.bindingCount = static_cast<unsigned int>(bindings.size());
+			layoutInfo.pBindings = bindings.data();
+			if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &entry.Layouts[set]) != VK_SUCCESS)
+			{
+				for (unsigned int created = 0; created < set; ++created)
+					vkDestroyDescriptorSetLayout(device, entry.Layouts[created], nullptr);
+				return nullptr;
+			}
+		}
+		return m_SetLayouts.emplace(module.get(), std::move(entry)).first->second.Layouts;
+	}
+
+	const VulkanTextureRef *VulkanCommandList::FindBoundTexture(const VulkanShaderResource &resource, unsigned int element) const
+	{
+		m_LookupName.assign(resource.name);
+		m_LookupName += '[';
+		m_LookupName += std::to_string(element);
+		m_LookupName += ']';
+		auto found = m_Textures.find(m_LookupName);
+		if (found == m_Textures.end())
+			found = m_Textures.find(resource.name);
+		return found != m_Textures.end() && found->second != nullptr ? &found->second : nullptr;
+	}
+
+	const VulkanBufferRef *VulkanCommandList::FindBoundBuffer(const VulkanShaderResource &resource) const
+	{
+		auto named = m_NamedStorageBuffers.find(resource.name);
+		if (named != m_NamedStorageBuffers.end())
+			return &named->second;
+		auto numeric = m_StorageBuffers.find(resource.binding);
+		return numeric != m_StorageBuffers.end() ? &numeric->second : nullptr;
+	}
+
+	// Descriptor sets are keyed by what they bind and reused across draws
+	// and frames; only a new binding combination allocates and writes one.
+	bool VulkanCommandList::GetDescriptorSet(const VulkanShaderModuleRef &module, unsigned int setIndex,
+		VkDescriptorSetLayout layout, VkDescriptorSet &out)
+	{
+		m_KeyValues.clear();
+		m_KeyValues.push_back(HandleKey(layout));
+		for (size_t i = 0; i < module->ResourceCount(); ++i)
+		{
+			const auto &resource = module->GetResource(i);
+			if (resource.set != setIndex)
+				continue;
+			m_KeyValues.push_back(resource.binding);
+			m_KeyValues.push_back(static_cast<uint64_t>(resource.type));
+			if (resource.type == VulkanShaderResourceType::SampledImage)
+			{
+				const unsigned int count = std::max(1u, resource.arraySize);
+				for (unsigned int element = 0; element < count; ++element)
+				{
+					const VulkanTextureRef *texture = FindBoundTexture(resource, element);
+					m_KeyValues.push_back(texture != nullptr ? HandleKey((*texture)->GetView()) : 0);
+					m_KeyValues.push_back(texture != nullptr ? HandleKey((*texture)->GetSampler()) : 0);
+				}
+				continue;
+			}
+			if (resource.type == VulkanShaderResourceType::UniformBuffer)
+			{
+				m_KeyValues.push_back(m_UniformRing != nullptr ? HandleKey(m_UniformRing->Get()) : 0);
+				m_KeyValues.push_back(m_GlobalsBlockSize[setIndex]);
+				continue;
+			}
+			const VulkanBufferRef *buffer = FindBoundBuffer(resource);
+			m_KeyValues.push_back(buffer != nullptr ? HandleKey((*buffer)->Get()) : 0);
+			m_KeyValues.push_back(buffer != nullptr ? (*buffer)->GetDesc().Size : 0);
+		}
+
+		const uint64_t hash = HashDescriptorValues(m_KeyValues);
+		auto found = m_DescriptorSets.find(hash);
+		if (found != m_DescriptorSets.end())
+		{
+			for (auto &entry : found->second)
+			{
+				if (entry.Values != m_KeyValues)
+					continue;
+				entry.LastUsedFrame = m_FrameIndex;
+				out = entry.Set;
+				return true;
+			}
+		}
+
+		DescriptorSetEntry entry;
+		entry.Values = m_KeyValues;
+		entry.LastUsedFrame = m_FrameIndex;
+		if (!AllocateDescriptorSet(layout, entry.Set, entry.Pool))
+			return false;
+		WriteSetDescriptors(module, entry.Set, setIndex, entry);
+		out = entry.Set;
+		m_DescriptorSets[hash].push_back(std::move(entry));
+		return true;
+	}
+
+	void VulkanCommandList::WriteSetDescriptors(const VulkanShaderModuleRef &module, VkDescriptorSet set,
+		unsigned int setIndex, DescriptorSetEntry &entry)
+	{
+		std::vector<VkWriteDescriptorSet> writes;
+		std::vector<VkDescriptorBufferInfo> buffers;
+		std::vector<VkDescriptorImageInfo> images;
+		buffers.reserve(module->ResourceCount());
+		size_t imageCount = 0;
+		for (size_t i = 0; i < module->ResourceCount(); ++i)
+		{
+			const auto &resource = module->GetResource(i);
+			if (resource.set == setIndex && resource.type == VulkanShaderResourceType::SampledImage)
+				imageCount += std::max(1u, resource.arraySize);
+		}
+		images.reserve(imageCount);
 		for (size_t i = 0; i < module->ResourceCount(); ++i)
 		{
 			const auto &resource = module->GetResource(i);
@@ -1000,43 +1238,47 @@ namespace fury
 			write.dstBinding = resource.binding;
 			write.descriptorType = DescriptorType(resource.type);
 			write.descriptorCount = std::max(1u, resource.arraySize);
-			VkDescriptorBufferInfo bufferInfo = {};
-			std::vector<VkDescriptorImageInfo> images;
 			if (resource.type == VulkanShaderResourceType::SampledImage)
 			{
-				images.resize(write.descriptorCount);
+				const size_t firstImage = images.size();
+				const size_t firstTexture = entry.Textures.size();
 				bool complete = true;
 				for (unsigned int element = 0; element < write.descriptorCount; ++element)
 				{
-					auto found = m_Textures.find(resource.name + "[" + std::to_string(element) + "]");
-					if (found == m_Textures.end()) found = m_Textures.find(resource.name);
-					if (found == m_Textures.end() || found->second == nullptr)
+					const VulkanTextureRef *texture = FindBoundTexture(resource, element);
+					if (texture == nullptr)
 					{
 						complete = false;
 						break;
 					}
-					auto &image = images[element];
-					image.sampler = found->second->GetSampler();
-					image.imageView = found->second->GetView();
+					VkDescriptorImageInfo image = {};
+					image.sampler = (*texture)->GetSampler();
+					image.imageView = (*texture)->GetView();
 					image.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+					images.push_back(image);
+					entry.Textures.push_back(*texture);
 				}
-				if (!complete) continue;
-				write.pImageInfo = images.data();
+				if (!complete)
+				{
+					images.resize(firstImage);
+					entry.Textures.resize(firstTexture);
+					continue;
+				}
+				write.pImageInfo = images.data() + firstImage;
 			}
 			else
 			{
 				VulkanBufferRef buffer;
 				if (resource.type == VulkanShaderResourceType::UniformBuffer)
-					buffer = m_GlobalsBuffers[resource.set];
+				{
+					if (m_UniformRing != nullptr && m_GlobalsBlockSize[setIndex] > 0)
+						buffer = m_UniformRing;
+				}
 				else
 				{
-					auto named = m_NamedStorageBuffers.find(resource.name);
-					if (named != m_NamedStorageBuffers.end()) buffer = named->second;
-					else
-					{
-						auto numeric = m_StorageBuffers.find(resource.binding);
-						if (numeric != m_StorageBuffers.end()) buffer = numeric->second;
-					}
+					const VulkanBufferRef *bound = FindBoundBuffer(resource);
+					if (bound != nullptr)
+						buffer = *bound;
 				}
 				if (buffer == nullptr)
 				{
@@ -1048,13 +1290,43 @@ namespace fury
 					}
 					continue;
 				}
+				VkDescriptorBufferInfo bufferInfo = {};
 				bufferInfo.buffer = buffer->Get();
 				bufferInfo.offset = 0;
-				bufferInfo.range = buffer->GetDesc().Size;
-				write.pBufferInfo = &bufferInfo;
+				bufferInfo.range = resource.type == VulkanShaderResourceType::UniformBuffer
+					? m_GlobalsBlockSize[setIndex] : buffer->GetDesc().Size;
+				buffers.push_back(bufferInfo);
+				write.pBufferInfo = &buffers.back();
+				entry.Buffers.push_back(std::move(buffer));
 			}
-			vkUpdateDescriptorSets(m_Device->GetDevice(), 1, &write, 0, nullptr);
+			writes.push_back(write);
 		}
+		if (!writes.empty())
+			vkUpdateDescriptorSets(m_Device->GetDevice(), static_cast<unsigned int>(writes.size()), writes.data(), 0, nullptr);
+	}
+
+	// Dynamic offsets in bind order: by set, then by binding within the set.
+	unsigned int VulkanCommandList::CollectDynamicOffsets(const VulkanShaderModuleRef &module, unsigned int setCount, uint32_t *out) const
+	{
+		unsigned int count = 0;
+		for (unsigned int set = 0; set < setCount; ++set)
+		{
+			std::pair<uint32_t, uint32_t> bindings[kMaxDynamicOffsets];
+			unsigned int found = 0;
+			for (size_t i = 0; i < module->ResourceCount(); ++i)
+			{
+				const auto &resource = module->GetResource(i);
+				if (resource.set != set || resource.type != VulkanShaderResourceType::UniformBuffer
+					|| found == kMaxDynamicOffsets)
+					continue;
+				bindings[found++] = { resource.binding, m_GlobalsOffsets[set] };
+			}
+			if (found > 1)
+				std::sort(bindings, bindings + found);
+			for (unsigned int i = 0; i < found && count < kMaxDynamicOffsets; ++i)
+				out[count++] = bindings[i].second;
+		}
+		return count;
 	}
 
 	bool VulkanCommandList::EnsureComputePipeline(ComputePipelineEntry *&out)
@@ -1070,24 +1342,10 @@ namespace fury
 		ComputePipelineEntry entry;
 		entry.Module = m_CurrentModule;
 		VkDevice device = m_Device->GetDevice();
-		std::vector<VkDescriptorSetLayoutBinding> bindings;
-		for (size_t i = 0; i < module->ResourceCount(); ++i)
-		{
-			const auto &resource = module->GetResource(i);
-			if (resource.set != 0)
-				continue;
-			VkDescriptorSetLayoutBinding binding = {};
-			binding.binding = resource.binding;
-			binding.descriptorType = DescriptorType(resource.type);
-			binding.descriptorCount = std::max(1u, resource.arraySize);
-			binding.stageFlags = resource.stages;
-			bindings.push_back(binding);
-		}
-		VkDescriptorSetLayoutCreateInfo layoutInfo = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-		layoutInfo.bindingCount = static_cast<unsigned int>(bindings.size());
-		layoutInfo.pBindings = bindings.data();
-		if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &entry.SetLayout) != VK_SUCCESS)
+		const VkDescriptorSetLayout *setLayouts = GetSetLayouts(m_CurrentModule);
+		if (setLayouts == nullptr)
 			return false;
+		entry.SetLayout = setLayouts[0];
 		VkPipelineLayoutCreateInfo pipelineLayoutInfo = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 		pipelineLayoutInfo.setLayoutCount = 1;
 		pipelineLayoutInfo.pSetLayouts = &entry.SetLayout;
@@ -1127,23 +1385,21 @@ namespace fury
 		VkCommandBuffer cmd = m_Device->GetCommandBuffer();
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_NativePipeline->Pipeline);
 		vkCmdSetFrontFace(cmd, m_Backbuffer ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
-		for (int stage = 0; stage < 2; ++stage)
-			if (m_GlobalsBuffers[stage] != nullptr && !m_GlobalsShadow[stage].empty())
-				m_GlobalsBuffers[stage]->Update(m_GlobalsShadow[stage].data(), m_GlobalsShadow[stage].size(), 0);
+		WriteGlobals(0);
+		WriteGlobals(1);
 
 		VkDescriptorSet sets[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
-		VkDescriptorSetAllocateInfo allocate = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-		allocate.descriptorPool = m_DescriptorPool;
-		allocate.descriptorSetCount = 2;
-		allocate.pSetLayouts = m_NativePipeline->SetLayouts;
-		if (vkAllocateDescriptorSets(m_Device->GetDevice(), &allocate, sets) != VK_SUCCESS)
+		for (unsigned int set = 0; set < 2; ++set)
 		{
-			FURYE << "Vulkan descriptor set allocation failed";
-			return false;
+			if (!GetDescriptorSet(m_CurrentModule, set, m_NativePipeline->SetLayouts[set], sets[set]))
+			{
+				FURYE << "Vulkan descriptor set allocation failed";
+				return false;
+			}
 		}
-		for (int set = 0; set < 2; ++set)
-			WriteSetDescriptors(m_CurrentModule, sets[set], set);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_NativePipeline->Layout, 0, 2, sets, 0, nullptr);
+		uint32_t dynamicOffsets[kMaxDynamicOffsets];
+		const unsigned int dynamicCount = CollectDynamicOffsets(m_CurrentModule, 2, dynamicOffsets);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_NativePipeline->Layout, 0, 2, sets, dynamicCount, dynamicOffsets);
 
 		const auto *layout = CurrentVertexLayout();
 		if (layout != nullptr)
@@ -1382,24 +1638,17 @@ namespace fury
 		if (cmd == VK_NULL_HANDLE)
 			return;
 		Retain(m_CurrentModule);
-		if (m_GlobalsBuffers[0] != nullptr && !m_GlobalsShadow[0].empty())
-		{
-			m_GlobalsBuffers[0]->Update(m_GlobalsShadow[0].data(), m_GlobalsShadow[0].size(), 0);
-			Retain(m_GlobalsBuffers[0]);
-		}
+		WriteGlobals(0);
 		VkDescriptorSet set = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocate = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-		allocate.descriptorPool = m_DescriptorPool;
-		allocate.descriptorSetCount = 1;
-		allocate.pSetLayouts = &entry->SetLayout;
-		if (vkAllocateDescriptorSets(m_Device->GetDevice(), &allocate, &set) != VK_SUCCESS)
+		if (!GetDescriptorSet(m_CurrentModule, 0, entry->SetLayout, set))
 		{
 			FURYE << "Vulkan compute descriptor set allocation failed";
 			return;
 		}
-		WriteSetDescriptors(m_CurrentModule, set, 0);
+		uint32_t dynamicOffsets[kMaxDynamicOffsets];
+		const unsigned int dynamicCount = CollectDynamicOffsets(m_CurrentModule, 1, dynamicOffsets);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, entry->Pipeline);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, entry->Layout, 0, 1, &set, 0, nullptr);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, entry->Layout, 0, 1, &set, dynamicCount, dynamicOffsets);
 		vkCmdDispatch(cmd, groupsX, groupsY, groupsZ);
 	}
 

@@ -11,6 +11,8 @@ Fury uses gfxrecon-gui v0.1.3 for replayable API captures, selected-draw inspect
 
 Android capture and macOS Vulkan capture are not supported. Unsupported combinations fail with `unsupported_platform`; missing tools fail with `missing_tool`. The build downloads only the matching, hash-pinned archive and stages it under `examples/gfxrecon-gui/`. Set `FURY_WITH_GFXRECON=OFF` to omit acquisition and staging.
 
+`tools/gfxrecon_session.py` does not wrap native D3D12 capture. On Windows x64, use the separate GFXReconstruct v1.0.4 D3D12 DLL-substitution and validation-replay commands in `docs/D3D12.md`, including its info-callback compatibility option.
+
 Tool overrides are available as CMake options `FURY_GFXRECON_HOME`, `FURY_GFXRECON_CLI`, and `FURY_GFXRECON_GUI`, and as wrapper arguments/environment variables `--home`/`FURY_GFXRECON_HOME`, `--cli`/`FURY_GFXRECON_CLI`, and `--gui`/`FURY_GFXRECON_GUI`.
 
 ## Start an armed session

@@ -134,6 +134,12 @@ namespace fury
 					std::vector<std::string> defines;
 					ar << Required("name", name);
 					ar << Optional("defines", defines);
+					if (GRHIDevice != nullptr && GRHIDevice->GetBackend() == RHIBackend::D3D12
+						&& std::find(defines.begin(), defines.end(), "SHADOW_ATLAS") != defines.end())
+					{
+						ar.LeaveObject();
+						continue;
+					}
 					bool skip = !InstancedMeshStreamer::Get().SSBOAvailable() &&
 						std::find(defines.begin(), defines.end(), "INSTANCE_SSBO") != defines.end();
 					if (skip)
@@ -851,9 +857,14 @@ namespace fury
 				boundShader = s.get();
 			};
 
+			// D3D12 and WebGPU clear only the bound slice when the pass begins.
+			const auto backend = GRHIDevice ? GRHIDevice->GetBackend() : RHIBackend::OPENGL;
+			const bool clearCascade = backend == RHIBackend::D3D12 || backend == RHIBackend::WEBGPU;
 			for (int i = 0; i < numSplit; i++)
 			{
 				m_SharedPass->SetArrayTextureLayer(i);
+				if (clearCascade)
+					m_SharedPass->Clear(ClearMode::COLOR_DEPTH_STENCIL, Color::White);
 
 				auto &casters = plight.csmCasters[i];
 				for (auto &caster : casters)

@@ -1,9 +1,10 @@
 # Embeds the brand icon and startup logo PNGs as C++ byte arrays.
 #
-#   cmake -DICON_PNG=<png> -DLOGO_PNG=<png> -DOUT=<header> -P embed_branding.cmake
+#   cmake -DICON_PNG=<png> -DICON16_PNG=<png> -DICON24_PNG=<png> -DICON32_PNG=<png>
+#         -DICON48_PNG=<png> -DLOGO_PNG=<png> -DOUT=<header> -P embed_branding.cmake
 
-if(NOT ICON_PNG OR NOT LOGO_PNG OR NOT OUT)
-	message(FATAL_ERROR "embed_branding.cmake needs -DICON_PNG, -DLOGO_PNG and -DOUT")
+if(NOT ICON_PNG OR NOT ICON16_PNG OR NOT ICON24_PNG OR NOT ICON32_PNG OR NOT ICON48_PNG OR NOT LOGO_PNG OR NOT OUT)
+	message(FATAL_ERROR "embed_branding.cmake needs -DICON_PNG, -DICON16_PNG, -DICON24_PNG, -DICON32_PNG, -DICON48_PNG, -DLOGO_PNG and -DOUT")
 endif()
 
 function(png_array symbol file_hex out_var)
@@ -16,6 +17,9 @@ function(png_array symbol file_hex out_var)
 endfunction()
 
 png_array("kBrandIconPng" "${ICON_PNG}" icon_decl)
+foreach(size 16 24 32 48)
+	png_array("kBrandIcon${size}Png" "${ICON${size}_PNG}" icon${size}_decl)
+endforeach()
 png_array("kBrandLogoPng" "${LOGO_PNG}" logo_decl)
 
 file(WRITE "${OUT}"
@@ -28,6 +32,10 @@ namespace fury
 	namespace branding
 	{
 ${icon_decl}
+${icon16_decl}
+${icon24_decl}
+${icon32_decl}
+${icon48_decl}
 ${logo_decl}
 	}
 }

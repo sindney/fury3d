@@ -17,6 +17,9 @@
 #if FURY_RHI_VULKAN
 #include "Fury/RHI/Vulkan/VulkanProbeShader.h"
 #endif
+#if FURY_RHI_D3D12
+#include "Fury/RHI/D3D12/D3D12StartupProbe.h"
+#endif
 #if FURY_RHI_WEBGPU
 #include "Fury/RHI/WebGPU/RHIWebGPUDevice.h"
 #endif
@@ -36,6 +39,10 @@ namespace fury
 
 #if FURY_RHI_WEBGPU
 	RHIDevice *CreateWebGPUDevice(const RHIWindowInfo &window);
+#endif
+
+#if FURY_RHI_D3D12
+	RHIDevice *CreateD3D12Device(const RHIWindowInfo &window);
 #endif
 
 	RHIDevice *GRHIDevice = nullptr;
@@ -69,6 +76,7 @@ namespace fury
 			case RHIBackend::VULKAN: return "vulkan";
 			case RHIBackend::METAL: return "metal";
 			case RHIBackend::WEBGPU: return "webgpu";
+			case RHIBackend::D3D12: return "d3d12";
 			}
 			return "unknown";
 		}
@@ -98,6 +106,11 @@ namespace fury
 				backend = RHIBackend::WEBGPU;
 				return true;
 			}
+			if (lower == "d3d12")
+			{
+				backend = RHIBackend::D3D12;
+				return true;
+			}
 			return false;
 		}
 
@@ -113,6 +126,8 @@ namespace fury
 				return FURY_RHI_METAL != 0;
 			case RHIBackend::WEBGPU:
 				return FURY_RHI_WEBGPU != 0;
+			case RHIBackend::D3D12:
+				return FURY_RHI_D3D12 != 0;
 			}
 			return false;
 		}
@@ -136,6 +151,8 @@ namespace fury
 #else
 				return PLATFORM_DESKTOP != 0 || PLATFORM_EMSCRIPTEN != 0;
 #endif
+			case RHIBackend::D3D12:
+				return PLATFORM_WINDOWS != 0;
 			}
 			return false;
 		}
@@ -143,7 +160,7 @@ namespace fury
 		std::vector<RHIBackend> GetSupportedBackends()
 		{
 			std::vector<RHIBackend> result;
-			for (RHIBackend backend : { RHIBackend::OPENGL, RHIBackend::VULKAN, RHIBackend::METAL, RHIBackend::WEBGPU })
+			for (RHIBackend backend : { RHIBackend::OPENGL, RHIBackend::VULKAN, RHIBackend::METAL, RHIBackend::D3D12, RHIBackend::WEBGPU })
 			{
 				if (IsBackendSupported(backend))
 					result.push_back(backend);
@@ -250,6 +267,12 @@ namespace fury
 #endif
 		}
 
+		bool ForceD3D12Failure(const char *step)
+		{
+			const char *forced = std::getenv("FURY_D3D12_FORCE_FAILURE");
+			return forced != nullptr && std::strcmp(forced, step) == 0;
+		}
+
 		bool ProbeActiveDevice(int width, int height)
 		{
 			if (GRHIDevice == nullptr)
@@ -293,7 +316,14 @@ namespace fury
 			const char *vert = backend == RHIBackend::METAL ? kVertMSL : kVertGL;
 			const char *frag = backend == RHIBackend::METAL ? kFragMSL : kFragGL;
 			RHIShaderBlob vertBlob, fragBlob;
-			if (backend == RHIBackend::VULKAN)
+			if (backend == RHIBackend::D3D12)
+			{
+#if FURY_RHI_D3D12
+				vertBlob = D3D12StartupProbe::MakeVertexBlob();
+				fragBlob = D3D12StartupProbe::MakeFragmentBlob();
+#endif
+			}
+			else if (backend == RHIBackend::VULKAN)
 			{
 #if FURY_RHI_VULKAN
 				vertBlob.Data.assign(reinterpret_cast<const unsigned char *>(VulkanProbeVertex),
@@ -309,8 +339,14 @@ namespace fury
 				vertBlob.Data.assign(vert, vert + std::strlen(vert));
 				fragBlob.Data.assign(frag, frag + std::strlen(frag));
 			}
-			RHIShaderModuleRef module = GRHIDevice->CreateShaderModule("RHIProbe", vertBlob, fragBlob, RHIShaderBlob{});
-			if (module == nullptr)
+			RHIShaderModuleRef module;
+			if (backend == RHIBackend::D3D12 && ForceD3D12Failure("shader"))
+			{
+				FURYE << "RHI probe: forced shader failure";
+				return false;
+			}
+			module = GRHIDevice->CreateShaderModule("RHIProbe", vertBlob, fragBlob, RHIShaderBlob{});
+			if (module == nullptr || (backend == RHIBackend::D3D12 && !module->IsValid()))
 			{
 				FURYE << "RHI probe: shader compile failed";
 				return false;
@@ -320,7 +356,7 @@ namespace fury
 			pipeDesc.Name = "RHIProbe";
 			pipeDesc.DepthTest = false;
 			pipeDesc.DepthWrite = false;
-			if (backend == RHIBackend::VULKAN)
+			if (backend == RHIBackend::VULKAN || backend == RHIBackend::D3D12)
 			{
 				RHIVertexAttribute attr;
 				attr.Name = "a_position";
@@ -329,11 +365,68 @@ namespace fury
 				attr.Stride = 12;
 				pipeDesc.VertexAttributes.push_back(attr);
 			}
+			if (backend == RHIBackend::D3D12)
+				pipeDesc.Cull = CullMode::NONE;
 			RHIGraphicsPipelineRef pipeline = GRHIDevice->CreateGraphicsPipeline(pipeDesc, module);
 			if (pipeline == nullptr)
 			{
 				FURYE << "RHI probe: pipeline creation failed";
 				return false;
+			}
+
+			if (backend == RHIBackend::D3D12)
+			{
+#if FURY_RHI_D3D12
+				RHICommandList *cmd = GRHIDevice->GetCommandList();
+				if (cmd == nullptr)
+				{
+					FURYE << "RHI probe: command list unavailable";
+					return false;
+				}
+				static const float vertices[] = { -1.0f, -1.0f, 0.0f, 3.0f, -1.0f, 0.0f, -1.0f, 3.0f, 0.0f };
+				RHIBufferDesc bufferDesc;
+				bufferDesc.Name = "RHIProbe vertices";
+				bufferDesc.Type = RHIBufferType::VERTEX;
+				bufferDesc.Size = sizeof(vertices);
+				RHIBufferRef buffer = GRHIDevice->CreateBuffer(bufferDesc, vertices);
+				if (buffer == nullptr)
+				{
+					FURYE << "RHI probe: vertex buffer creation failed";
+					return false;
+				}
+				GRHIDevice->BeginFrame();
+				cmd->BeginBackbuffer(width, height, ClearMode::COLOR, Color(0, 0, 0, 1));
+				cmd->SetPipeline(pipeline);
+				cmd->SetVertexBuffer(buffer);
+				cmd->SetTexture("src", tex);
+				cmd->Draw(3);
+				cmd->EndRenderTargets();
+				GRHIDevice->EndFrame();
+				GRHIDevice->Present();
+				RHIPixelData readback;
+				if (!GRHIDevice->ReadbackBackbuffer(readback) || readback.Width <= 0 || readback.Height <= 0
+					|| readback.Pixels.size() < static_cast<size_t>(readback.Width) * static_cast<size_t>(readback.Height) * 4)
+				{
+					FURYE << "RHI probe: readback failed";
+					return false;
+				}
+				const size_t center = (static_cast<size_t>(readback.Height / 2) * readback.Width + readback.Width / 2) * 4;
+				FURYI << "RHI probe center RGBA: " << static_cast<int>(readback.Pixels[center]) << ","
+					<< static_cast<int>(readback.Pixels[center + 1]) << "," << static_cast<int>(readback.Pixels[center + 2])
+					<< "," << static_cast<int>(readback.Pixels[center + 3]);
+				for (size_t channel = 0; channel < 4; ++channel)
+					if (readback.Pixels[center + channel] != 255)
+					{
+						FURYE << "RHI probe: center pixel mismatch";
+						return false;
+					}
+				if (ForceD3D12Failure("probe"))
+				{
+					FURYE << "RHI probe: forced draw/present/readback failure";
+					return false;
+				}
+#endif
+				return true;
 			}
 
 			GRHIDevice->BeginFrame();
@@ -612,10 +705,12 @@ void main()
 		int ProbeIndexedIndirectSmoke()
 		{
 			if (GRHIDevice == nullptr || (GRHIDevice->GetBackend() != RHIBackend::VULKAN
-				&& GRHIDevice->GetBackend() != RHIBackend::METAL))
+				&& GRHIDevice->GetBackend() != RHIBackend::METAL && GRHIDevice->GetBackend() != RHIBackend::D3D12))
 				return 1;
-			const char *backend = GRHIDevice->GetBackend() == RHIBackend::METAL ? "Metal" : "Vulkan";
-			const char *output = GRHIDevice->GetBackend() == RHIBackend::METAL ? "metal_indirect_smoke" : "vulkan_indirect_smoke";
+			const char *backend = GRHIDevice->GetBackend() == RHIBackend::METAL ? "Metal"
+				: (GRHIDevice->GetBackend() == RHIBackend::D3D12 ? "D3D12" : "Vulkan");
+			const char *output = GRHIDevice->GetBackend() == RHIBackend::METAL ? "metal_indirect_smoke"
+				: (GRHIDevice->GetBackend() == RHIBackend::D3D12 ? "d3d12_indirect_smoke" : "vulkan_indirect_smoke");
 			const auto &caps = GRHIDevice->GetCapabilities();
 			if (!caps.SupportsMultiDrawIndirect || !caps.SupportsIndirectFirstInstance
 				|| !caps.SupportsIndirectCount)
@@ -667,11 +762,17 @@ void main()
 #extension GL_ARB_shader_draw_parameters : require
 in vec3 vertex_position;
 in vec4 vertex_tangent;
+#if defined(D3D12_ROOT_INSTANCE) && defined(VERTEX_SHADER)
+layout(push_constant) uniform VisibleRecordRoot { uint visible_record_id; };
+#define RHI_RECORD_ID visible_record_id
+#else
+#define RHI_RECORD_ID gl_BaseInstance
+#endif
 uniform float probe_scale;
 layout(std430, binding = 2) buffer Observations { uint observations[16]; };
 void main()
 {
-	atomicAdd(observations[gl_BaseInstance], 1u);
+	atomicAdd(observations[RHI_RECORD_ID], 1u);
 	if (probe_scale == 1.0 && vertex_tangent.w == 1.0) atomicAdd(observations[13], 1u);
 	if (gl_VertexIndex == 0 && vertex_position.x < -0.5) atomicAdd(observations[12], 1u);
 	gl_Position = vec4(vertex_position * probe_scale, 1.0);
@@ -894,7 +995,8 @@ void main()
 				|| targetPixels.Pixels[0] != probePixel[0] || targetPixels.Pixels[1] != probePixel[1]
 				|| targetPixels.Pixels[2] != probePixel[2] || targetPixels.Pixels[3] != probePixel[3])
 				return fail("texture, uniform, or render-target output mismatch");
-			const char *mode = caps.SupportsNativeIndirectBatchEncoding ? "gpu-encoded-icb-range" : "mdi-count";
+			const char *mode = GRHIDevice->GetBackend() == RHIBackend::D3D12 ? "gpu-converted-root-constant"
+				: (caps.SupportsNativeIndirectBatchEncoding ? "gpu-encoded-icb-range" : "mdi-count");
 			std::cout << output << ": frame=1 mode=" << mode
 				<< " gpuCount=" << gpuCount << " id3=" << values[3]
 				<< " id7=" << values[7] << " id11=" << values[11] << " PASS\n";
@@ -936,6 +1038,16 @@ void main()
 			case RHIBackend::WEBGPU:
 #if FURY_RHI_WEBGPU
 				device = CreateWebGPUDevice(window);
+#endif
+				break;
+			case RHIBackend::D3D12:
+#if FURY_RHI_D3D12
+				if (ForceD3D12Failure("device"))
+				{
+					FURYE << "D3D12 forced device creation failure";
+				}
+				else
+					device = CreateD3D12Device(window);
 #endif
 				break;
 			}

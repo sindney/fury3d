@@ -45,6 +45,9 @@ namespace fury
 			// Width IconButton occupies.
 			float IconButtonWidth();
 
+			// Height IconButton occupies.
+			float IconButtonHeight();
+
 			// Icon-only button that stays highlighted while `active`.
 			bool IconToggleButton(EIcon icon, const char* id, bool active, const char* tooltip = nullptr);
 

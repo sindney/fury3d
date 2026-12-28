@@ -336,7 +336,11 @@ namespace fury
 			withEditor, withDebugOverlay);
 
 		if (GRHIDevice)
-			m_Module = GRHIDevice->CreateComputeModule(m_Name, MakeSourceBlob(src, m_Defines));
+		{
+			auto compute = MakeSourceBlob(src, m_Defines);
+			compute.SourcePath = m_FilePath;
+			m_Module = GRHIDevice->CreateComputeModule(m_Name, compute);
+		}
 
 		m_Dirty = m_Module == nullptr || !m_Module->IsValid();
 		return !m_Dirty;

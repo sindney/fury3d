@@ -16,10 +16,11 @@ namespace fury
 		OpenGL,
 		Vulkan,
 		Metal,
-		WebGPU
+		WebGPU,
+		D3D12
 	};
 
-	constexpr unsigned int FURY_SHADER_DDC_MASTER_VERSION = 4;
+	constexpr unsigned int FURY_SHADER_DDC_MASTER_VERSION = 5;
 	constexpr int MaxSkinJoints = 64;
 
 	struct ShaderArtifact
@@ -49,16 +50,16 @@ namespace fury
 	std::string ShaderArtifactPakKey(const ShaderArtifact &artifact, const DdcStore &ddc);
 
 	bool StoreShaderArtifacts(DdcStore &ddc, const std::vector<ShaderArtifact> &artifacts, std::string &error);
+	bool LoadShaderArtifact(const DdcStore &ddc, const std::string &key, const std::string &extension,
+		std::vector<unsigned char> &bytes);
 	bool LoadOrStoreTextShaderResource(const std::string &key, const std::string &extension,
 		const std::string &embedded, std::string &out, std::string &error);
 	bool LoadShaderArtifacts(const DdcStore &ddc, const std::string &key, ShaderTarget target,
 		std::vector<ShaderArtifact> &artifacts, bool compute = false);
 
-	// Vulkan descriptor-set contract: one set per stage, rewritten into the
-	// SPIR-V (vertex 0, fragment 1, compute 0). Idempotent; fails when a
-	// descriptor resource (uniform/storage buffer, sampled image) lacks a
-	// DescriptorSet decoration.
-	bool RewriteVulkanDescriptorSets(std::vector<unsigned char> &spirv, unsigned int set,
+	// Per-stage descriptor-set rewrite (vertex 0, fragment 1, compute 0).
+	// Idempotent; fails when a descriptor resource lacks a DescriptorSet decoration.
+	bool RewriteShaderDescriptorSets(std::vector<unsigned char> &spirv, unsigned int set,
 		const char *stage, std::string &error);
 
 	// Loads target code + reflection from pak/DDC, compiling and storing on a
@@ -69,6 +70,26 @@ namespace fury
 		bool *cacheHit, std::string &error);
 	bool CompileOrLoadWebGPUShader(const ShaderCompileInput &input, ShaderModuleCompile &out,
 		bool *cacheHit, std::string &error);
+
+	struct D3d12ShaderCacheOptions
+	{
+		// Empty -> DdcStore::ResolveRoot().
+		std::string ddcRoot;
+		// -1 -> auto (mounted pak or non-DXC/Slang build), 0 -> development, 1 -> packaged.
+		int packagedMode = -1;
+		// Graphics only: require and return .vert.offscreen.dxil as well.
+		bool requireOffscreen = true;
+		// Null -> CompileGlslToMSL with emitD3d12; packaged runs never call it.
+		bool (*compileFn)(const ShaderCompileInput &, ShaderModuleCompile &) = nullptr;
+	};
+
+	// Pak/DDC signed DXIL + versioned sidecar load, with development recook on miss.
+	bool CompileOrLoadD3d12Shader(const ShaderCompileInput &input, ShaderModuleCompile &out,
+		bool *cacheHit, std::string &error, const D3d12ShaderCacheOptions &options = {});
+
+	// Settings string hashed into SHADER_ keys; exposed for cache identity checks.
+	std::string MakeShaderDdcSettings(const ShaderCompileInput &input, ShaderTarget target,
+		unsigned int masterVersion = FURY_SHADER_DDC_MASTER_VERSION, const std::string &dxcRevision = "");
 
 	extern FURY_API int g_ShaderCompilerInvocations;
 }

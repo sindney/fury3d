@@ -8,11 +8,12 @@
 > - **RHI (direction updated 2026-10):** the ANGLE EGL plan recorded in the
 >   original notes (§13.1, §15) was held, then superseded. What shipped is an
 >   in-tree `RHI::Device / CommandList / Resources` layer
->   (`engine/Fury/RHI/`, §9.x) with OpenGL, Metal, and Vulkan backends, plus a
->   native Dawn WebGPU backend for the basic deferred runtime
->   (`docs/WEBGPU.md`). Shaders stay GLSL; backend artifacts come from a
->   Slang + SPIRV-Cross chain, with Tint for WGSL, cached in the shader DDC
->   and packed into paks. The ANGLE material below is historical reference only.
+>   (`engine/Fury/RHI/`, §9.x) with OpenGL, Metal, Vulkan, and Windows D3D12
+>   backends, plus a native Dawn WebGPU backend for the basic deferred runtime
+>   (`docs/WEBGPU.md`, `docs/D3D12.md`). Shaders stay GLSL; backend artifacts
+>   come from a Slang + SPIRV-Cross chain, with Tint for WGSL and DXC for D3D12,
+>   cached in the shader DDC and packed into paks. The ANGLE material below is
+>   historical reference only.
 > - Drop FBX SDK and adopt **glTF 2.0** as the canonical asset format,
 >   loading via the vendored **tinygltf** (the in-tree `GLTFDom` will be
 >   retired in favour of it).
@@ -48,7 +49,7 @@ The four hard couplings affected by the refactor:
 | Coupling                  | Where it lives                                          | Plan                                                       |
 |---------------------------|---------------------------------------------------------|------------------------------------------------------------|
 | **SFML** windowing/input  | `Engine`, `Gui`, `InputUtil`                            | **Keep.** Windowing/input only; the render surface belongs to the RHI device (GL context, or a `CAMetalLayer` bridge on Metal). |
-| **Raw GL 3.3**            | `GLLoader`, `Shader`, `Texture`, `Pass`, `ArrayBuffers`, `EnumUtil`, `RenderUtil`, `BufferManager` | **Landed as the RHI layer (§9.x).** Renderer call sites moved behind `RHI::Device / CommandList / Resources` with OpenGL, Metal, Vulkan, and native basic-runtime WebGPU backends. The ANGLE variant of this plan is historical (§13.1). |
+| **Raw GL 3.3**            | `GLLoader`, `Shader`, `Texture`, `Pass`, `ArrayBuffers`, `EnumUtil`, `RenderUtil`, `BufferManager` | **Landed as the RHI layer (§9.x).** Renderer call sites moved behind `RHI::Device / CommandList / Resources` with OpenGL, Metal, Vulkan, Windows D3D12, and native basic-runtime WebGPU backends. The ANGLE variant of this plan is historical (§13.1). |
 | **FBX SDK**               | `FbxParser` (gated by `_FURY_FBXPARSER_IMP_`)           | **Drop.** Replace with a tinygltf-based importer.          |
 | **rapidjson via `void*`** | `Serializable`                                          | Outstanding — flagged but not yet decided.                 |
 
@@ -180,7 +181,7 @@ asset loading, and physics without loading desktop GL. `Engine::Run` calls
 1. Resolve `--window`, then `FURY_WINDOW`, then the build default. SFML is the
    default; an unknown or compiled-out value warns and falls back to SFML.
 2. Resolve the RHI and create the native window with `WindowGraphicsApi::None`
-   for Vulkan/Metal or `WindowGraphicsApi::OpenGL` for OpenGL.
+   for Vulkan/Metal/D3D12 or `WindowGraphicsApi::OpenGL` for OpenGL.
 3. Only an OpenGL window loads GL functions, through `PlatformGLContext`'s proc
    address callback. Non-GL startup creates no dormant GL context.
 4. Create and probe the RHI device using `RHIWindowInfo` native handles and

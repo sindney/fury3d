@@ -37,9 +37,16 @@ layout(std430, binding = 1) readonly buffer ClusterVisibleRecords { VisibleRecor
 in vec3 vertex_position;
 out float linearDepth;
 flat out uint recordID;
+#ifdef D3D12_ROOT_INSTANCE
+layout(push_constant) uniform VisibleRecordRoot { uint visible_record_id; };
+#endif
 void main()
 {
+#ifdef D3D12_ROOT_INSTANCE
+	recordID = visible_record_id;
+#else
 	recordID = gl_BaseInstance;
+#endif
 	VisibleRecord record = records[recordID];
 	vec4 world = instances[record.instanceID].world * vec4(vertex_position, 1.0);
 	vec4 view = params.view * world;

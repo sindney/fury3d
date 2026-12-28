@@ -838,7 +838,7 @@ namespace fury
 					const float content_w = with_label ? icon_size + kIconGap + label_size.x : icon_size;
 					const float content_h = ImMax(icon_size, label_size.y);
 					const float padding_y = small ? 0.0f : style.FramePadding.y;
-					const ImVec2 size(content_w + style.FramePadding.x * 2.0f, content_h + padding_y * 2.0f);
+					ImVec2 size(content_w + style.FramePadding.x * 2.0f, content_h + padding_y * 2.0f);
 
 					const ImVec2 pos = window->DC.CursorPos;
 					const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
@@ -989,6 +989,11 @@ namespace fury
 				return Size() + ImGui::GetStyle().FramePadding.x * 2.0f;
 			}
 
+			float IconButtonHeight()
+			{
+				return Size() + ImGui::GetStyle().FramePadding.y * 2.0f;
+			}
+
 			bool IconToggleButton(EIcon icon, const char* id, bool active, const char* tooltip)
 			{
 				return ButtonImpl(icon, id, false, false, active, tooltip);
@@ -1001,7 +1006,7 @@ namespace fury
 				// The title is laid out by ImGui as plain text, so the icon
 				// gets its room from leading spaces.
 				const float space = ImGui::CalcTextSize(" ").x;
-				const int indent = space > 0.0f ? static_cast<int>(std::ceil(Size() / space)) : 0;
+				const int indent = space > 0.0f ? static_cast<int>(std::ceil((Size() + kIconGap) / space)) : 0;
 				std::string& cached = g_TitleCache[{title, indent}];
 				if (cached.empty())
 					cached = std::string(static_cast<size_t>(indent), ' ') + title + "###" + title;

@@ -797,11 +797,15 @@ const char* ShadowLightTypeName(LightType type) {
 }
 double g_CopiedTooltipUntil = 0.0;
 
+static std::string EllipsizeName(const std::string& name, float width);
+
 void CopyableRow(const char* name, const std::string& value) {
 	ImGui::PushID(name);
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
-	if (ImGui::Selectable(name, false, ImGuiSelectableFlags_SpanAllColumns)) {
+	// A SpanAllColumns label is not clipped to its cell, so a long one would run under the value.
+	const std::string label = EllipsizeName(name, ImGui::GetColumnWidth() - ImGui::GetStyle().CellPadding.x * 2.0f);
+	if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
 		std::string copied = std::string(name) + ": " + value;
 		ImGui::SetClipboardText(copied.c_str());
 		g_CopiedTooltipUntil = ImGui::GetTime() + 1.0;
@@ -2815,6 +2819,13 @@ void RenderListHeader() {
 }
 } // namespace
 
+// Combo sized to its current item; ImGui::Combo has no width-fit flag.
+static void FilterCombo(const char* id, int* current, const char* const* names, int count) {
+	const ImGuiStyle& style = ImGui::GetStyle();
+	ImGui::SetNextItemWidth(ImGui::CalcTextSize(names[*current]).x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight());
+	ImGui::Combo(id, current, names, count);
+}
+
 void RenderContentBrowserWindow(bool* open) {
 	ImGui::SetNextWindowSize(ImVec2(640, 400), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin(Icons::Title("Content Browser", EIcon::MediaImageFolder), open)) {
@@ -2829,21 +2840,13 @@ void RenderContentBrowserWindow(bool* open) {
 	}
 
 	// Filter toolbar: type + display + sort key + sort dir + fuzzy search.
-	ImGui::SetNextItemWidth(110.0f);
-	ImGui::Combo("##cb_type", &g_FilterType, kFilterTypeNames,
-				 IM_ARRAYSIZE(kFilterTypeNames));
+	FilterCombo("##cb_type", &g_FilterType, kFilterTypeNames, IM_ARRAYSIZE(kFilterTypeNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(180.0f);
-	ImGui::Combo("##cb_display", &g_DisplayMode, kDisplayModeNames,
-				 IM_ARRAYSIZE(kDisplayModeNames));
+	FilterCombo("##cb_display", &g_DisplayMode, kDisplayModeNames, IM_ARRAYSIZE(kDisplayModeNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(105.0f);
-	ImGui::Combo("##cb_sort_key", &g_CBSortKey, kSortKeyNames,
-				 IM_ARRAYSIZE(kSortKeyNames));
+	FilterCombo("##cb_sort_key", &g_CBSortKey, kSortKeyNames, IM_ARRAYSIZE(kSortKeyNames));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(105.0f);
-	ImGui::Combo("##cb_sort_dir", &g_CBSortDir, kSortDirNames,
-				 IM_ARRAYSIZE(kSortDirNames));
+	FilterCombo("##cb_sort_dir", &g_CBSortDir, kSortDirNames, IM_ARRAYSIZE(kSortDirNames));
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::InputTextWithHint("##cb_search", "Search...", g_FilterText,
@@ -3018,12 +3021,11 @@ void RenderContentBrowserWindow(bool* open) {
 // captured content rect (g_ViewportContentMin/Size) is what the
 // gizmo and picking use for viewport-space coordinates.
 // ----------------------------------------------------------------
-// Viewport top toolbar: gizmo controls flush-left, the Debug
-// Overlays combo flush-right. Consumes one line of the window's
-// content region -- RenderViewportWindow captures the scene rect
-// AFTER this runs, so gizmo / picking coordinates stay correct.
+// Viewport toolbar: gizmo mode buttons flush-left, the debug views
+// combo flush-right on the same line.
+void RenderDebugViewsCombo();
+
 void RenderViewportToolbar() {
-	// --- Left: gizmo mode ----------------------------------------
 	// (Snap toggle lives in Settings -> Editor next to the snap step
 	// sizes; the toolbar stays minimal.)
 	bool changed = false;
@@ -3043,7 +3045,12 @@ void RenderViewportToolbar() {
 	}
 	if (changed) ImGui::MarkIniSettingsDirty();
 
-	// --- Right: one Debug droplist hosts every debug view ----------
+	RenderDebugViewsCombo();
+}
+
+// Debug views combo, flush-right on the viewport toolbar's line.
+void RenderDebugViewsCombo() {
+	// One Debug droplist hosts every debug view.
 	// Overlay rows are multi-select. The Ocean + PostProcess submenus
 	// are single-select debug views: Ocean drives every OceanComponent's
 	// debugView in the scene; PostProcess replaces the viewport image
@@ -3108,8 +3115,7 @@ void RenderViewportToolbar() {
 		if (auto volume = giNodes.front()->GetComponent<AdaptiveProbeVolume>())
 			gi_debug = std::clamp(static_cast<int>(volume->GetDebugMode()), 0, 9);
 
-	// Right-align the droplist on the SAME line (see the historical
-	// note above about measuring before SameLine).
+	// Right-align the droplist on the SAME line as the toolbar buttons.
 	const float combo_w = 200.0f;
 	ImGui::SameLine();
 	const float remaining = ImGui::GetContentRegionAvail().x;
@@ -3326,11 +3332,15 @@ void RenderViewportToolbar() {
 	}
 }
 
+// Persists across frames and is resized as the window resizes.
+static RenderTarget::Ptr g_ViewportRenderTarget;
+
+void ReleaseViewportRenderTarget() {
+	g_ViewportRenderTarget.reset();
+}
+
 void RenderViewportWindow(bool* open) {
-	// Function-local static: the RT persists across frames and is
-	// resized as the window resizes. Owned by this TU.
-	static RenderTarget::Ptr rt;
-	if (!rt) rt = RenderTarget::Create("EditorViewport");
+	if (!g_ViewportRenderTarget) g_ViewportRenderTarget = RenderTarget::Create("EditorViewport");
 
 	ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
 	// NoNavFocus: clicking the viewport must NOT steal keyboard focus,
@@ -3370,7 +3380,7 @@ void RenderViewportWindow(bool* open) {
 		// Resize the RT to the content rect (no-op if unchanged).
 		// If the RT fails to allocate (e.g. FBO incomplete), skip
 		// the image this frame rather than crash on a null texture.
-		if (!rt->Resize(w, h)) {
+		if (!g_ViewportRenderTarget->Resize(w, h)) {
 			g_ViewportVisible = false;
 			if (Pipeline::Active)
 				Pipeline::Active->SetRenderTarget(nullptr);
@@ -3380,7 +3390,7 @@ void RenderViewportWindow(bool* open) {
 
 		// Hand the RT to the pipeline so the next Execute renders
 		// the 3D scene into it (see Pass::Bind's RT override).
-		Pipeline::Active->SetRenderTarget(rt.get());
+		Pipeline::Active->SetRenderTarget(g_ViewportRenderTarget.get());
 
 		// Re-derive the camera aspect from the content rect so the
 		// scene isn't stretched when the window is resized. FOV /
@@ -3400,8 +3410,8 @@ void RenderViewportWindow(bool* open) {
 		// (SSAO/SSR) while one is active. The texture is sampled
 		// during Gui::Render (after Pipeline::Execute has written
 		// this frame's scene into it), so there's no one-frame lag.
-		ImTextureID tex = (ImTextureID)(intptr_t)rt->GetColorTexture()->GetID();
-		Gui::RetainTextureForNextSnapshot(rt->GetColorTexture());
+		ImTextureID tex = (ImTextureID)(intptr_t)g_ViewportRenderTarget->GetColorTexture()->GetID();
+		Gui::RetainTextureForNextSnapshot(g_ViewportRenderTarget->GetColorTexture());
 		if (auto dbg = Pipeline::Active->GetDebugViewTexture()) {
 			Gui::RetainTextureForNextSnapshot(dbg);
 			tex = (ImTextureID)(intptr_t)dbg->GetID();

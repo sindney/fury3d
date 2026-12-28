@@ -1,5 +1,6 @@
 #include "Fury/Editor/EditorThemes.h"
 
+#include "Fury/Gui.h"
 #include "ImGui/imgui.h"
 
 namespace fury
@@ -40,7 +41,17 @@ namespace fury
 			int idx = static_cast<int>(theme);
 			if (idx < 0 || idx >= (int)kThemesCount) idx = 0;
 			s_CurrentThemeIndex = idx;
+
+			// Theme bodies set absolute sizes, so they start from a clean default style; the font scales are kept.
+			ImGuiStyle& style = ImGui::GetStyle();
+			const float font_scale = style.FontScaleMain;
+			const float font_size_base = style.FontSizeBase;
+			style = ImGuiStyle();
+			ImGui::StyleColorsDark(&style);
+			style.FontScaleMain = font_scale;
+			style.FontSizeBase = font_size_base;
 			kThemes[idx].apply();
+			style.ScaleAllSizes(Gui::GetScale());
 		}
 
 		ImVec4 GetThemeIconColor()

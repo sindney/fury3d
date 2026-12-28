@@ -81,7 +81,9 @@ uniform vec3 u_billboard_pivot = vec3(0.0);
 
 #ifndef VISIBILITY_RESOLVE
 out vec3 out_normal;
+#ifndef BILLBOARD
 out vec3 out_tangent;
+#endif
 out vec2 out_uv;
 out float out_depth;
 #ifdef BILLBOARD
@@ -91,6 +93,10 @@ out mat3 out_billboard_normal_matrix;
 flat out uint out_cluster_id;
 flat out uint out_cluster_level;
 #endif
+#endif
+
+#if defined(CLUSTER_BASE_INSTANCE) && defined(D3D12_ROOT_INSTANCE)
+layout(push_constant) uniform VisibleRecordRoot { uint visible_record_id; };
 #endif
 
 uniform mat4 projection_matrix;
@@ -109,10 +115,23 @@ void main()
 	out_normal = normalize(invert_view_matrix * world_matrix * bone_matrix * vec4(vertex_normal, 0.0)).xyz;
 	out_tangent = normalize(invert_view_matrix * world_matrix * bone_matrix * vec4(vertex_tangent, 0.0)).xyz;
 	out_uv = vertex_uv;
+#if defined(CLUSTER_BASE_INSTANCE)
+	#ifdef D3D12_ROOT_INSTANCE
+		ClusterVisibleRecord clusterRecord = records[visible_record_id];
+	#else
+		ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#endif
+	out_cluster_id = clusterRecord.clusterID;
+	out_cluster_level = clusters[clusterRecord.clusterID].level;
+#endif
 #else
 
 #if defined(CLUSTER_BASE_INSTANCE)
-	ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#ifdef D3D12_ROOT_INSTANCE
+		ClusterVisibleRecord clusterRecord = records[visible_record_id];
+	#else
+		ClusterVisibleRecord clusterRecord = records[gl_BaseInstance];
+	#endif
 	out_cluster_id = clusterRecord.clusterID;
 	out_cluster_level = clusters[clusterRecord.clusterID].level;
 	mat4 worldMat = instances[clusterRecord.instanceID].world;
@@ -132,7 +151,6 @@ void main()
 	vec4 worldPos = vec4(bbPos, 1.0);
 	out_billboard_normal_matrix = mat3(invert_view_matrix) * transpose(inverse(mat3(worldMat)));
 	out_normal = normalize(invert_view_matrix * vec4(bbNormal, 0.0)).xyz;
-	out_tangent = vec3(0.0);
 	out_uv = bbUV;
 #else
 	vec4 worldPos = worldMat * vec4(vertex_position, 1.0);
@@ -164,7 +182,9 @@ void main()
 
 #ifndef VISIBILITY_RESOLVE
 in vec3 out_normal;
+#ifndef BILLBOARD
 in vec3 out_tangent;
+#endif
 in vec2 out_uv;
 in float out_depth;
 #ifdef CLUSTER_BASE_INSTANCE

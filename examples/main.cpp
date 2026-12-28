@@ -679,6 +679,29 @@ int main(int argc, char *argv[])
 		return rc;
 	}
 
+	// `fury d3d12-indirect-smoke`: focused GPU conversion, count, and root-ID check.
+	if (argc >= 2 && std::strcmp(argv[1], "d3d12-indirect-smoke") == 0) {
+		fury::RHI::SetCommandLineBackend("d3d12");
+		auto window = CreateEnvironmentPlatformWindow();
+		if (!CreateWindowNegotiated(*window, fury::WindowSize{ 256, 256 },
+				"Fury3d-d3d12-indirect-smoke", false, fury::WindowGraphicsApi::None)) {
+			std::cerr << "fury d3d12-indirect-smoke: window creation failed\n";
+			return 1;
+		}
+		fury::ThreadUtil::Initialize(0);
+		fury::ThreadUtil::Instance()->SetMainThread();
+		fury::InputUtil::Initialize(256, 256);
+		fury::Log<0>::Initialize(fury::LogLevel::WARN, nullptr, true,
+			fury::Formatter::Simple, false);
+		fury::RHIWindowInfo info;
+		info = MakeRHIWindowInfo(*window);
+		info.Vsync = false;
+		fury::RHIDevice *device = fury::RHI::CreateDevice(fury::RHIBackend::D3D12, info);
+		const int rc = device ? fury::RHI::ProbeIndexedIndirectSmoke() : 1;
+		fury::RHI::DestroyDevice();
+		return rc;
+	}
+
 	// `fury metal-indirect-smoke`: focused GPU ICB and base-instance check.
 	if (argc >= 2 && std::strcmp(argv[1], "metal-indirect-smoke") == 0) {
 		fury::RHI::SetCommandLineBackend("metal");

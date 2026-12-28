@@ -757,9 +757,12 @@ furye-cli cook <scene.json|.bin> [--texture-target legacy|modern]
 - `--manifest <path>` - manifest output (default:
   `<scene-stem>.cookmanifest.json`).
 - `--rhi <list>` - shader targets: comma-separated
-  `opengl,vulkan,metal,webgpu` (default: host platform backends enabled in
+  `opengl,vulkan,metal,webgpu,d3d12` (default: host platform backends enabled in
   the tool build). WebGPU emits the supported basic-renderer WGSL set and
   lists compute/cluster/indirect/visibility permutations as exclusions.
+  D3D12 emits the complete native DXIL/reflection set and requires Windows
+  with `FURY_WITH_DXC=ON`; explicit D3D12 requests on other builds fail before
+  scene cooking or packaging.
 - `--verbose` / `-v` - echo each ktx invocation.
 
 **What it does.** Loads the scene headlessly and enumerates every
@@ -815,12 +818,18 @@ shader compiles once per `--rhi` target through the ShaderCompiler
 chain (see `docs/ARCHITECTURE.md` §9.x): GLSL stage sources for
 OpenGL, SPIR-V for Vulkan, MSL plus a versioned reflection sidecar
 (version 2: globals block name/size/index, member offsets + defaults,
-stage-input locations) for Metal, and WGSL plus reflection schema 4 for
-WebGPU. WGSL retains the Slang SPIR-V front end and uses the pinned Tint
-revision, with separate texture/sampler bindings and normal/offscreen
-vertex entries. The runtime loads the matching backend artifacts from
-DDC or the pak on a hit and only invokes a compiler on a development miss;
-packaged WebGPU never invokes Slang or Tint. See `docs/WEBGPU.md`.
+stage-input locations) for Metal, WGSL plus reflection schema 4 for
+WebGPU, and signed DXIL plus final-binary reflection for D3D12. WGSL retains
+the Slang SPIR-V front end and uses the pinned Tint revision, with separate
+texture/sampler bindings and normal/offscreen vertex entries. D3D12 uses
+SPIRV-Cross HLSL and the pinned DXC revision, SM6.0 profiles, and
+normal/offscreen vertex products. D3D12 visibility permutations are excluded.
+Its versioned indirect-conversion compute kernel is cooked as a
+`native-conversion` backend resource. The runtime loads matching backend
+artifacts from DDC or the pak on a hit and only invokes a compiler on a
+development miss; packaged WebGPU never invokes Slang or Tint, and packaged
+D3D12 never invokes Slang, SPIRV-Cross, or DXC. See `docs/WEBGPU.md` and
+`docs/D3D12.md`.
 
 Run the same discovery as a compile-only gate with `furye-cli shaderc --all`
 (optionally `--rhi=<list>`). It compiles both engine pipelines, the dynamic
@@ -852,9 +861,12 @@ backend, the define set, and the compiler version
 subfolders: `DDC/<hex[0:2]>/<hex[2:4]>/<full-hash>.<ext>` (`.ktx2` for
 textures; `.vert.glsl`/`.frag.glsl`/`.refl` for OpenGL,
 `.vert.spv`/`.frag.spv`/`.refl` for Vulkan, `.vert.metal`/`.frag.metal`/
-`.refl` for Metal, and `.vert.wgsl`/`.frag.wgsl`/`.refl` for WebGPU),
-so no folder holds a large number of files. WebGPU keys also include the
-Dawn/Tint revision and WGSL binding schema. On a
+`.refl` for Metal, `.vert.wgsl`/`.frag.wgsl`/`.refl` for WebGPU, and
+`.vert.dxil`/`.vert.offscreen.dxil`/`.frag.dxil`/`.comp.dxil`/`.refl`
+for D3D12), so no folder holds a large number of files. WebGPU keys also
+include the Dawn/Tint revision and WGSL binding schema. D3D12 keys include
+the DXC revision, shader model, reflection schema, and binding schema; the
+indirect-conversion key also versions its source and record layout. On a
 hit the cached artifact is reused and no ktx process (or shader
 compiler) runs; a miss cooks and then stores the entry.
 
@@ -863,7 +875,10 @@ compiler) runs; a miss cooks and then stores the entry.
 `textures` array mapping each canonical path to its DDC file, BC format,
 dimensions, mip count, and sRGB flag, a `shaders` array mapping each
 cooked shader permutation to its backend (`opengl` / `vulkan` /
-`metal` / `webgpu`), DDC files, and source shader, a `passthrough` array mapping
+`metal` / `webgpu` / `d3d12`), DDC files, and source shader. D3D12 entries
+also record `role` (`core` or `native-conversion`), `profile`, and `artifact_role` (`primary`,
+`orientation-offscreen`, or `reflection`). The manifest also contains a
+`passthrough` array mapping
 canonical paths to source files (with a reason; this includes the
 pipeline JSONs and every `.glsl`/`.json` file under `Resource/Shader`,
 `Resource/Pipeline`, and `Resource/PostProcess` as `shader-source`
@@ -911,8 +926,11 @@ manifest into the output pak:
   reflection sidecar), keyed `DDC/<tiered path>` - the runtime resolves
   this key from the pak before falling back to the loose DDC, so a
   Metal launch loads MSL + reflection and a WebGPU launch loads WGSL +
-  reflection directly from the pak (verified by `tests/pak_pipeline.sh`
-  and the isolated WebGPU shader smoke);
+  reflection directly from the pak. D3D12 resolution likewise loads every
+  required DXIL/offscreen/reflection artifact and the native-conversion
+  kernel from the pak without compiler libraries (verified by
+  `tests/pak_pipeline.sh`, the isolated WebGPU shader smoke, and
+  `tests/d3d12_pak_pipeline.py`);
 - every shader / pipeline / postprocess source under `Resource/Shader`,
   `Resource/Pipeline`, and `Resource/PostProcess`, as `shader-source`
   passthrough entries;
@@ -944,6 +962,7 @@ unfinished output file is removed on failure.
 ```bash
 ./furye-cli package Projects/ocean/ocean_island.bin
 ./furye-cli package Projects/ocean/ocean_island.bin --rhi opengl,metal
+./furye-cli package Projects/ocean/ocean_island.bin --rhi d3d12
 ./furye-cli package Projects/ocean/ocean_island.bin --compression none --output /tmp/ocean-dev.pak
 ./fury /tmp/ocean-dev.pak
 ```

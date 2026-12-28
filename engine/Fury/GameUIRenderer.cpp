@@ -191,8 +191,10 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 		}
 		else
 		{
-			const char *vert = backend == fury::RHIBackend::METAL ? kUIVertMSL : (backend == fury::RHIBackend::VULKAN ? kUIVertVK : kUIVert);
-			const bool linearUiOutput = backend == fury::RHIBackend::VULKAN && !fury::GRHIDevice->GetCapabilities().SupportsUnormBackbufferView;
+			const char *vert = backend == fury::RHIBackend::METAL ? kUIVertMSL
+				: ((backend == fury::RHIBackend::VULKAN || backend == fury::RHIBackend::D3D12) ? kUIVertVK : kUIVert);
+			const bool linearUiOutput = backend == fury::RHIBackend::VULKAN
+				&& !fury::GRHIDevice->GetCapabilities().SupportsUnormBackbufferView;
 			const char *frag = backend == fury::RHIBackend::METAL ? kUIFragMSL : (linearUiOutput ? kUIFragVK : kUIFrag);
 			s.module = fury::GRHIDevice->CreateShaderModule("GameUI", SourceBlob(vert), SourceBlob(frag), fury::RHIShaderBlob());
 		}
@@ -205,7 +207,8 @@ fragment float4 fragmentMain(Varyings frag [[stage_in]],
 
 		fury::RHIBufferDesc vboDesc;
 		vboDesc.Name = "GameUI/vbo";
-		vboDesc.Type = backend == fury::RHIBackend::VULKAN ? fury::RHIBufferType::STORAGE : fury::RHIBufferType::VERTEX;
+		vboDesc.Type = (backend == fury::RHIBackend::VULKAN || backend == fury::RHIBackend::D3D12)
+			? fury::RHIBufferType::STORAGE : fury::RHIBufferType::VERTEX;
 		vboDesc.Usage = fury::RHIBufferUsage::DYNAMIC;
 		vboDesc.Size = 0;
 		vboDesc.Stride = sizeof(Rml::Vertex);
@@ -282,7 +285,8 @@ namespace fury
 		// have left an arbitrary viewport; UI draws to the full window.
 		// The previous target + viewport return via PopRenderTarget.
 		cmd->PushRenderTarget();
-		if (GRHIDevice->GetBackend() == fury::RHIBackend::VULKAN)
+		if (GRHIDevice->GetBackend() == fury::RHIBackend::VULKAN
+			|| GRHIDevice->GetBackend() == fury::RHIBackend::D3D12)
 			cmd->SetSRGBWriteEnabled(false);
 		cmd->BeginBackbuffer(frame->dimensions.x, frame->dimensions.y, ClearMode::NONE, Color(0, 0, 0, 1));
 		cmd->SetViewport(0, 0, frame->dimensions.x, frame->dimensions.y);
@@ -314,7 +318,8 @@ namespace fury
 
 		// Stream binds for backends that don't keep geometry in VAO state
 		// (GL no-ops; Metal binds the buffers per draw).
-		if (GRHIDevice->GetBackend() == fury::RHIBackend::VULKAN)
+		if (GRHIDevice->GetBackend() == fury::RHIBackend::VULKAN
+			|| GRHIDevice->GetBackend() == fury::RHIBackend::D3D12)
 			cmd->SetStorageBuffer(2, s.vbo);
 		else
 			cmd->SetVertexBuffer(s.vbo);

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Fury3D cat mark for small sizes</title>
+  <desc id="desc">An orange angular cat face with a heavy outline and solid angry eyes and nose, drawn to stay legible at icon sizes.</desc>
+  <g fill="none" stroke="#FF5A1F" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M104 82L220 152L256 142L292 152L408 82L414 254L434 340L366 420L290 450L222 450L146 420L78 340L98 254Z" stroke-width="36"/>
+  </g>
+  <g fill="#FF5A1F">
+    <path d="M140 258L232 282L210 320L154 304ZM372 258L280 282L302 320L358 304Z"/>
+    <path d="M236 340L276 340L256 364Z"/>
+  </g>
+</svg>

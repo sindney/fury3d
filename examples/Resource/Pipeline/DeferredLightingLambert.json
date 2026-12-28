@@ -122,7 +122,10 @@
     },
     {
       "name": "shadow_tile_clear_shader",
-      "path": "Resource/Shader/ShadowTileClear.glsl"
+      "path": "Resource/Shader/ShadowTileClear.glsl",
+      "defines": [
+        "SHADOW_ATLAS"
+      ]
     },
     {
       "name": "leagcy_depth_shader",

@@ -1047,12 +1047,16 @@ namespace fury
 		};
 
 		auto submeshCount = mesh->GetSubMeshCount();
+		const bool canDraw = !shader->GetDirty() && !mesh->GetDirty();
 		if (submeshCount == 0)
 		{
 			bindMesh();
-			cmd->SetIndexBuffer(mesh->Indices.GetRHIBuffer());
-			cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
-			cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
+			if (canDraw && !mesh->Indices.GetDirty() && mesh->Indices.GetRHIBuffer() != nullptr)
+			{
+				cmd->SetIndexBuffer(mesh->Indices.GetRHIBuffer());
+				cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
+				cmd->DrawIndexed(static_cast<unsigned int>(mesh->GetIndexCount()));
+			}
 		}
 		else
 		{
@@ -1064,9 +1068,13 @@ namespace fury
 				auto sm = mesh->GetSubMeshAt(i);
 				if (!sm) continue;
 				shader->BindSubMesh(mesh, i);
-				cmd->SetIndexBuffer(sm->Indices.GetRHIBuffer());
-				cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
-				cmd->DrawIndexed(static_cast<unsigned int>(sm->GetIndexCount()), sm->GetFirstIndex());
+				if (canDraw && !sm->GetDirty() && !sm->Indices.GetDirty()
+					&& sm->Indices.GetRHIBuffer() != nullptr)
+				{
+					cmd->SetIndexBuffer(sm->Indices.GetRHIBuffer());
+					cmd->SetPrimitiveMode(RHIPrimitiveMode::TRIANGLES);
+					cmd->DrawIndexed(static_cast<unsigned int>(sm->GetIndexCount()), sm->GetFirstIndex());
+				}
 			}
 		}
 		return radius;

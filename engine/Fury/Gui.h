@@ -21,6 +21,9 @@ namespace fury
 	{
 		bool FURY_API Initialize(PlatformWindow *window, float scale = 1.0f, float fontScale = 1.0f);
 
+		// Resolved UI scale: the script's gui_scale or the system DPI.
+		float FURY_API GetScale();
+
 		void FURY_API Shutdown();
 
 		void FURY_API HandleEvent(const PlatformEvent &event);
