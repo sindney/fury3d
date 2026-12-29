@@ -4,9 +4,9 @@ Native WebGPU support targets the `fury` runtime through Dawn. It implements the
 
 ## Build and selection
 
-- `FURY_RHI_WEBGPU=ON` builds the runtime backend and stages `webgpu_dawn` beside the executables. Windows also stages the SDK's redistributable `d3dcompiler_47.dll`.
+- `FURY_RHI_WEBGPU=ON` builds the runtime backend against the prebuilt Dawn SDK. Windows also stages `dxcompiler.dll`, `dxil.dll`, and `d3dcompiler_47.dll` beside the executables, which the SDK's Dawn loads at runtime.
 - `FURY_WITH_TINT=ON` builds the host shader compiler used by `furye-cli`; packaged runtimes do not invoke Slang or Tint.
-- Dawn and Tint are pinned to `3c897ef8683353da7a16b53ccf2a5a46a2e3b920`. See `engine/ThirdParty/Dawn.md` for dependency and staging details.
+- Dawn and Tint come from the pinned SDK release `v20261225.195847` (Dawn `2dbf4a96a139011949c7c57d096c4302482131f5`). Either option needs a Release build. See `engine/ThirdParty/Dawn.md` for dependency and staging details.
 - Runtime selection is `--rhi=webgpu` or `FURY_RHI=webgpu`. Windows supports `opengl,vulkan,webgpu`; macOS supports `opengl,vulkan,metal,webgpu`; Linux has no WebGPU entry in this change.
 - The native editor rejects WebGPU. The runtime developer ImGui overlay is skipped with a log message; RmlUi continues through ordinary RHI geometry.
 - Startup runs an embedded-WGSL clear/draw/readback/present probe. Device, surface, or probe failure logs the reason, recreates an OpenGL window/context, and probes the OpenGL fallback.
@@ -72,4 +72,4 @@ Set `FURY_WINDOW=sfml` or `FURY_WINDOW=sdl` to select the window backend. Use `F
 
 The maintained feature scenario accepts `--rhi=webgpu`, `--render-thread=0|1`, and the normal screenshot options. `FURY_CLUSTERED=1`, `FURY_GPU_CLUSTER=1`, and `FURY_VISIBILITY=1` exercise the documented fallbacks. `FURY_RESIZE_AT_FRAME` and `FURY_RESIZE_TO` exercise surface reconfiguration.
 
-`FURY_WEBGPU_STATS=1` logs PSO/layout/bind-group cache counters and game/render CPU timing at capture. `FURY_WEBGPU_PAK` plus an empty DDC verifies packaged loading without compiler invocations. Development lanes treat Dawn validation and device-loss errors as failures. ASAN covers engine-owned code; the pinned Dawn runtime itself is not instrumented.
+`FURY_WEBGPU_STATS=1` logs PSO/layout/bind-group cache counters and game/render CPU timing at capture. `FURY_WEBGPU_PAK` plus an empty DDC verifies packaged loading without compiler invocations. Development lanes treat Dawn validation and device-loss errors as failures. ASAN covers engine-owned code; the pinned Dawn SDK itself is not instrumented.

@@ -1,7 +1,8 @@
 # DirectX Shader Compiler (DXC)
 
 Pinned Windows DXC distribution used for host/development DXIL compilation and
-validation/signing. Independent of Dawn/WebGPU (`-DFURY_WITH_DXC=ON`).
+validation/signing (`-DFURY_WITH_DXC=ON`). `FURY_RHI_WEBGPU=ON` fetches it too:
+the Dawn SDK loads `dxcompiler.dll` at runtime (see `../Dawn.md`).
 
 - Version: `v1.10.2611` (November 2026 DX Compiler release)
 - Source: https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.10.2611
@@ -12,21 +13,24 @@ validation/signing. Independent of Dawn/WebGPU (`-DFURY_WITH_DXC=ON`).
 
 ## Fetching and staging
 
-The payload is not in git. When `FURY_WITH_DXC=ON` on Windows, configure runs
-`tools/cmake/FetchPinnedArchive.cmake` with the pinned URL and SHA256 into
-`ThirdParty/dxc/windows-x86_64/`. A `.pinned-version` marker file records the
-version; a matching marker skips download, and a missing or different marker
-replaces the payload.
+The payload is not in git. When `FURY_WITH_DXC=ON` or `FURY_RHI_WEBGPU=ON` on
+Windows, configure runs `tools/cmake/FetchPinnedArchive.cmake` with the pinned
+URL and SHA256 into `ThirdParty/dxc/windows-x86_64/`. A `.pinned-version` marker
+file records the version; a matching marker skips download, and a missing or
+different marker replaces the payload.
 
 CMake stages `dxcompiler.dll` and `dxil.dll` beside host/development executables
 in `FURY_RUNTIME_OUTPUT_DIR` through `fury_stage_tools`. `dxcompiler.dll` runs
 compilation and internal validation only; validation and DXIL signing (container
 header retail hash) must run through the external validator from `dxil.dll`
 (`IDxcValidator::Validate` with `DxcValidatorFlags_InPlaceEdit`, loaded from the
-executable directory). Packaged games do not receive DXC.
+executable directory). Packaged games do not receive DXC through this path; a
+packaged WebGPU game needs `dxcompiler.dll` and `dxil.dll` next to its
+executable.
 
 `-DFURY_WITH_DXC=OFF` (the default during bring-up) performs no fetch, stages no
-DXC DLLs, and does not register `dxc_host_probe`.
+DXC DLLs, and does not register `dxc_host_probe`, unless `FURY_RHI_WEBGPU=ON`
+pulls the payload in for Dawn.
 
 ## Layout
 

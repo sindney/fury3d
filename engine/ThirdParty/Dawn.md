@@ -1,15 +1,13 @@
 # Dawn and Tint
 
-The `dawn` submodule is pinned to `3c897ef8683353da7a16b53ccf2a5a46a2e3b920` (2026-12-20). Dawn and its matching Tint sources come from <https://dawn.googlesource.com/dawn>.
+Dawn and its matching Tint come from the pinned prebuilt SDK release `v20261225.195847` (Dawn `2dbf4a96a139011949c7c57d096c4302482131f5`) at <https://github.com/google/dawn/releases/tag/v20261225.195847>. There is no Dawn submodule: `FURY_RHI_WEBGPU=ON` or `FURY_WITH_TINT=ON` fetches the platform archive into `dawn-sdk/<platform>/` with `tools/cmake/FetchPinnedArchive.cmake`, the same flow Slang and DXC use. The payload is not in git.
 
-Initialize it with:
+The SDK is a Release /MD build, so either option needs `-DCMAKE_BUILD_TYPE=Release` (RelWithDebInfo and MinSizeRel also link). Debug links would mismatch on `_ITERATOR_DEBUG_LEVEL`.
 
-```sh
-git submodule update --init engine/ThirdParty/dawn
-```
+`FURY_RHI_WEBGPU=ON` links the SDK's static `webgpu_dawn` runtime with D3D12 on Windows and Metal on macOS. `FURY_WITH_TINT=ON` links the SDK's Tint static libraries for shader cooking in `furye-cli`; packaged runtimes do not invoke Tint. Dawn types stay under `engine/Fury/RHI/WebGPU/`; `WgpuCompat` isolates the C API.
 
-`FURY_RHI_WEBGPU=ON` builds the monolithic shared `webgpu_dawn` runtime with Metal on macOS and D3D12 on Windows. `FURY_WITH_TINT=ON` builds host Tint libraries independently for shader cooking. Enabling either option uses Dawn's `DAWN_FETCH_DEPENDENCIES` flow to fetch the dependency revisions in its `DEPS` file; depot_tools is not required.
+The SDK's Tint headers include `src/utils/compiler.h`, which the archive does not ship; `dawn-shim/src/utils/compiler.h` provides the three macros they use. Recheck it when bumping the SDK.
 
-The Fury build disables Dawn samples, tests, benchmarks, protobuf, GLFW, OpenGL, Vulkan, SwiftShader, null backends, and unused Tint readers/writers. Tint's SPIR-V reader and WGSL reader/writer are enabled. `webgpu_dawn` is staged beside the Fury executables; Windows also stages the SDK's redistributable `d3dcompiler_47.dll`. Dawn types stay under `engine/Fury/RHI/WebGPU/`; `WgpuCompat` isolates the C API.
+On Windows the SDK's Dawn loads `dxcompiler.dll` at runtime; without it device creation fails. `FURY_RHI_WEBGPU=ON` therefore fetches the pinned DXC payload (see `dxc/README.md`) and stages `dxcompiler.dll` and `dxil.dll` beside the Fury executables, together with `d3dcompiler_47.dll`, which Dawn also opens at startup. A packaged WebGPU game needs the same DLLs next to its executable.
 
 The Dawn revision and WGSL binding schema are shader-cache inputs. Changing either requires recooking WGSL artifacts.
