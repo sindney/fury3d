@@ -4,6 +4,7 @@
 
 #include "Fury/EnumUtil.h"
 #include "Fury/FramePacket.h"
+#include "Fury/Gui.h"
 #include "Fury/Log.h"
 #include "Fury/RenderThread.h"
 #include "Fury/Texture.h"
@@ -81,7 +82,10 @@ namespace fury
 			if (it == g_DisplaySlots.end())
 				return 0;
 			std::lock_guard<std::mutex> slotLock(it->second.mutex);
-			return it->second.color ? it->second.color->GetID() : 0;
+			if (it->second.color == nullptr)
+				return 0;
+			Gui::RetainTextureForNextSnapshot(it->second.color);
+			return it->second.color->GetID();
 		}
 
 		void ResetDisplaySlot(const std::string &key)

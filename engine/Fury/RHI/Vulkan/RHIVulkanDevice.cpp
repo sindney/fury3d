@@ -825,8 +825,18 @@ namespace fury
 	void RHIVulkanDevice::RegisterUiTexture(const std::shared_ptr<VulkanTexture> &texture)
 	{
 		std::lock_guard<std::mutex> lock(m_UiMutex);
-		if (!m_UiReady || texture == nullptr || m_UiTextures.count(texture.get()) != 0)
+		if (!m_UiReady || texture == nullptr)
 			return;
+		auto found = m_UiTextures.find(texture.get());
+		if (found != m_UiTextures.end())
+		{
+			if (!found->second.Texture.expired())
+				return;
+			// A destroyed texture keeps its entry until the next BeginFrame, so a
+			// new texture at the same address must not inherit its descriptor set.
+			ImGui_ImplVulkan_RemoveTexture(found->second.Descriptor);
+			m_UiTextures.erase(found);
+		}
 		VkDescriptorSet descriptor = ImGui_ImplVulkan_AddTexture(texture->GetView(), VK_IMAGE_LAYOUT_GENERAL);
 		if (descriptor != VK_NULL_HANDLE)
 			m_UiTextures[texture.get()] = { texture, descriptor };
@@ -836,7 +846,9 @@ namespace fury
 	{
 		std::lock_guard<std::mutex> lock(m_UiMutex);
 		auto found = m_UiTextures.find(static_cast<const VulkanTexture *>(texture.get()));
-		return found != m_UiTextures.end() ? reinterpret_cast<uintptr_t>(found->second.Descriptor) : 0;
+		if (found == m_UiTextures.end() || found->second.Texture.expired())
+			return 0;
+		return reinterpret_cast<uintptr_t>(found->second.Descriptor);
 	}
 
 	void RHIVulkanDevice::RetireDeletedResources()

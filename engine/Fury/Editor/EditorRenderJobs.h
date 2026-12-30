@@ -55,6 +55,8 @@ namespace fury
 
 		// Game thread: the current displayable texture id (0 until the
 		// first publish lands; pre-render frames show the fallback).
+		// Retains the texture for the next GUI snapshot, so the id stays
+		// valid until the render thread has drawn it.
 		uintptr_t DisplayTextureId(const std::string &key);
 
 		// Game thread: drop one slot (window closed / asset deleted).
