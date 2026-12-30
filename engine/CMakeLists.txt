@@ -248,15 +248,16 @@ if(FURY_WITH_SLANG)
 		ARCHIVE "${FURY_SLANG_ARCHIVE_TYPE}")
 endif()
 
-if(FURY_WITH_DXC)
-	if(NOT OS_WINDOWS)
-		message(FATAL_ERROR "FURY_WITH_DXC is only supported on Windows")
-	endif()
-	set(FURY_DXC_VERSION "v1.10.2611")
-	set(FURY_DXC_ARCHIVE_NAME "dxc_2026_11_26.zip")
-	set(FURY_DXC_HASH "c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113")
-	set(FURY_DXC_PLATFORM_DIR "windows-x86_64")
-	set(FURY_DXC_DIR "${PROJECT_SOURCE_DIR}/ThirdParty/dxc/${FURY_DXC_PLATFORM_DIR}")
+set(FURY_DXC_VERSION "v1.10.2611")
+set(FURY_DXC_ARCHIVE_NAME "dxc_2026_11_26.zip")
+set(FURY_DXC_HASH "c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113")
+set(FURY_DXC_PLATFORM_DIR "windows-x86_64")
+set(FURY_DXC_DIR "${PROJECT_SOURCE_DIR}/ThirdParty/dxc/${FURY_DXC_PLATFORM_DIR}")
+if(FURY_WITH_DXC AND NOT OS_WINDOWS)
+	message(FATAL_ERROR "FURY_WITH_DXC is only supported on Windows")
+endif()
+# The Dawn SDK loads dxcompiler.dll at runtime on Windows (see ThirdParty/Dawn.md).
+if(OS_WINDOWS AND (FURY_WITH_DXC OR FURY_RHI_WEBGPU))
 	include("${PROJECT_SOURCE_DIR}/../tools/cmake/FetchPinnedArchive.cmake")
 	fetch_pinned_archive(
 		DEST_DIR "${FURY_DXC_DIR}"
@@ -264,6 +265,8 @@ if(FURY_WITH_DXC)
 		URL "https://github.com/microsoft/DirectXShaderCompiler/releases/download/${FURY_DXC_VERSION}/${FURY_DXC_ARCHIVE_NAME}"
 		ARCHIVE ZIP
 		HASH "${FURY_DXC_HASH}")
+endif()
+if(FURY_WITH_DXC)
 	foreach(_FURY_DXC_FILE
 		inc/dxcapi.h
 		lib/x64/dxcompiler.lib
@@ -277,61 +280,49 @@ if(FURY_WITH_DXC)
 	add_compile_definitions(FURY_WITH_DXC=1 FURY_DXC_VERSION="${FURY_DXC_VERSION}")
 endif()
 
+# Dawn + Tint: the pinned prebuilt SDK release (see ThirdParty/Dawn.md).
 if(FURY_RHI_WEBGPU OR FURY_WITH_TINT)
-	set(FURY_DAWN_REVISION "3c897ef8683353da7a16b53ccf2a5a46a2e3b920")
-	if(NOT EXISTS "${PROJECT_SOURCE_DIR}/ThirdParty/dawn/CMakeLists.txt")
-		message(FATAL_ERROR "Dawn submodule missing - run: git submodule update --init engine/ThirdParty/dawn")
+	set(FURY_DAWN_VERSION "v20261225.195847")
+	set(FURY_DAWN_REVISION "2dbf4a96a139011949c7c57d096c4302482131f5")
+	# The SDK is a Release /MD build; a Debug link mismatches on _ITERATOR_DEBUG_LEVEL.
+	if(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+		message(FATAL_ERROR "The Dawn SDK needs a Release build - configure with -DCMAKE_BUILD_TYPE=Release")
 	endif()
-	find_package(Git REQUIRED)
-	execute_process(
-		COMMAND "${GIT_EXECUTABLE}" -C "${PROJECT_SOURCE_DIR}/ThirdParty/dawn" rev-parse HEAD
-		OUTPUT_VARIABLE FURY_DAWN_ACTUAL_REVISION
-		OUTPUT_STRIP_TRAILING_WHITESPACE
-		COMMAND_ERROR_IS_FATAL ANY)
-	if(NOT FURY_DAWN_ACTUAL_REVISION STREQUAL FURY_DAWN_REVISION)
-		message(FATAL_ERROR "Dawn revision ${FURY_DAWN_ACTUAL_REVISION} does not match required ${FURY_DAWN_REVISION}")
-	endif()
-
-	set(DAWN_FETCH_DEPENDENCIES ON CACHE BOOL "" FORCE)
-	set(DAWN_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
-	set(DAWN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-	set(DAWN_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
-	set(DAWN_BUILD_PROTOBUF OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-	set(DAWN_USE_GLFW OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_NULL OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_SWIFTSHADER OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_D3D11 OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_DESKTOP_GL OFF CACHE BOOL "" FORCE)
-	set(DAWN_ENABLE_OPENGLES OFF CACHE BOOL "" FORCE)
-	if(FURY_RHI_WEBGPU)
-		set(DAWN_BUILD_MONOLITHIC_LIBRARY "SHARED" CACHE STRING "" FORCE)
-		set(DAWN_ENABLE_METAL ${APPLE} CACHE BOOL "" FORCE)
-		set(DAWN_ENABLE_D3D12 ${OS_WINDOWS} CACHE BOOL "" FORCE)
+	if(OS_WINDOWS)
+		set(FURY_DAWN_PLATFORM_DIR "windows-x86_64")
+		set(FURY_DAWN_ARCHIVE_NAME "Dawn-${FURY_DAWN_REVISION}-windows-latest-Release.tar.gz")
+		set(FURY_DAWN_HASH "a986598d238df113ccbce2101ba32a7106398a98bcecb7457f4e4f05bf127359")
+	elseif(OS_MACOSX)
+		set(FURY_DAWN_PLATFORM_DIR "macos")
+		set(FURY_DAWN_ARCHIVE_NAME "Dawn-${FURY_DAWN_REVISION}-macos-latest-Release.tar.gz")
+		set(FURY_DAWN_HASH "")
 	else()
-		set(DAWN_BUILD_MONOLITHIC_LIBRARY "OFF" CACHE STRING "" FORCE)
-		set(DAWN_ENABLE_METAL OFF CACHE BOOL "" FORCE)
-		set(DAWN_ENABLE_D3D12 OFF CACHE BOOL "" FORCE)
+		message(FATAL_ERROR "The Dawn SDK has no payload for ${CMAKE_SYSTEM_NAME}")
 	endif()
-	set(TINT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_CMD_TOOLS OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_IR_BINARY OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_GLSL_WRITER OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_GLSL_VALIDATOR OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_HLSL_WRITER ${OS_WINDOWS} CACHE BOOL "" FORCE)
-	set(TINT_BUILD_MSL_WRITER ${APPLE} CACHE BOOL "" FORCE)
-	set(TINT_BUILD_SPV_READER ON CACHE BOOL "" FORCE)
-	set(TINT_BUILD_SPV_WRITER OFF CACHE BOOL "" FORCE)
-	set(TINT_BUILD_WGSL_READER ON CACHE BOOL "" FORCE)
-	set(TINT_BUILD_WGSL_WRITER ON CACHE BOOL "" FORCE)
-	set(TINT_BUILD_NULL_WRITER OFF CACHE BOOL "" FORCE)
-
-	set(_FURY_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
-	set(BUILD_SHARED_LIBS OFF)
-	add_subdirectory(ThirdParty/dawn)
-	set(BUILD_SHARED_LIBS ${_FURY_SAVED_BUILD_SHARED_LIBS})
+	set(FURY_DAWN_SDK_DIR "${PROJECT_SOURCE_DIR}/ThirdParty/dawn-sdk/${FURY_DAWN_PLATFORM_DIR}")
+	include("${PROJECT_SOURCE_DIR}/../tools/cmake/FetchPinnedArchive.cmake")
+	fetch_pinned_archive(
+		DEST_DIR "${FURY_DAWN_SDK_DIR}"
+		VERSION "${FURY_DAWN_VERSION}"
+		URL "https://github.com/google/dawn/releases/download/${FURY_DAWN_VERSION}/${FURY_DAWN_ARCHIVE_NAME}"
+		ARCHIVE TAR_GZ
+		HASH "${FURY_DAWN_HASH}")
+	find_package(Dawn CONFIG REQUIRED PATHS "${FURY_DAWN_SDK_DIR}/lib/cmake/Dawn" NO_DEFAULT_PATH)
+	set_target_properties(dawn::webgpu_dawn PROPERTIES
+		MAP_IMPORTED_CONFIG_DEBUG Release
+		MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release
+		MAP_IMPORTED_CONFIG_MINSIZEREL Release)
+	if(FURY_WITH_TINT)
+		file(GLOB FURY_DAWN_TINT_LIBS "${FURY_DAWN_SDK_DIR}/lib/tint_*${CMAKE_STATIC_LIBRARY_SUFFIX}")
+		if(NOT FURY_DAWN_TINT_LIBS)
+			message(FATAL_ERROR "The Dawn SDK has no Tint libraries in ${FURY_DAWN_SDK_DIR}/lib")
+		endif()
+		add_library(fury_dawn_tint INTERFACE)
+		target_include_directories(fury_dawn_tint SYSTEM INTERFACE
+			"${FURY_DAWN_SDK_DIR}/include/src/tint"
+			"${PROJECT_SOURCE_DIR}/ThirdParty/dawn-shim")
+		target_link_libraries(fury_dawn_tint INTERFACE ${FURY_DAWN_TINT_LIBS})
+	endif()
 	add_compile_definitions(FURY_DAWN_REVISION="${FURY_DAWN_REVISION}")
 endif()
 
@@ -824,7 +815,8 @@ set(FURY_CORE_SRC
 	${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp)
 if(FURY_WITH_TINT)
 	if(MSVC)
-		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20")
+		# The SDK's Tint headers rely on __VA_OPT__ in TINT_ASSERT.
+		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20;/Zc:preprocessor")
 	else()
 		set_source_files_properties(${PROJECT_SOURCE_DIR}/Fury/WgslCompiler.cpp PROPERTIES COMPILE_OPTIONS "-std=c++20")
 	endif()
@@ -1126,12 +1118,6 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 			VERBATIM)
 	endif()
 	if(FURY_RHI_WEBGPU)
-		add_dependencies(fury_stage_tools webgpu_dawn)
-		add_custom_command(TARGET fury_stage_tools POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different
-				"$<TARGET_FILE:webgpu_dawn>"
-				"${FURY_RUNTIME_OUTPUT_DIR}/$<TARGET_FILE_NAME:webgpu_dawn>"
-			VERBATIM)
 		if(OS_WINDOWS)
 			find_file(FURY_D3DCOMPILER_47_DLL
 				NAMES d3dcompiler_47.dll
@@ -1154,7 +1140,7 @@ if(EXISTS "${FURY_KTX_TOOL_DIR}/ktx${CMAKE_EXECUTABLE_SUFFIX}" OR (FURY_WITH_SLA
 				"${FURY_RUNTIME_OUTPUT_DIR}/gfxrecon-gui"
 			VERBATIM)
 	endif()
-	if(OS_WINDOWS AND FURY_WITH_DXC)
+	if(OS_WINDOWS AND (FURY_WITH_DXC OR FURY_RHI_WEBGPU))
 		foreach(_FURY_DXC_DLL dxcompiler.dll dxil.dll)
 			add_custom_command(TARGET fury_stage_tools POST_BUILD
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -1379,7 +1365,7 @@ else()
 	target_compile_definitions(furye-cli PRIVATE WITH_EDITOR=1 FURY_HEADLESS_CLI=1)
 	target_link_libraries(furye-cli PRIVATE nfd::nfd)
 	if(FURY_WITH_TINT)
-		target_link_libraries(furye-cli PRIVATE libtint dawn_internal_config)
+		target_link_libraries(furye-cli PRIVATE fury_dawn_tint)
 	endif()
 	install(TARGETS furye-cli DESTINATION bin)
 

@@ -100,6 +100,7 @@ compile_commands.json
 # The platform payload dirs are ignored; their READMEs stay tracked.
 /engine/ThirdParty/slang/*/
 /engine/ThirdParty/dxc/*/
+/engine/ThirdParty/dawn-sdk/*/
 /engine/ThirdParty/MoltenVK/*/
 /engine/ThirdParty/gfxrecon-gui/*/
 /examples/libMoltenVK.dylib
